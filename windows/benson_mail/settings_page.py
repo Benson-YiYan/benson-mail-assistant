@@ -196,6 +196,11 @@ def _validate(controller, page, data):
         if not isinstance(auto_web, bool):
             raise ValueError('Invalid MailAgent web setting.')
         config['mail_agent_auto_web'] = auto_web
+        approvals = data.get('mail_agent_approvals', config.get('mail_agent_approvals', {}))
+        keys = {'trash', 'report_grouping', 'workspace_create', 'incoming_rule', 'app_setting', 'workspace_rename', 'workspace_delete', 'send'}
+        if not isinstance(approvals, dict) or not approvals.keys() <= keys or any(type(value) is not bool for value in approvals.values()):
+            raise ValueError('Invalid MailAgent approval settings.')
+        config['mail_agent_approvals'] = approvals
         config.update(cli_model=cli_model.strip(), cli_reasoning_effort=effort)
         config.update(ai_provider=provider, api_base=base, api_model=model, harness_path=harness,
             chat_enter_to_send=chat_enter_to_send, summary_prompt=summary_prompt)

@@ -14,6 +14,16 @@ struct StagedSettingsPage: View {
     @ObservedObject var draft: SettingsDraft
     @ObservedObject private var language = AppLanguage.shared
     let page: WorkspacePage
+    private var approvalActions: [(String, String)] { [
+        ("send", MA("发送邮件", "Send email", "Enviar correo")),
+        ("trash", MA("移邮件到废纸篓", "Move email to Trash", "Mover correo a la papelera")),
+        ("report_grouping", MA("修改报告树", "Update report tree", "Actualizar árbol de informes")),
+        ("workspace_create", MA("新建工作区文件夹", "Create workspace folder", "Crear carpeta")),
+        ("workspace_rename", MA("移动或重命名工作区项目", "Move or rename workspace item", "Mover o renombrar elemento")),
+        ("workspace_delete", MA("删除工作区项目", "Delete workspace item", "Eliminar elemento")),
+        ("incoming_rule", MA("修改来信规则", "Update incoming rules", "Actualizar reglas")),
+        ("app_setting", MA("修改设置", "Update settings", "Actualizar configuración")),
+    ] }
     private func newestRuntimeLog() -> String {
         let url = store.base.appendingPathComponent("daemon.log")
         guard let content = try? String(contentsOf: url, encoding: .utf8) else { return "" }
@@ -237,6 +247,22 @@ struct StagedSettingsPage: View {
         }
         WorkspaceCard(MA("小秘书", "MailAgent", "Agente de correo")) {
             Toggle(MA("自动联网搜索、读取网页", "Automatically search and read web pages", "Buscar y leer páginas web automáticamente"), isOn: $draft.value.mail_agent_auto_web)
+            Text(MA("需审批的操作", "Actions requiring approval", "Acciones que requieren aprobación")).font(.headline)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(approvalActions.indices, id: \.self) { index in
+                        let (key, name) = approvalActions[index]
+                        HStack {
+                            Text(name)
+                            Spacer()
+                            Toggle(name, isOn: Binding(get: { draft.value.mail_agent_approvals[key] ?? true }, set: {
+                                draft.value.mail_agent_approvals[key] = $0 ? nil : false
+                            })).labelsHidden().toggleStyle(.checkbox)
+                        }.frame(height: 30)
+                    }
+                }
+            }.frame(height: 150)
+
         }
         WorkspaceCard("对邮件提问") {
             Toggle(T("按 Enter 发送，按 Shift+Enter 换行"), isOn: $draft.value.chat_enter_to_send)

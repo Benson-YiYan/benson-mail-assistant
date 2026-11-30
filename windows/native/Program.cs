@@ -685,7 +685,7 @@ sealed partial class MainWindow : Window
                 "Leave blank to use the built-in prompt. Custom text is added as extra instructions and sent with the six-section report format.",
                 "Déjalo en blanco para usar las instrucciones predeterminadas. El texto personalizado se agrega como requisito adicional junto con el formato de seis secciones.")),
             Note(L.T("来信及可读取的附件文字交给所选 AI，整理为六项报告。Harness 使用用户已安装的应用及其登录、模型配置，不捆绑或下载运行时。请先在 Harness 中配置；测试连接会发送少量文字。")))),
-            Card(Stack(Heading(L.T("对邮件提问")), chatEnterToSendSetting)), Card(Stack(Heading(AgentLabel), agentAutoWeb)), UsageSettingsCard()),
+            Card(Stack(Heading(L.T("对邮件提问")), chatEnterToSendSetting)), Card(Stack(Heading(AgentLabel), agentAutoWeb, AgentApprovalList())), UsageSettingsCard()),
             SettingsSaveBar("ai", aiSaveButton, Action(L.T("测试 AI 连接"), () => TestSavedSettings("ai")))));
         var generalSave = Action(L.T("保存设置"), () => SaveSettingsPage("general")); generalSave.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         generalPage.Children.Add(SettingsPage(Stack(Card(Stack(languageChoice, Note(L.T("语言选择在保存本页后生效。")), startup, folder, Action(L.T("浏览……"), PickFolder))),

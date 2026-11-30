@@ -33,8 +33,8 @@ struct MailAgentView: View {
     let reviewRequest: UUID
     @AgentState private var showReviews = false
     let enterToSend: Bool
-    @AgentState private var webSearch = true
-    @AgentState private var webRead = true
+    @AgentState private var replyReviewCount = 0
+    @AgentState private var pendingActionCount = 0
     @AgentState private var includeWorkspace = false
     @AgentState private var streaming = false
     @AgentState private var streamingQuestion = ""
@@ -56,6 +56,7 @@ struct MailAgentView: View {
                 Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh).disabled(tools.busy)
                 Spacer()
                 Button(MA("回复审核", "Review replies", "Revisar respuestas"), systemImage: "tray") { showReviews = true }
+                    .overlay(alignment: .topTrailing) { countBadge(replyReviewCount) }
                 Button(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"), systemImage: "line.3.horizontal.decrease.circle") { showRules = true }.disabled(tools.busy)
                 Button(MA("工作区", "Workspace", "Espacio de trabajo"), systemImage: "folder") { workspace = true }.disabled(tools.busy)
             }.padding(12)
@@ -112,6 +113,7 @@ struct MailAgentView: View {
                     }
                     if let pendingProposal {
                         Button(MA("查看待确认操作", "Review pending action", "Revisar acción pendiente")) { pendingAction = pendingProposal }
+                            .overlay(alignment: .topTrailing) { countBadge(pendingActionCount) }
                     }
                     if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).textSelection(.enabled) }
                     if !tools.error.isEmpty { Text(T(tools.error)).foregroundStyle(.red).textSelection(.enabled) }
@@ -123,7 +125,7 @@ struct MailAgentView: View {
             if active { await listChats() }
         }
         .onChange(of: reviewRequest) { _, _ in showReviews = true }
-        .sheet(isPresented: $showReviews, onDismiss: { if !conversation.isEmpty { load(conversation) } }) { MailAgentReviewView(tools: reviewTools) }
+        .sheet(isPresented: $showReviews, onDismiss: { Task { await listChats(); if !conversation.isEmpty { load(conversation) } } }) { MailAgentReviewView(tools: reviewTools) }
         .sheet(isPresented: $workspace) { MailAgentWorkspace(tools: tools, report: report) }
         .sheet(isPresented: $showRules) { MailAgentRulesView(tools: tools) }
         .sheet(item: $pendingAction) { confirmation($0) }
@@ -180,8 +182,6 @@ struct MailAgentView: View {
                 }
                 Toggle(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), isOn: $includeWorkspace)
                     .help(MA("让智能体看到工作区的文件和文件夹名称。", "Show the agent the workspace file and folder names.", "Muestra al agente los nombres de archivos y carpetas."))
-                Toggle(MA("联网搜索", "Web search", "Buscar en Internet"), isOn: $webSearch)
-                Toggle(MA("读取网页", "Read web pages", "Leer páginas web"), isOn: $webRead)
                 Spacer()
                 if tools.busy { ProgressView().controlSize(.small) }
                 Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
@@ -205,6 +205,7 @@ struct MailAgentView: View {
 
     private func listChats() async {
         guard let result = await run("list") else { return }
+        replyReviewCount = result["reply_review_count"] as? Int ?? 0
         conversations = result["conversations"] as? [[String: Any]] ?? []
         mailboxes = result["mailboxes"] as? [String] ?? []
         reports = result["reports"] as? [[String: Any]] ?? []
@@ -248,8 +249,7 @@ struct MailAgentView: View {
                 guard await newConversation() else { return }
             }
             let values: [String: Any] = ["id": conversation, "text": text, "mailboxes": selectedMailboxes.sorted(),
-                                         "reports": selectedReports.sorted(), "files": files.map(\.path), "workspace_context": includeWorkspace,
-                                         "web_search": webSearch, "web_read": webRead]
+                                         "reports": selectedReports.sorted(), "files": files.map(\.path), "workspace_context": includeWorkspace]
             streaming = true; streamingQuestion = text; partialAnswer = ""
             defer { streaming = false; streamingQuestion = ""; partialAnswer = "" }
             guard let result = await tools.perform("mail_agent", values.merging(["op": "send"]) { _, op in op },
@@ -265,7 +265,14 @@ struct MailAgentView: View {
     @AgentState private var pendingAction: AgentPendingAction?
     private func readAction(_ result: [String: Any]) {
         pendingProposal = (result["proposal"] as? [String: Any]).map { AgentPendingAction(values: $0) }
-        if active { pendingAction = pendingProposal }
+        pendingActionCount = result["pending_action_count"] as? Int ?? 0
+    }
+
+    @ViewBuilder private func countBadge(_ count: Int) -> some View {
+        if count > 0 {
+            Text("\(count)").font(.caption2.bold()).foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 2)
+                .background(.red, in: Capsule()).offset(x: 6, y: -6).allowsHitTesting(false)
+        }
     }
 
     private func confirmation(_ action: AgentPendingAction) -> some View {

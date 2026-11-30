@@ -43,7 +43,7 @@ import CryptoKit
         switch page {
         case .mailbox:
             return (try? encoder.encode(accounts)) ?? Data()
-        case .ai: return Data([value.ai_provider, value.api_base, value.api_model, value.harness_path, value.codex_path, value.cli_model, value.cli_reasoning_effort, apiKey, inputRate, outputRate, currency, String(value.chat_enter_to_send), String(value.mail_agent_auto_web), value.summary_prompt].joined(separator: "\u{0}").utf8)
+        case .ai: return Data([value.ai_provider, value.api_base, value.api_model, value.harness_path, value.codex_path, value.cli_model, value.cli_reasoning_effort, apiKey, inputRate, outputRate, currency, String(value.chat_enter_to_send), String(value.mail_agent_auto_web), value.mail_agent_approvals.filter { !$0.value }.keys.sorted().joined(separator: ","), value.summary_prompt].joined(separator: "\u{0}").utf8)
         case .general:
             struct General: Encodable { let output: String; let language: String?; let notifications: Bool; let quiet: QuietHours }
             return (try? encoder.encode(General(output: value.output_dir, language: value.ui_language, notifications: value.notifications_enabled, quiet: value.quiet_hours))) ?? Data()
@@ -214,6 +214,7 @@ import CryptoKit
                     if !apiKey.isEmpty { try writeSecret("BensonMail-AI-API", endpoint, apiKey, undo: &undo) }
                 }
                 next.ai_provider = value.ai_provider; next.api_base = value.api_base.trimmingCharacters(in: .whitespacesAndNewlines)
+                next.mail_agent_approvals = value.mail_agent_approvals
                 next.mail_agent_auto_web = value.mail_agent_auto_web
                 next.cli_model = value.cli_model.trimmingCharacters(in: .whitespacesAndNewlines)
                 next.cli_reasoning_effort = value.cli_reasoning_effort

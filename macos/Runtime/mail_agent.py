@@ -321,7 +321,7 @@ def _answer_preview(raw):
     return decoded.encode('utf-8', errors='ignore').decode('utf-8')
 
 
-def _send(root, config, directory, state, request, on_progress=None):
+def _send(root, config, directory, state, request, on_progress=None, controller=None):
     text = request.get('text', '')
     files = request.get('files', [])
     if not isinstance(text, str) or len(text) > chat.MAX_INPUT or not (text.strip() or files):
@@ -444,7 +444,15 @@ The user must confirm separately before actions take effect. Keep actions separa
                                  'query': web.get('search_query', '')}
     pending['messages'] += [new, reply]
     pending['mailboxes_used'] = sorted(set(previous_scope).union(scope))
-    queued = bool(proposal and proposal['kind'] == 'send')
+    requires_approval = not proposal or config.get('mail_agent_approvals', {}).get(proposal['kind'], True) is not False
+    queued = bool(proposal and proposal['kind'] == 'send' and requires_approval)
+    actions = list(pending.get('pending_actions', []))
+    prior = pending.get('proposal') or {}
+    if prior and prior.get('kind') != 'send' and not any(item['id'] == prior['id'] for item in actions):
+        actions.insert(0, prior)
+    if requires_approval and proposal and not queued:
+        actions.append(proposal)
+    pending['pending_actions'] = actions
     if queued:
         pending['outgoing_review'] = [*_outgoing(pending), proposal]
     elif (pending.get('proposal') or {}).get('kind') == 'send':
@@ -455,9 +463,17 @@ The user must confirm separately before actions take effect. Keep actions separa
             'en': 'The draft is in Reply Review, awaiting your approval to send.',
             'es': 'El borrador está en Revisión de respuestas y espera tu confirmación.',
         }[chat._language(config)]
-    pending['proposal'] = None if queued else proposal
+    pending['proposal'] = actions[0] if actions else None
     pending['updated'] = _now()
     chat._save_history(directory / (state['report'] + '.json'), pending)
+    if proposal and not requires_approval:
+        location = directory / (state['report'] + '.json')
+        if proposal['kind'] == 'send':
+            _confirm(root, config, location, pending, {'confirmed': True, 'proposal_id': proposal['id']}, controller, outgoing=proposal)
+        else:
+            pending['pending_actions'] = [proposal, *actions]
+            pending['proposal'] = proposal
+            _confirm(root, config, location, pending, {'confirmed': True, 'proposal_id': proposal['id']}, controller)
     return {**_view(pending), 'answer': reply['content'], 'queued_for_review': queued}
 
 
@@ -468,7 +484,8 @@ def _view(state):
         if 'files' in message:
             message['files'] = [{key: file[key] for key in ('name', 'size') if key in file}
                                 for file in message['files']]
-    return {**value, 'id': state['report'], 'title': state['title'], 'proposal': state.get('proposal') if (state.get('proposal') or {}).get('kind') != 'send' else None}
+    return {**value, 'id': state['report'], 'title': state['title'], 'proposal': state.get('proposal') if (state.get('proposal') or {}).get('kind') != 'send' else None,
+            'pending_action_count': len(state.get('pending_actions') or []) or int(bool(state.get('proposal') and state['proposal']['kind'] != 'send'))}
 
 
 def _trash(root, config, proposal, controller):
@@ -551,11 +568,15 @@ def _confirm(root, config, location, state, request, controller, outgoing=None):
                            ('recipient', 'subject', 'path', 'destination', 'grouping', 'key', 'number', 'operation') if k in proposal}}
     receipts.append(receipt)
     del receipts[:-100]
+    def advance():
+        if outgoing is not None and (state.get('proposal') or {}).get('id') != proposal['id']:
+            return
+        state['pending_actions'] = [item for item in state.get('pending_actions', []) if item['id'] != proposal['id']]
+        state['proposal'] = next(iter(state['pending_actions']), None)
     # Consume the confirmation before a remote mutation. A retry after an
     # uncertain remote result must go through a separate user decision.
     if kind in ('send', 'trash'):
-        if outgoing is None or (state.get('proposal') or {}).get('id') == proposal['id']:
-            state['proposal'] = None
+        advance()
         chat._save_history(location, state)
     if kind == 'send':
         profile = _accounts(config).get(proposal['mailbox'])
@@ -571,14 +592,14 @@ def _confirm(root, config, location, state, request, controller, outgoing=None):
         result = {'trashed': True}
     elif kind == 'report_grouping':
         chat._atomic(root / 'mail_agent_report_tree.json', json.dumps({'levels': proposal['levels']}))
-        state['proposal'] = None
+        advance()
         result = {'levels': proposal['levels']}
     elif kind in ('incoming_rule', 'app_setting'):
         result = mail_agent_admin.apply(root, proposal, controller)
-        state['proposal'] = None
+        advance()
     else:
         result = _workspace(root, config, {**proposal, 'op': kind, 'confirmed': True})
-        state['proposal'] = None
+        advance()
     if kind == 'send' and result.get('sent') is not True:
         raise ValueError('The mail server did not confirm that it accepted the message.')
     receipt['status'] = 'completed'
@@ -677,7 +698,13 @@ def dispatch(root, request, controller=None, on_progress=None):
             return result
         return mail_agent_rules.dispatch(root, config, request, _reports(root, config))
     if operation == 'list':
-        return _list(root, config, directory)
+        result = _list(root, config, directory)
+        if __package__:
+            from . import mail_agent_rules
+        else:
+            import mail_agent_rules
+        result['reply_review_count'] = len(mail_agent_rules.review(root, config, {'op': 'rules_pending'}, controller)['drafts']) + len(_pending_outgoing(directory))
+        return result
     if operation == 'create':
         with chat._locked(directory / 'create'):
             identifier = uuid4().hex
@@ -717,7 +744,7 @@ def dispatch(root, request, controller=None, on_progress=None):
             location.unlink()
             return {'id': identifier}
         if operation == 'send':
-            return _send(root, config, directory, state, request, on_progress)
+            return _send(root, config, directory, state, request, on_progress, controller)
         if operation == 'confirm':
             return _confirm(root, config, location, state, request, controller)
     raise ValueError('Unknown MailAgent operation.')

@@ -29,6 +29,32 @@ sealed partial class MainWindow
     readonly TextBox cliReasoning = new() { Header = L.T("思考等级"), PlaceholderText = "low / medium / high / xhigh" };
     readonly TextBox codexPath = new() { Header = L.T("Codex 启动器"), PlaceholderText = L.T("留空使用已保存的 Codex 启动器") };
     readonly ToggleSwitch agentAutoWeb = new() { Header = AT("自动联网搜索、读取网页", "Automatically search and read web pages", "Buscar y leer páginas web automáticamente"), IsOn = true };
+    readonly Dictionary<string, CheckBox> agentApprovalChecks = new();
+    UIElement AgentApprovalList()
+    {
+        var rows = Stack(Heading(AT("需审批的操作", "Actions requiring approval", "Acciones que requieren aprobación")));
+        var list = new StackPanel();
+        foreach (var (key, label) in new[] {
+            ("send", AT("发送邮件", "Send email", "Enviar correo")),
+            ("trash", AT("移邮件到废纸篓", "Move email to Trash", "Mover correo a la papelera")),
+            ("report_grouping", AT("修改报告树", "Update report tree", "Actualizar árbol de informes")),
+            ("workspace_create", AT("新建工作区文件夹", "Create workspace folder", "Crear carpeta")),
+            ("workspace_rename", AT("移动或重命名工作区项目", "Move or rename workspace item", "Mover o renombrar elemento")),
+            ("workspace_delete", AT("删除工作区项目", "Delete workspace item", "Eliminar elemento")),
+            ("incoming_rule", AT("修改来信规则", "Update incoming rules", "Actualizar reglas")),
+            ("app_setting", AT("修改设置", "Update settings", "Actualizar configuración")),
+        }) {
+            var box = new CheckBox { IsChecked = true, MinWidth = 24 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, label);
+            box.Checked += (_, _) => RefreshSettingsDirty(); box.Unchecked += (_, _) => RefreshSettingsDirty();
+            agentApprovalChecks.Add(key, box);
+            var row = new Grid { Height = 32 };
+            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            box.HorizontalAlignment = HorizontalAlignment.Right; row.Children.Add(box); list.Children.Add(row);
+        }
+        rows.Children.Add(new ScrollViewer { Content = list, MaxHeight = 160 });
+        return rows;
+    }
     bool loadingSettingsDrafts;
     bool navigatingSettings;
     Func<ContentDialog, Task<ContentDialogResult>>? settingsLeaveFixture;
@@ -53,6 +79,7 @@ sealed partial class MainWindow
             ["codex_path"] = codexPath.Text, ["cli_model"] = cliModel.Text.Trim(), ["cli_reasoning_effort"] = cliReasoning.Text.Trim(),
             ["summary_prompt"] = summaryPrompt.Text,
             ["rates"] = new { input_per_million = inputRate.Text, output_per_million = outputRate.Text, currency = rateCurrency.Text },
+            ["mail_agent_approvals"] = agentApprovalChecks.Where(pair => pair.Value.IsChecked != true).ToDictionary(pair => pair.Key, _ => false),
             ["mail_agent_auto_web"] = agentAutoWeb.IsOn,
             ["chat_enter_to_send"] = chatEnterToSendSetting.IsOn
         };
@@ -110,6 +137,8 @@ sealed partial class MainWindow
                 summaryPrompt.Text = JsonText(config, "summary_prompt");
                 codexPath.Text = ""; apiKey.Password = "";
                 cliModel.Text = JsonText(config, "cli_model"); cliReasoning.Text = JsonText(config, "cli_reasoning_effort");
+                var hasApprovals = config.TryGetProperty("mail_agent_approvals", out var approvals) && approvals.ValueKind == JsonValueKind.Object;
+                foreach (var pair in agentApprovalChecks) pair.Value.IsChecked = !hasApprovals || !approvals.TryGetProperty(pair.Key, out var check) || check.ValueKind != JsonValueKind.False;
                 agentAutoWeb.IsOn = !config.TryGetProperty("mail_agent_auto_web", out var autoWeb) || autoWeb.ValueKind != JsonValueKind.False;
                 chatEnterToSendSetting.IsOn = config.TryGetProperty("chat_enter_to_send", out var enterToSend) && enterToSend.ValueKind == JsonValueKind.True;
                 var usage = await Assistant("usage");

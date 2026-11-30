@@ -17,10 +17,9 @@ sealed partial class MainWindow
     readonly ComboBox agentConversation = new() { MinWidth = 185 };
     readonly Button agentMailbox = new();
     readonly Button agentReport = new();
+    Button? agentReviewButton;
     readonly HashSet<string> selectedAgentMailboxes = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> selectedAgentReports = new(StringComparer.Ordinal);
-    readonly CheckBox agentWebSearch = new() { Content = AT("联网搜索", "Web search", "Buscar en Internet"), IsChecked = true };
-    readonly CheckBox agentWebRead = new() { Content = AT("读取网页", "Read web pages", "Leer páginas web"), IsChecked = true };
     readonly TextBox agentQuestion = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72 };
     readonly StackPanel agentTranscript = new() { Spacing = 10 };
     readonly ScrollViewer agentScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -132,8 +131,8 @@ sealed partial class MainWindow
                 agentId = "";
                 await RefreshAgent();
             })));
-        var management = Row(AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
-            await ShowAgentPendingReplies(); await LoadAgentConversation();
+        var management = Row(agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
+            await ShowAgentPendingReplies(); await RefreshAgent();
         }), AgentButton(AT("自动规则", "Automation rules", "Reglas automáticas"), ShowAgentRules),
             AgentButton(AT("工作区", "Workspace", "Espacio de trabajo"), ShowAgentWorkspace));
         management.VerticalAlignment = VerticalAlignment.Bottom;
@@ -154,7 +153,7 @@ sealed partial class MainWindow
         for (var row = 0; row < 5; row++)
             mailAgentPage.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         var content = new FrameworkElement[] { top, Row(agentMailbox, agentReport),
-            agentScroll, Stack(agentFileLabel, agentQuestion, Row(agentWebSearch, agentWebRead), actions), agentStatus };
+            agentScroll, Stack(agentFileLabel, agentQuestion, actions), agentStatus };
         for (var row = 0; row < content.Length; row++) {
             Grid.SetRow(content[row], row); mailAgentPage.Children.Add(content[row]);
         }
@@ -171,6 +170,7 @@ sealed partial class MainWindow
     async Task RefreshAgent()
     {
         agentCatalog = await AgentCall("list");
+        UpdateAgentReplyBadge(agentCatalog);
         var conversations = AgentItems(agentCatalog, "conversations").ToArray();
         changingAgentSelection = true;
         try {
@@ -278,10 +278,11 @@ sealed partial class MainWindow
             agentScroll.UpdateLayout(); agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
             var result = await AgentCall("send", ("id", id), ("text", question), ("files", files),
                 ("mailboxes", selectedAgentMailboxes.ToArray()),
-                ("reports", selectedAgentReports.ToArray()), ("web_search", agentWebSearch.IsChecked == true), ("web_read", agentWebRead.IsChecked == true));
+                ("reports", selectedAgentReports.ToArray()));
             if (agentQuestion.Text.Trim() == question) agentQuestion.Text = "";
             agentFiles.RemoveAll(path => files.Contains(path)); AgentUpdateFiles();
             if (id == agentId) RenderAgentConversation(result, id);
+            UpdateAgentReplyBadge(await AgentCall("list"));
         }
         finally {
             if (agentStreamPrompt != null) agentTranscript.Children.Remove(agentStreamPrompt);
@@ -290,6 +291,28 @@ sealed partial class MainWindow
             agentSending = false;
             agentStatus.Text = "";
         }
+    }
+
+    static Grid ApprovalBadge(string label, int count)
+    {
+        var grid = new Grid();
+        grid.Children.Add(new TextBlock { Text = label });
+        if (count > 0) grid.Children.Add(new Border {
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Firebrick),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(5, 0, 5, 0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -10, -12, 0), IsHitTestVisible = false,
+            Child = new TextBlock { Text = count.ToString(), FontSize = 10,
+                Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White) }
+        });
+        return grid;
+    }
+    static int ApprovalCount(JsonElement result, string key) => result.ValueKind == JsonValueKind.Object &&
+        result.TryGetProperty(key, out var value) && value.TryGetInt32(out var count) ? count : 0;
+    void UpdateAgentReplyBadge(JsonElement result)
+    {
+        if (agentReviewButton != null) agentReviewButton.Content = ApprovalBadge(
+            AT("回复审核", "Reply review", "Revisión de respuestas"), ApprovalCount(result, "reply_review_count"));
     }
 
     void RenderAgentConversation(JsonElement result, string id)
@@ -346,9 +369,9 @@ sealed partial class MainWindow
                         await Refresh();
                     }
                 });
-                agentTranscript.Children.Add(Card(Stack(Heading(header), new TextBlock {
-                    Text = preview, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
-                }, accept)));
+                accept.Content = ApprovalBadge(AT("查看待确认操作", "Review pending action", "Revisar acción pendiente"),
+                    ApprovalCount(result, "pending_action_count"));
+                agentTranscript.Children.Add(accept);
             }
         }
         agentScroll.UpdateLayout();
