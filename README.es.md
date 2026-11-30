@@ -102,6 +102,12 @@ El código está en `windows/` y `macos/`. Código, documentación, paquetes de 
 
 La dirección antigua `benson-mail-updates/main/manifest.json` sigue disponible. El servidor sincroniza allí el mismo manifiesto para que las versiones antiguas puedan buscar y descargar actualizaciones. El repositorio adicional `benson-mail-updates` solo contiene esta entrada de compatibilidad. Si falla la búsqueda, aparece el botón «Descargar la última versión desde GitHub». Instalar sobre la versión existente conserva la configuración del correo y de IA y los informes.
 
+## Asistente de correo
+
+Selecciona un buzón en la conversación y pide al asistente que busque o lea mensajes. También puedes seleccionar correos concretos o subir archivos para hacer preguntas sobre ellos. Para investigar un fallo, pídele que revise el registro de actividad; puede usar los registros que conserva la aplicación y los diagnósticos disponibles al responder preguntas de seguimiento.
+
+Cuando le pidas enviar un correo, indica qué archivos debe adjuntar. También puedes pedirle que guarde en el espacio de trabajo el original de un correo seleccionado, un informe o un archivo subido. Si la aprobación está activada, los borradores van a Revisión de respuestas y las demás operaciones a Acciones pendientes. Las credenciales, los destinos de conexión y la configuración del propio asistente se gestionan manualmente.
+
 ## Volver a resumir y preguntar sobre un correo
 
 Selecciona un informe y elige Volver a resumir para generar las seis secciones en el idioma actual de la interfaz. Si falla, se conserva el informe anterior. Se utiliza el índice guardado del correo; los informes antiguos sin ese índice muestran una explicación.

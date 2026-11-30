@@ -313,6 +313,7 @@ private struct AgentPendingAction: Identifiable {
         case "report_grouping": MA("确认调整报告树", "Confirm report grouping", "Confirma la agrupación de informes")
         case "workspace_create": MA("确认新建文件夹", "Confirm creating a folder", "Confirma la creación de la carpeta")
         case "workspace_rename": MA("确认移动或重命名项目", "Confirm moving or renaming the item", "Confirma el cambio de ubicación o nombre")
+        case "workspace_save": MA("确认保存到工作区", "Confirm saving to workspace", "Confirma guardar en el espacio de trabajo")
         case "workspace_delete": MA("确认删除工作区项目", "Confirm deleting the workspace item", "Confirma la eliminación del elemento")
         default: MA("确认智能体操作", "Confirm MailAgent action", "Confirma la acción del agente")
         }
@@ -324,6 +325,7 @@ private struct AgentPendingAction: Identifiable {
             ("sender", MA("发件人", "Sender", "Remitente")),
             ("subject", MA("标题", "Subject", "Asunto")),
             ("path", MA("路径", "Path", "Ruta")),
+            ("source_names", MA("待保存文件", "Files to save", "Archivos que se guardarán")),
             ("destination", MA("目标位置", "Destination", "Destino")),
             ("changes", MA("修改前后", "Before and after", "Antes y después")),
             ("body", MA("正文", "Body", "Cuerpo"))

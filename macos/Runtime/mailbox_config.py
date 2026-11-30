@@ -485,7 +485,7 @@ def selectable_folders(client):
     return folders
 
 
-def connect(config, secret, context=None):
+def connect(config, secret, context=None, select_folder=True):
     value = normalize(config)
     if value.get('mail_provider') == 'gmail' and value.get('mail_auth') == 'oauth2':
         from gmail_api import GmailMailbox
@@ -500,7 +500,8 @@ def connect(config, secret, context=None):
             # sign-ins are validated as refreshable bundles by the helper above.
             client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=context or ssl.create_default_context())
             client.verify()
-            require_ok(client.select(value["mail_folder"], readonly=True), "Gmail label")
+            if select_folder:
+                require_ok(client.select(value["mail_folder"], readonly=True), "Gmail label")
             return client
         except Exception as error:
             if isinstance(error, MailConnectionError):
@@ -551,8 +552,9 @@ def connect(config, secret, context=None):
             stage = 'ID 客户端标识协商'
             imaplib.Commands.setdefault('ID', ('AUTH', 'SELECTED'))
             require_ok(client._simple_command('ID', '("name" "BensonMail" "version" "2.0" "vendor" "Benson")'), 'ID')
-        stage = 'SELECT 只读打开邮件文件夹'
-        require_ok(client.select(folder_name(value['mail_folder']), readonly=True), 'SELECT')
+        if select_folder:
+            stage = 'SELECT 只读打开邮件文件夹'
+            require_ok(client.select(folder_name(value['mail_folder']), readonly=True), 'SELECT')
         return client
     except Exception as error:
         if client is not None:

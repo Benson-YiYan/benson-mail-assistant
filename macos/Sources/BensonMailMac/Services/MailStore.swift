@@ -137,9 +137,14 @@ final class MailStore: ObservableObject {
     func refresh() {
         let layout = base.appendingPathComponent("mail_agent_report_tree.json")
         let groupKeys = (try? Data(contentsOf: layout)).flatMap { try? JSONDecoder().decode(MailAgentReportTree.self, from: $0).levels }
-        let valid = groupKeys.flatMap { Set($0).count == $0.count && !$0.isEmpty ? $0 : nil } ?? ReportTree.defaultLevels
+        let valid = groupKeys.flatMap { Set($0).count == $0.count ? $0 : nil } ?? ReportTree.defaultLevels
         if reportTreeLevels != valid { reportTreeLevels = valid }
-        if let bytes = try? Data(contentsOf: settingsURL), bytes != lastSettingsBytes, let value = try? JSONDecoder().decode(MailSettings.self, from: bytes) { lastSettingsBytes = bytes; settings = value }
+        if let bytes = try? Data(contentsOf: settingsURL), bytes != lastSettingsBytes, let value = try? JSONDecoder().decode(MailSettings.self, from: bytes) {
+            lastSettingsBytes = bytes; settings = value
+            if let language = value.ui_language, language != AppLanguage.shared.code {
+                AppLanguage.shared.applySettingsLanguage(language)
+            }
+        }
         if let bytes = try? Data(contentsOf: data.appendingPathComponent("service.json")), bytes != lastStatusBytes, let value = try? JSONDecoder().decode(ServiceStatus.self, from: bytes) { lastStatusBytes = bytes; status = value }
         if checkRequested {
             if status.last_check != requestedAfterCheck {

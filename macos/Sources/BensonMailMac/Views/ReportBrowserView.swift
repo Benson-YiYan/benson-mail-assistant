@@ -80,7 +80,7 @@ struct ReportBrowserView: View {
                     .font(.caption).foregroundStyle(.secondary).padding(14)
             }
         }
-        .onChange(of: store.reportTreeLevels) { _, _ in path = []; treeEnabled = true }
+        .onChange(of: store.reportTreeLevels) { _, levels in path = []; treeEnabled = !levels.isEmpty }
         .onChange(of: treeEnabled) { _, _ in path = [] }
         .onChange(of: store.filteredReports.map(\.id)) { _, _ in path = ReportTree.validPath(path, in: store.filteredReports, levels: store.reportTreeLevels) }
         .sheet(isPresented: $showMultiSummary) { MultiSummaryView(store: store) }

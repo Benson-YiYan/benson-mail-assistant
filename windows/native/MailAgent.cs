@@ -43,12 +43,15 @@ sealed partial class MainWindow
         agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
     }
 
-    Task<JsonElement> AgentCall(string op, params (string key, object? value)[] args)
+    async Task<JsonElement> AgentCall(string op, params (string key, object? value)[] args)
     {
         var request = args.ToDictionary(arg => arg.key, arg => arg.value);
         request.Add("action", "mail_agent");
         request.Add("op", op);
-        return bridge.Call("assistant_features", request);
+        var result = await bridge.Call("assistant_features", request);
+        if (JsonText(result, "setting") == "ui_language" && JsonText(result, "value") is var code && code != L.Code)
+            await ChangeLanguage(code, persist: false);
+        return result;
     }
 
     static IEnumerable<JsonElement> AgentItems(JsonElement value, string key) =>
@@ -339,6 +342,7 @@ sealed partial class MainWindow
         if (result.TryGetProperty("proposal", out var proposal) && proposal.ValueKind == JsonValueKind.Object) {
             var header = JsonText(proposal, "kind") switch {
                 "trash" => AT("移至垃圾箱", "Move to Trash", "Mover a la papelera"),
+                "workspace_save" => AT("保存到工作区", "Save to workspace", "Guardar en el espacio de trabajo"),
                 "workspace_create" => AT("新建文件夹", "Create folder", "Crear carpeta"),
                 "workspace_rename" => AT("移动或重命名", "Move or rename", "Mover o renombrar"),
                 "workspace_delete" => AT("删除工作区项目", "Delete workspace item", "Eliminar elemento"),
@@ -353,6 +357,7 @@ sealed partial class MainWindow
                 (AT("收件人", "Recipient", "Destinatario"), "recipient"),
                 (AT("主题", "Subject", "Asunto"), "subject"),
                 (AT("原位置", "Source", "Origen"), "path"),
+                (AT("待保存文件", "Files to save", "Archivos que se guardarán"), "source_names"),
                 (AT("新位置", "Destination", "Destino"), "destination"),
                 (AT("正文", "Body", "Mensaje"), "body"),
                 (AT("修改前后", "Before and after", "Antes y después"), "changes"),

@@ -105,6 +105,12 @@ Stable manifest: [`distribution/manifest.json`](distribution/manifest.json). Sou
 
 The legacy update address `benson-mail-updates/main/manifest.json` remains available. The update server synchronizes the same manifest there so older versions can continue checking for and downloading updates. The separate `benson-mail-updates` repository contains only this compatibility entry. If an update check fails, a “Download the latest version from GitHub” button appears. Installing over the existing version preserves mailbox and AI settings and reports.
 
+## MailAgent
+
+Select a mailbox in the conversation, then ask MailAgent to find or read messages. You can also select specific emails or upload files to discuss. For troubleshooting, ask MailAgent to check the runtime logs; it can use the app’s retained records and available diagnostics on follow-up questions.
+
+When asking MailAgent to send an email, name the files to attach. You can also ask it to save a selected email original, report, or upload to the workspace. If approval is enabled, mail drafts go to Reply Review and other actions go to Pending Actions. Manage credentials, connection destinations, and MailAgent’s own settings manually.
+
 ## Summarize again and ask about an email
 
 Select a report and choose Summarize again to regenerate all six sections in the current interface language. A failed attempt preserves the previous report. The saved email index provides the original message; older reports without that index show an explanation.
