@@ -103,7 +103,7 @@ def reference(text, config, request, plan):
     if not urls and not search:
         return None
     result = {}
-    for url in urls:
+    def read_page(url):
         try:
             final, kind, body = _fetch(url)
             if not kind.startswith(('text/html', 'text/plain', 'application/xhtml+xml')):
@@ -116,6 +116,8 @@ def reference(text, config, request, plan):
             result.setdefault('pages', []).append({'url': final, 'text': content.strip()[:9000]})
         except (OSError, ValueError, http.client.HTTPException):
             result.setdefault('errors', []).append('A requested public page could not be read.')
+    for url in urls:
+        read_page(url)
     if search:
         try:
             query = plan(text)
@@ -133,6 +135,8 @@ def reference(text, config, request, plan):
                 result['search_query'] = query.strip()
                 result['search_results'] = [{key: str(row.get(key, ''))[:700] for key in ('title', 'url', 'description')}
                                             for row in rows[:5] if str(row.get('url', '')).startswith('https://')]
+                if read and not urls and result['search_results']:
+                    read_page(result['search_results'][0]['url'])
                 if not result['search_results']:
                     result.setdefault('errors', []).append('No usable search results were returned.')
         except (OSError, ValueError, RuntimeError, http.client.HTTPException):
