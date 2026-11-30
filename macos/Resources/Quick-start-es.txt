@@ -112,3 +112,10 @@ Preguntas sobre el correo: las respuestas de IA muestran Markdown, incluidos tí
 El chat usa una sola zona de desplazamiento vertical para toda la conversación. Las API compatibles muestran la respuesta mientras llega; las demás muestran el resultado completo. Codex CLI y DeepSeek Harness se actualizan cuando la herramienta emite texto de respuesta, sin simularlo con una animación. Al leer mensajes anteriores, no se fuerza el salto al final.
 
 Chinglish es un idioma adicional incluido para la interfaz, disponible en Ajustes generales. Representa la pronunciación inglesa con caracteres chinos separados por puntos medios, por ejemplo 喵·瑞泼特斯. La interfaz, las guías y los nuevos resúmenes de IA usan esta forma, incluidos los automáticos, históricos, regenerados y múltiples. Se conservan Markdown, direcciones, enlaces, rutas, nombres de archivo, código, fechas y números. Los borradores de respuesta mantienen el idioma del correo recibido. Se conservan los correos originales y los informes existentes; el chat sobre correos sigue en inglés normal.
+
+Asistente de correo: espacio de trabajo y archivos
+
+• Usa + junto al cuadro de mensaje para seleccionar buzones, correos o archivos. Puedes dejar en automático, exigir o prohibir la búsqueda web, el uso del espacio de trabajo y la creación de archivos. El resumen solo aparece cuando hay opciones seleccionadas.
+• Al exigir el uso del espacio de trabajo, el asistente revisa las subcarpetas y lee los archivos pertinentes. Indica qué archivos usó y avisa si faltan, no se pueden leer o se truncaron. Al prohibirlo, no enumera ni lee el espacio. Para usar archivos externos, selecciónalos para subirlos.
+• Puedes crear TXT, Markdown, CSV, Word (.docx), Excel (.xlsx) y PowerPoint (.pptx). Las presentaciones contienen títulos y viñetas. Si el nombre ya existe, se guarda una copia numerada.
+• TXT, Markdown y CSV se pueden editar en su ubicación. Los documentos de Office se pueden leer y usar para crear una nueva versión; no se admite editar el original conservando su formato. La creación y la edición siguen sus ajustes de aprobación en Servicios de IA → Asistente de correo.

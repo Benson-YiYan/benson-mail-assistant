@@ -7,7 +7,7 @@ import re
 from xml.sax.saxutils import escape, quoteattr
 from zipfile import ZIP_DEFLATED, ZipFile
 
-FORMATS = {'.txt', '.md', '.csv', '.docx', '.xlsx'}
+FORMATS = {'.txt', '.md', '.csv', '.docx', '.xlsx', '.pptx'}
 OFFICE = 'http://schemas.openxmlformats.org/'
 
 
@@ -63,6 +63,36 @@ def render(filename, content):
             main: f'<w:document xmlns:w="{ns}"><w:body>'+ ''.join(map(paragraph, content.split('\n'))) + '</w:body></w:document>',
             'word/styles.xml': styles, 'word/_rels/document.xml.rels': [('styles','styles.xml')]
         }, [('word/styles.xml','wordprocessingml.styles')])
+    if suffix == '.pptx':
+        if not isinstance(content, list) or not 1 <= len(content) <= 40:
+            raise ValueError('Provide 1–40 slides.')
+        if any(not isinstance(slide, dict) or not isinstance(slide.get('title'), str)
+               or not 1 <= len(slide['title']) <= 100 or not isinstance(slide.get('bullets'), list)
+               or len(slide['bullets']) > 8 or any(not isinstance(line, str) or len(line) > 160
+               for line in slide['bullets']) for slide in content):
+            raise ValueError('Each slide needs a short title and up to 8 short bullet points.')
+        from pptx import Presentation
+        from pptx.util import Inches, Pt
+        deck = Presentation()
+        deck.slide_width = Inches(13.333)
+        deck.slide_height = Inches(7.5)
+        for item in content:
+            slide = deck.slides.add_slide(deck.slide_layouts[6])
+            title = slide.shapes.add_textbox(Inches(.85), Inches(.55), Inches(11.65), Inches(1.2)).text_frame
+            title.word_wrap = True
+            title.text = item['title']
+            title.paragraphs[0].font.size = Pt(30)
+            title.paragraphs[0].font.bold = True
+            body = slide.shapes.add_textbox(Inches(.95), Inches(1.9), Inches(11.4), Inches(5)).text_frame
+            body.word_wrap = True
+            for index, line in enumerate(item['bullets']):
+                paragraph = body.add_paragraph() if index else body.paragraphs[0]
+                paragraph.text = '•  ' + line
+                paragraph.font.size = Pt(19)
+                paragraph.space_after = Pt(7)
+        out = BytesIO()
+        deck.save(out)
+        return out.getvalue()
     if suffix == '.csv':
         out = StringIO(newline='')
         csv.writer(out).writerows([["'" + c if isinstance(c, str) and c.lstrip().startswith(('=', '+', '-', '@')) else c for c in row] for row in _rows(content)])

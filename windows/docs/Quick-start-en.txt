@@ -116,3 +116,10 @@ Email questions: AI replies render Markdown, including headings, paragraphs, nes
 Chat uses one vertical scroll area for the whole conversation. With a streaming-capable API, answers appear as they arrive. Other APIs show the completed response. Codex CLI and DeepSeek Harness update when their tools emit answer text; no typewriter animation is used. Reading earlier messages does not force you back to the bottom.
 
 Chinglish is an additional, bundled interface language available in General settings. English words are rendered as playful Chinese sounds separated by middle dots, for example 喵·瑞泼特斯. Interface labels, guides and newly generated AI email summaries use these sounds, including automatic, historical, regenerated and multi-email summaries. Markdown, addresses, links, paths, filenames, code, dates and numbers are preserved. Copyable reply drafts retain the incoming message language. Original mail and existing reports are preserved; email chat still uses normal English.
+
+MailAgent: workspace and files
+
+• Use + by the message box to select mailboxes, select messages or attach files. Web search, workspace references and file creation can be automatic, required or forbidden. The summary above the message box appears only when selections are made.
+• Requiring workspace references lets MailAgent search subfolders and read relevant files. It identifies the files it used and reports missing, unreadable or truncated material. Forbidding references skips workspace listing and reading. To use a file outside the workspace, select it for upload.
+• Generate TXT, Markdown, CSV, Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) in the workspace. Presentations contain titles and bullet points. If a file already exists, creation saves a numbered copy.
+• TXT, Markdown and CSV can be edited in place. Office files can be read and used to create a new version; in-place editing that preserves formatting is not supported. Creation and editing follow their respective approval settings under AI Services → MailAgent.

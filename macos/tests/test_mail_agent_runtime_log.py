@@ -157,3 +157,15 @@ class MailAgentTurnTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.agent.dispatch(root, {**operation, 'path': 'unapproved.txt'})
         self.assertIsNone(self.agent._proposal(root, self.config, json.dumps(action), '', None, workspace_reads=files, write_allowed=False)[1])
+
+    def test_workspace_powerpoint_generation(self):
+        from io import BytesIO
+        from pptx import Presentation
+        data = self.agent.workspace_documents.render('客户简报.pptx', [
+            {'title': '客户简报', 'bullets': ['确认交付日期']},
+            {'title': '下一步', 'bullets': []},
+        ])
+        deck = Presentation(BytesIO(data))
+        self.assertEqual(len(deck.slides), 2)
+        self.assertEqual(deck.slides[0].shapes[0].text, '客户简报')
+        self.assertIn('确认交付日期', deck.slides[0].shapes[1].text)
