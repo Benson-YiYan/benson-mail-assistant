@@ -45,7 +45,9 @@ def _fetch(url, headers=None):
         if not addresses or any(not ip.is_global or ip.is_multicast or ip.is_reserved for ip in addresses):
             raise ValueError('This address is not a public web page.')
         # Connect to one validated address; keep hostname verification and SNI.
-        conn = http.client.HTTPSConnection(host, timeout=8, context=ssl.create_default_context())
+        import truststore
+        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        conn = http.client.HTTPSConnection(host, timeout=8, context=context)
         conn._create_connection = lambda address, timeout, source_address: socket.create_connection(
             (str(addresses[0]), 443), timeout, source_address)
         try:
@@ -73,10 +75,10 @@ class SearchLinks(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag == 'a' and 'result__a' in attrs.get('class', '').split():
-            link = urljoin('https://html.duckduckgo.com/', attrs.get('href', ''))
+        if tag == 'a' and {'result__a', 'result-link'}.intersection(attrs.get('class', '').split()):
+            link = urljoin('https://lite.duckduckgo.com/', attrs.get('href', ''))
             target = urlsplit(link)
-            if target.hostname in ('duckduckgo.com', 'html.duckduckgo.com') and target.path == '/l/':
+            if target.hostname in ('duckduckgo.com', 'html.duckduckgo.com', 'lite.duckduckgo.com') and target.path == '/l/':
                 link = parse_qs(target.query).get('uddg', [''])[0]
             if link.startswith('https://'):
                 self.current = {'url': link, 'title': ''}
@@ -124,7 +126,7 @@ def reference(text, config, request, plan):
                                         {'X-Subscription-Token': token, 'Accept': 'application/json'})
                     rows = json.loads(body).get('web', {}).get('results', [])
                 else:
-                    _, _, body = _fetch('https://html.duckduckgo.com/html/?' + urlencode({'q': query}))
+                    _, _, body = _fetch('https://lite.duckduckgo.com/lite/?' + urlencode({'q': query}))
                     parser = SearchLinks()
                     parser.feed(body.decode('utf-8', errors='replace'))
                     rows = parser.rows

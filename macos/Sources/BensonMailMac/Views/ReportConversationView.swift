@@ -119,7 +119,7 @@ struct ReportConversationView: View {
             HStack {
                 Label(T("对邮件提问"), systemImage: "bubble.left.and.bubble.right").font(.headline)
                 Spacer()
-                Button(T("恢复对话"), systemImage: "arrow.clockwise") { Task { await conversation.load(path, force: true) } }.disabled(state.busy)
+                Button(T("加载对话"), systemImage: "arrow.clockwise") { Task { await conversation.load(path, force: true) } }.disabled(state.busy)
             }
             if state.compressed {
                 Label(T("较早的对话已压缩为摘要，后续提问会继续使用摘要与最近的消息。"), systemImage: "text.alignleft")

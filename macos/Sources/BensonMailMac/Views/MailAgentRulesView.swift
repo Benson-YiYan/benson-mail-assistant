@@ -43,7 +43,7 @@ struct MailAgentRulesView: View {
     @AgentState private var results: [String] = []
     @AgentState private var saved = false
     @AgentState private var loaded = false
-    @AgentState private var dirty = false
+    @AgentState private var baseline: [RuleFingerprint] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -73,7 +73,7 @@ struct MailAgentRulesView: View {
                 Button(T("关闭")) {
                     if !dirty || agentConfirm(MA("放弃未保存的来信规则？", "Discard unsaved rules?", "¿Descartar las reglas sin guardar?")) { dismiss() }
                 }
-                Button(T("保存")) { Task { await save() } }.buttonStyle(.borderedProminent).disabled(!valid)
+                Button(T("保存")) { Task { await save() } }.buttonStyle(.borderedProminent).disabled(!valid || !dirty)
             }
         }.padding(18).frame(width: 720, height: 550).disabled(tools.busy)
         .interactiveDismissDisabled(dirty)
@@ -139,8 +139,10 @@ struct MailAgentRulesView: View {
         init(_ values: [String: Any]) { data = try? JSONSerialization.data(withJSONObject: values, options: .sortedKeys) }
     }
 
+    private var fingerprint: [RuleFingerprint] { rules.map { RuleFingerprint($0.data) } }
+    private var dirty: Bool { loaded && fingerprint != baseline }
     private var valid: Bool { loaded && rules.allSatisfy(\.valid) }
-    private func changed() { dirty = true; saved = false; results = [] }
+    private func changed() { saved = false; results = [] }
     private func move(_ id: UUID, _ offset: Int) {
         guard let index = rules.firstIndex(where: { $0.id == id }), rules.indices.contains(index + offset) else { return }
         rules.swapAt(index, index + offset)
@@ -149,12 +151,14 @@ struct MailAgentRulesView: View {
     private func load() async {
         guard let result = await tools.perform("mail_agent", ["op": "rules"]) else { return }
         rules = (result["rules"] as? [[String: Any]] ?? []).map(AgentRule.init)
+        baseline = fingerprint
         loaded = true
     }
     private func save() async {
+        guard valid && dirty else { return }
         if await tools.perform("mail_agent", ["op": "rules_save", "rules": rules.map(\.data)]) != nil {
             saved = true
-            dirty = false
+            baseline = fingerprint
         }
     }
     private func preview() async {

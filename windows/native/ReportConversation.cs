@@ -14,7 +14,7 @@ sealed partial class MainWindow
     readonly Button sendQuestion = new() { Content = L.T("发送问题"), IsEnabled = false };
     readonly Button attachQuestion = new() { Content = L.T("添加附件"), IsEnabled = false };
     readonly TextBlock conversationHeading = new() { VerticalAlignment = VerticalAlignment.Center, FontFamily = MailTypography.Font };
-    readonly Button restoreConversation = new() { Content = L.T("恢复对话"), IsEnabled = false, MinHeight = 24, Padding = new Thickness(8, 0, 8, 0) };
+    readonly Button restoreConversation = new() { Content = L.T("加载对话"), IsEnabled = false, MinHeight = 24, Padding = new Thickness(8, 0, 8, 0) };
     readonly Button clearQuestionFiles = new() { Content = L.T("移除附件"), IsEnabled = false };
     readonly TextBox question = new() { Header = L.T("对邮件提问"), PlaceholderText = L.T("针对原邮件和附件提问，可继续追问或添加文件"),
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 80, MinHeight = 60, MaxHeight = 80 };
@@ -218,7 +218,7 @@ sealed partial class MainWindow
     void RefreshConversationLanguage()
     {
         reportSplitter?.SetLabel(L.T("拖动调整报告与聊天区域"));
-        conversationHeading.Text = L.T("对邮件提问"); restoreConversation.Content = L.T("恢复对话");
+        conversationHeading.Text = L.T("对邮件提问"); restoreConversation.Content = L.T("加载对话");
         questionFilesSignature = "";
         chatMessages.Children.Clear();
         if (conversationHistory.ValueKind == JsonValueKind.Array) foreach (var message in conversationHistory.EnumerateArray()) {
@@ -257,7 +257,7 @@ sealed partial class MainWindow
         RefreshQuestionFiles(conversationPath, draft.Item2, busy);
         question.Height = draft.Item2.Count == 0 ? 80 : 60;
         conversationProgress.IsActive = busy;
-        conversationStatus.Text = selected && restoringConversations.Contains(conversationPath!) ? L.T("正在恢复对话…") :
+        conversationStatus.Text = selected && restoringConversations.Contains(conversationPath!) ? L.T("正在加载对话…") :
             busy ? L.T("AI 正在处理，请稍候…") :
             selected && conversationErrors.TryGetValue(conversationPath!, out var error) ? L.T("操作失败：") + error :
             conversationCompressed ? L.T("已压缩较早的聊天记录，保留上下文继续对话。") : selected ? L.T("聊天记录自动保存；发送后会调用 AI。") : L.T("请先选择一封邮件。");

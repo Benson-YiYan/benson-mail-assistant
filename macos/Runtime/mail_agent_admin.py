@@ -1,0 +1,122 @@
+"""Reviewable MailAgent changes to a narrow set of app preferences and rules."""
+import json
+import re
+from pathlib import Path
+
+if __package__:
+    from . import mail_agent_rules as rules, mail_chat as chat
+else:
+    import mail_agent_rules as rules
+    import mail_chat as chat
+
+SETTINGS = {'chat_enter_to_send': False, 'notifications_enabled': True, 'mail_agent_auto_web': True}
+RULE_FIELDS = ('enabled', 'field', 'comparison', 'value', 'action', 'destination', 'tone', 'instructions', 'remind')
+
+
+def preferences(config):
+    return {key: config.get(key, default) for key, default in SETTINGS.items()}
+
+
+def get_rules(root):
+    path = Path(root) / 'mail_agent_rules.json'
+    return rules.validate(json.loads(path.read_text(encoding='utf-8'))) if path.exists() else []
+
+
+def propose(root, config, action):
+    if action['kind'] == 'app_setting':
+        key, value = action.get('key'), action.get('value')
+        if not isinstance(key, str) or key not in SETTINGS or type(value) is not bool:
+            return None
+        before = preferences(config)[key]
+        if before == value:
+            return None
+        return {'key': key, 'before': before, 'after': value, 'changes': f'{key}: {before} → {value}'}
+    op, number, patch = action.get('operation'), action.get('number'), action.get('rule')
+    current = get_rules(root)
+    if op not in ('add', 'edit', 'remove'):
+        return None
+    if op != 'add' and (type(number) is not int or not 1 <= number <= len(current)):
+        return None
+    before = None if op == 'add' else current[number - 1]
+    if op == 'remove':
+        after = None
+    else:
+        if not isinstance(patch, dict) or not set(patch) <= set(RULE_FIELDS):
+            return None
+        defaults = {'enabled': True, 'field': 'subject', 'comparison': 'contains', 'remind': True}
+        after = rules.validate([{**(before or defaults), **patch}])[0]
+        if before == after:
+            return None
+    return {'operation': op, 'number': number if op != 'add' else len(current) + 1,
+            'before': before, 'after': after, 'baseline': current,
+            'changes': json.dumps({'before': before, 'after': after}, ensure_ascii=False, indent=2)}
+
+
+def apply(root, proposal, controller=None):
+    root = Path(root)
+    if proposal['kind'] == 'incoming_rule':
+        path = root / 'mail_agent_rules.json'
+        with chat._locked(path):
+            current = get_rules(root)
+            if current != proposal['baseline']:
+                raise ValueError('Incoming rules changed since the preview. Ask for a new proposal.')
+            index = proposal['number'] - 1
+            if proposal['operation'] == 'add':
+                current.append(proposal['after'])
+            elif proposal['operation'] == 'remove':
+                del current[index]
+            else:
+                current[index] = proposal['after']
+            chat._atomic(path, json.dumps(rules.validate(current), ensure_ascii=False))
+        return {'rule_number': index + 1}
+    key = proposal['key']
+    def update(config):
+        if preferences(config)[key] != proposal['before']:
+            raise ValueError('The setting changed since the preview. Ask for a new proposal.')
+        return {**config, key: proposal['after']}
+    if controller is not None:
+        with controller.config_lock:
+            next_config = update(controller.config)
+            chat._atomic(controller.path, json.dumps(next_config, ensure_ascii=False))
+            controller.config[key] = proposal['after']
+    else:
+        path = root / ('config.json' if __package__ else 'settings.json')
+        with chat._locked(path):
+            chat._atomic(path, json.dumps(update(chat._config(root)), ensure_ascii=False))
+    return {'setting': key, 'value': proposal['after']}
+
+
+def requested_runtime_log(text):
+    return bool(re.search(r'运行(日志|记录)|(?i:runtime logs?|activity logs?|registros? de actividad)', text))
+
+
+def runtime_log(root):
+    path = Path(root) / ('runtime.log' if __package__ else 'daemon.log')
+    try:
+        with path.open('rb') as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            stream.seek(max(0, size - 16384))
+            lines = stream.read().decode('utf-8', errors='replace').splitlines()
+        if size > 16384:
+            lines = lines[1:]
+    except OSError:
+        return []
+    # Send time and a coarse event type, never raw lines, mailbox addresses or file paths.
+    events = []
+    for line in reversed(lines):
+        match = re.match(r'^(\d{4}-\d{2}-\d{2}T[\d.:+Z-]+)\s+(.+)', line)
+        if not match:
+            continue
+        detail = match[2].casefold()
+        groups = (
+            ('timeout', r'timeout|timed out|超时'), ('permission error', r'permission|unauthorized|forbidden|权限'),
+            ('connection error', r'connection failed|连接失败|tls|ssl'), ('error', r'error|failed|错误|失败|需要检查'),
+            ('report saved', r'report saved|保存报告'), ('checking', r'正在检查|checking'), ('analyzing', r'正在分析|analyzing'),
+            ('paused', r'已暂停|paused'), ('check succeeded', r'check succeeded'), ('running', r'运行中|started'),
+        )
+        kind = next((label for label, pattern in groups if re.search(pattern, detail)), 'runtime event')
+        events.append({'time': match[1], 'event': kind})
+        if len(events) == 30:
+            break
+    return events

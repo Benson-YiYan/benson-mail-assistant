@@ -257,6 +257,8 @@ sealed partial class MainWindow
                 "workspace_create" => AT("新建文件夹", "Create folder", "Crear carpeta"),
                 "workspace_rename" => AT("移动或重命名", "Move or rename", "Mover o renombrar"),
                 "workspace_delete" => AT("删除工作区项目", "Delete workspace item", "Eliminar elemento"),
+                "incoming_rule" => AT("修改来信规则", "Update incoming rules", "Actualizar reglas de correo"),
+                "app_setting" => AT("修改设置", "Update setting", "Actualizar configuración"),
                 "report_grouping" => AT("调整报告树", "Reorganize report tree", "Reorganizar informes"),
                 _ => ""
             };
@@ -268,6 +270,7 @@ sealed partial class MainWindow
                 (AT("原位置", "Source", "Origen"), "path"),
                 (AT("新位置", "Destination", "Destino"), "destination"),
                 (AT("正文", "Body", "Mensaje"), "body"),
+                (AT("修改前后", "Before and after", "Antes y después"), "changes"),
                 (AT("分组", "Grouping", "Agrupación"), "grouping")
             };
             var lines = details.Select(pair => (pair.Item1, JsonText(proposal, pair.Item2)))

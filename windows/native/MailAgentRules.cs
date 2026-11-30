@@ -44,10 +44,19 @@ sealed partial class MainWindow
         return prefix + condition + " → " + action;
     }
 
+    static string RuleFingerprint(IEnumerable<JsonElement> rules) => JsonSerializer.Serialize(rules.Select(rule => new {
+        field = JsonText(rule, "field"), comparison = JsonText(rule, "comparison"), value = JsonText(rule, "value"),
+        action = JsonText(rule, "action"), destination = JsonText(rule, "destination"), tone = JsonText(rule, "tone"),
+        instructions = JsonText(rule, "instructions"),
+        enabled = rule.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True,
+        remind = rule.TryGetProperty("remind", out var r) && r.ValueKind == JsonValueKind.True
+    }));
+
     async Task ShowAgentRules()
     {
         var result = await AgentCall("rules");
         var rules = AgentItems(result, "rules").ToList();
+        var baseline = RuleFingerprint(rules);
         while (true) {
             var entries = new ListView { MaxHeight = 280, MinHeight = 75 };
             foreach (var rule in rules) entries.Items.Add(DescribeAgentRule(rule));
@@ -64,8 +73,19 @@ sealed partial class MainWindow
             var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
                 Title = AT("来信自动规则", "Incoming mail rules", "Reglas de correo entrante"),
                 Content = Stack(entries, operation), PrimaryButtonText = AT("继续", "Continue", "Continuar"),
+                SecondaryButtonText = AT("保存", "Save", "Guardar"), IsSecondaryButtonEnabled = RuleFingerprint(rules) != baseline,
                 CloseButtonText = AT("关闭", "Close", "Cerrar") };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var decision = await dialog.ShowAsync();
+            if (decision == ContentDialogResult.Secondary) {
+                await AgentCall("rules_save", ("rules", rules));
+                baseline = RuleFingerprint(rules);
+                continue;
+            }
+            if (decision != ContentDialogResult.Primary) {
+                if (RuleFingerprint(rules) == baseline || await AgentConfirm(
+                    AT("放弃未保存的来信规则？", "Discard unsaved incoming rules?", "¿Descartar las reglas sin guardar?"), "")) return;
+                continue;
+            }
             var index = entries.SelectedIndex;
             switch (operation.SelectedIndex) {
                 case 0:
@@ -77,12 +97,10 @@ sealed partial class MainWindow
                     var row = JsonSerializer.SerializeToElement(rule);
                     if (edit) rules[index] = row;
                     else rules.Add(row);
-                    await AgentCall("rules_save", ("rules", rules));
                     break;
                 case 2:
                     if (index < 0 || !await AgentConfirm(AT("删除规则", "Delete rule", "Eliminar regla"), DescribeAgentRule(rules[index]))) break;
                     rules.RemoveAt(index);
-                    await AgentCall("rules_save", ("rules", rules));
                     break;
                 case 3:
                     var preview = await AgentCall("rules_preview", ("rules", index >= 0 ? new[] { rules[index] } : rules.ToArray()));
@@ -193,7 +211,7 @@ sealed partial class MainWindow
         var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
             Title = AT("编辑来信规则", "Edit incoming mail rule", "Editar regla de correo"),
             Content = new ScrollViewer { MaxHeight = 490, Content = Stack(enabled, action, respondent, conditions, target) },
-            PrimaryButtonText = AT("保存", "Save", "Guardar"), CloseButtonText = AT("取消", "Cancel", "Cancelar") };
+            PrimaryButtonText = AT("应用", "Apply", "Aplicar"), CloseButtonText = AT("取消", "Cancel", "Cancelar") };
         void RefreshForm()
         {
             var key = AgentRuleActions[action.SelectedIndex];

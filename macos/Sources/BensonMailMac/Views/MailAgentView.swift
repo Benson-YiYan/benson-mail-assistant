@@ -266,7 +266,7 @@ struct MailAgentView: View {
                     Task {
                         if let result = await run("confirm", ["id": conversation, "proposal_id": action.token, "confirmed": true]) {
                             show(result)
-                            notice = MA("操作已完成", "Action completed", "Acción completada")
+                            notice = ""
                         }
                     }
                 }.buttonStyle(.borderedProminent).disabled(action.token.isEmpty)
@@ -283,6 +283,8 @@ private struct AgentPendingAction: Identifiable {
         switch values["kind"] as? String {
         case "send": MA("确认发送邮件", "Confirm sending email", "Confirma el envío del correo")
         case "trash": MA("确认将邮件移到垃圾箱", "Confirm moving email to trash", "Confirma mover el correo a la papelera")
+        case "incoming_rule": MA("确认修改来信规则", "Confirm incoming rule change", "Confirmar cambio de regla")
+        case "app_setting": MA("确认修改设置", "Confirm setting change", "Confirmar cambio de configuración")
         case "report_grouping": MA("确认调整报告树", "Confirm report grouping", "Confirma la agrupación de informes")
         case "workspace_create": MA("确认新建文件夹", "Confirm creating a folder", "Confirma la creación de la carpeta")
         case "workspace_rename": MA("确认移动或重命名项目", "Confirm moving or renaming the item", "Confirma el cambio de ubicación o nombre")
@@ -298,6 +300,7 @@ private struct AgentPendingAction: Identifiable {
             ("subject", MA("标题", "Subject", "Asunto")),
             ("path", MA("路径", "Path", "Ruta")),
             ("destination", MA("目标位置", "Destination", "Destino")),
+            ("changes", MA("修改前后", "Before and after", "Antes y después")),
             ("body", MA("正文", "Body", "Cuerpo"))
         ]
         var details = fields.compactMap { key, label -> String? in

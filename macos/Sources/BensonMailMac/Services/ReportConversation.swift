@@ -99,7 +99,7 @@ final class ReportConversationStore: ObservableObject {
     }
     func load(_ path: String, force: Bool = false) async {
         guard !state(path).busy, force || !state(path).loaded else { return }
-        update(path) { $0.busy = true; $0.operation = "正在恢复对话…"; $0.error = "" }
+        update(path) { $0.busy = true; $0.operation = "正在加载对话…"; $0.error = "" }
         defer { update(path) { $0.busy = false; $0.operation = "" } }
         do {
             let bytes = try await executor(["--chat-history", path])
