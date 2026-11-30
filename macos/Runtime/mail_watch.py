@@ -42,7 +42,13 @@ try:
     stage = 'UIDVALIDITY 读取邮件文件夹标识'
     validity = client.response('UIDVALIDITY')[1][0].decode()
     stage = 'UID SEARCH 检查邮件编号'
-    uid_data = require_ok(client.uid('search', None, 'ALL'), 'UID SEARCH')
+    try:
+        uid_data = require_ok(client.uid('search', None, 'ALL'), 'UID SEARCH')
+    except Exception as error:
+        if connection.get('mail_provider') == 'gmail':
+            from mailbox_config import gmail_connection_error
+            raise gmail_connection_error('messages.list', error) from None
+        raise
     current_uids = {int(u) for u in uid_data[0].split()}
     stage = 'IMAP read-only retrieval or synchronization' if connection.get('ui_language') in ('en', 'chinglish') else 'IMAP 只读读取或同步'
     next_uid = max(current_uids, default=0) + 1
@@ -135,5 +141,5 @@ try:
 except Exception as error:
     if connection and isinstance(error, (imaplib.IMAP4.error, OSError)):
         error = mail_error(error, connection, secret, stage, connection.get('ui_language', 'zh'))
-    print(json.dumps({'error': type(error).__name__, 'detail': str(error) if isinstance(error, MailConnectionError) else redact_mail_error(error, secret)}, ensure_ascii=False))
+    print(json.dumps({'error': type(error).__name__, 'http_code': getattr(error, 'code', None), 'detail': str(error) if isinstance(error, MailConnectionError) else redact_mail_error(error, secret)}, ensure_ascii=False))
     sys.exit(1)

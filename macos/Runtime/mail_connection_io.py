@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 from runtime_paths import data_home
-from mailbox_config import normalize, connect, MailConnectionError, mail_error, redact_mail_error
+from mailbox_config import normalize, connect, MailConnectionError, mail_error, redact_mail_error, gmail_connection_error
 
 
 def load_managed_credential(config):
@@ -114,10 +114,13 @@ def test(mailbox_identity=None):
         client = connect(value, secret)
         try:
             if value.get('mail_provider') == 'gmail' and value.get('mail_auth') == 'oauth2':
-                client.verify_messages()
+                try:
+                    client.verify_messages()
+                except Exception as error:
+                    raise gmail_connection_error('messages.list', error) from None
         finally:
             client.logout()
-        print('邮箱连接正常（只读连接，不修改邮件）。')
+        print(f"{value['account']}：邮箱连接正常（只读连接，不修改邮件）。")
     except MailConnectionError as error:
         print(str(error))
         raise SystemExit(1)

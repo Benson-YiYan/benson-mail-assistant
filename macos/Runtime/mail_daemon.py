@@ -191,7 +191,10 @@ def run_reader(*args):
         raise RuntimeError('Mailbox reader returned no valid result')
     if result.returncode:
         if value.get('error') == 'MailConnectionError':
-            raise MailConnectionError(value.get('detail', '')[:2000])
+            error = MailConnectionError(value.get('detail', '')[:2000])
+            code = value.get('http_code')
+            error.code = code if type(code) is int and 100 <= code <= 599 else None
+            raise error
         raise RuntimeError(value.get('error', 'MailboxError') + ': ' + value.get('detail', '')[:1200])
     return value
 
@@ -359,6 +362,7 @@ def check_profiles():
     global DATA, ACTIVE_HOME, ACTIVE_ID
     value = settings()
     profiles = mailbox_profiles(value)
+    log(f'mail check cycle started: {len(profiles)} mailbox(es)')
     scan = scan_profiles(profiles, value)
     failures = []
     pending = []
@@ -387,7 +391,9 @@ def check_profiles():
                     update_record(BASE, record['id'], 'error', error)
                     raise
             publish('checking', error=None, current_account=profile['connection']['account'] if profile else None)
+            log('mailbox check started')
             result = run_reader()
+            log('mailbox scan succeeded')
             if result.get('pending_messages', 0):
                 for message in json.loads(pathlib.Path(result['report']).read_text(encoding='utf-8')):
                     if not enabled():
@@ -411,6 +417,8 @@ def check_profiles():
             label = profile['connection']['account'] if profile else runtime_text('邮箱', 'Mailbox', 'Buzón')
             detail = str(error) if isinstance(error, MailConnectionError) else type(error).__name__ + runtime_text('，请测试邮箱和 AI 连接；未完成邮件会重试。', ': test the mailbox and AI connections; unfinished messages will be retried.', ': prueba las conexiones del buzón y de la IA; se reintentará el procesamiento de los mensajes pendientes.')
             failures.append(label + '：' + detail)
+            if isinstance(error, MailConnectionError) and str(error).startswith('Gmail check failed [stage='):
+                log(str(error))
     DATA, ACTIVE_HOME, ACTIVE_ID = CONTROL, BASE, None
     return failures, pending, len(profiles)
 

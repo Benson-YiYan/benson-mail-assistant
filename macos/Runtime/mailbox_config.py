@@ -485,12 +485,37 @@ def selectable_folders(client):
     return folders
 
 
+def gmail_connection_error(stage, error):
+    if __package__:
+        from .gmail_api import GmailAPIError
+    else:
+        from gmail_api import GmailAPIError
+    detail = type(error).__name__
+    if isinstance(error, GmailAPIError):
+        detail = str(error)
+        if error.reason in ('SERVICE_DISABLED', 'accessNotConfigured'):
+            detail += ' — Enable Gmail API in the Google Cloud project that owns this OAuth client.'
+        elif error.reason in ('insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'):
+            detail += ' — The OAuth token lacks the Gmail permission required for this operation.'
+    elif stage == 'label' and isinstance(error, MailConnectionError):
+        detail = 'Gmail label unavailable. Check the selected folder.'
+    elif stage == 'proxy':
+        detail += ' — Check proxy configuration.'
+    elif stage == 'oauth':
+        detail += ' — Check saved authorization and token refresh.'
+    result = MailConnectionError(f'Gmail check failed [stage={stage}]: {detail}')
+    result.code = error.code if isinstance(error, GmailAPIError) else None
+    return result
+
+
 def connect(config, secret, context=None, select_folder=True):
     value = normalize(config)
     if value.get('mail_provider') == 'gmail' and value.get('mail_auth') == 'oauth2':
         from gmail_api import GmailMailbox
+        stage = 'proxy'
         try:
             proxy = resolve_proxy(value)
+            stage = 'oauth'
             if value.get('oauth_mode') == 'managed':
                 token = managed_oauth_token(config, secret)
             else:
@@ -499,14 +524,15 @@ def connect(config, secret, context=None, select_folder=True):
             # Raw legacy access tokens remain supported by access_token; new
             # sign-ins are validated as refreshable bundles by the helper above.
             client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=context or ssl.create_default_context())
+            stage = 'profile'
             client.verify()
             if select_folder:
-                require_ok(client.select(value["mail_folder"], readonly=True), "Gmail label")
+                stage = 'label'
+                if client.select(value["mail_folder"], readonly=True)[0] != 'OK':
+                    raise MailConnectionError('Gmail label not found. Check the selected folder in mailbox settings.')
             return client
         except Exception as error:
-            if isinstance(error, MailConnectionError):
-                raise
-            raise MailConnectionError('Gmail API connection failed; check OAuth permissions, account access, network and proxy settings.') from None
+            raise gmail_connection_error(stage, error) from None
     context = context or ssl.create_default_context()
     client = None
     stage = 'SSL/TLS 连接' if value['security'] == 'ssl' else 'TCP 连接'

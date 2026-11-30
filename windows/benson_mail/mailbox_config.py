@@ -498,12 +498,37 @@ def require_ok(result, operation):
     return data
 
 
+def gmail_connection_error(stage, error):
+    if __package__:
+        from .gmail_api import GmailAPIError
+    else:
+        from gmail_api import GmailAPIError
+    detail = type(error).__name__
+    if isinstance(error, GmailAPIError):
+        detail = str(error)
+        if error.reason in ('SERVICE_DISABLED', 'accessNotConfigured'):
+            detail += ' — Enable Gmail API in the Google Cloud project that owns this OAuth client.'
+        elif error.reason in ('insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'):
+            detail += ' — The OAuth token lacks the Gmail permission required for this operation.'
+    elif stage == 'label' and isinstance(error, MailConnectionError):
+        detail = 'Gmail label unavailable. Check the selected folder.'
+    elif stage == 'proxy':
+        detail += ' — Check proxy configuration.'
+    elif stage == 'oauth':
+        detail += ' — Check saved authorization and token refresh.'
+    result = MailConnectionError(f'Gmail check failed [stage={stage}]: {detail}')
+    result.code = error.code if isinstance(error, GmailAPIError) else None
+    return result
+
+
 def connect(config, secret, context=None, select_folder=True):
     value = normalize(config)
     if value.get('mail_provider') == 'gmail' and value.get('mail_auth') == 'oauth2':
         from .gmail_api import GmailMailbox
+        stage = 'proxy'
         try:
             proxy = resolve_proxy(value)
+            stage = 'oauth'
             if value.get('oauth_mode') == 'managed':
                 token = managed_oauth_token(config, secret)
             else:
@@ -515,12 +540,11 @@ def connect(config, secret, context=None, select_folder=True):
                 })
             from .ai_api import tls_context
             client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=context or tls_context())
+            stage = 'profile'
             client.verify()
             return client
-        except Exception:
-            raise MailConnectionError(
-                'Gmail API connection failed; check OAuth permissions, account access, network and proxy settings.'
-            ) from None
+        except Exception as error:
+            raise gmail_connection_error(stage, error) from None
     context = context or ssl.create_default_context()
     client = None
     stage = 'SSL/TLS 连接' if value['security'] == 'ssl' else 'TCP 连接'

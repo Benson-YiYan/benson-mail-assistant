@@ -17,9 +17,22 @@ API = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
 
 class GmailAPIError(RuntimeError):
-    def __init__(self, status):
-        self.status = int(status)
-        super().__init__(f'Gmail API request failed (HTTP {self.status}).')
+    def __init__(self, status, body=b''):
+        self.status = self.code = int(status)
+        self.reason = ''
+        allowed = {'insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'SERVICE_DISABLED',
+                   'accessNotConfigured', 'domainPolicy', 'dailyLimitExceeded', 'rateLimitExceeded',
+                   'userRateLimitExceeded', 'authError', 'backendError', 'CREDENTIALS_MISSING'}
+        try:
+            error = json.loads(body)['error']
+            for entry in error.get('details', []) + error.get('errors', []):
+                reason = entry.get('reason')
+                if isinstance(reason, str) and reason in allowed:
+                    self.reason = reason
+                    break
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
+        super().__init__(f'Gmail API HTTP {self.status}' + (f' ({self.reason})' if self.reason else ''))
 
 
 class _ProxyHTTPSConnection(http.client.HTTPSConnection):
@@ -56,8 +69,7 @@ def _request(token, path, params=None, *, method='GET', body=None, proxy=None, c
         if not 200 <= response.status < 300:
             # Never include Google response bodies; they may echo user data.
             status = response.status
-            response.read(65536)
-            raise GmailAPIError(status)
+            raise GmailAPIError(status, response.read(65536))
         return json.loads(response.read(4 * 1024 * 1024 + 1))
     except GmailAPIError:
         raise

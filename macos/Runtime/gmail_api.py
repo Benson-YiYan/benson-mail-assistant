@@ -16,6 +16,25 @@ import io
 API = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
 
+class GmailAPIError(RuntimeError):
+    def __init__(self, status, body=b''):
+        self.status = self.code = int(status)
+        self.reason = ''
+        allowed = {'insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'SERVICE_DISABLED',
+                   'accessNotConfigured', 'domainPolicy', 'dailyLimitExceeded', 'rateLimitExceeded',
+                   'userRateLimitExceeded', 'authError', 'backendError', 'CREDENTIALS_MISSING'}
+        try:
+            error = json.loads(body)['error']
+            for entry in error.get('details', []) + error.get('errors', []):
+                reason = entry.get('reason')
+                if isinstance(reason, str) and reason in allowed:
+                    self.reason = reason
+                    break
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
+        super().__init__(f'Gmail API HTTP {self.status}' + (f' ({self.reason})' if self.reason else ''))
+
+
 def _request(token, path, params=None, *, method='GET', body=None, proxy=None, context=None):
     url = API + path
     if params:
@@ -46,7 +65,7 @@ def _request(token, path, params=None, *, method='GET', body=None, proxy=None, c
                 response.begin()
                 raw = response.read(4 * 1024 * 1024 + 1)
             if response.status >= 400:
-                raise urllib.error.HTTPError(url, response.status, 'Gmail API error', response.headers, None)
+                raise GmailAPIError(response.status, raw[:65536])
             return json.loads(raw)
         else:
             opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
@@ -54,9 +73,8 @@ def _request(token, path, params=None, *, method='GET', body=None, proxy=None, c
         with response_context as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
-        status = error.code
-        # Never include Google response bodies; they may echo user data.
-        raise RuntimeError(f'Gmail API request failed (HTTP {status}).') from None
+        with error:
+            raise GmailAPIError(error.code, error.read(65536)) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise RuntimeError('Gmail API network request failed.') from None
 
