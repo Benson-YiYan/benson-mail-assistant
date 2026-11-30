@@ -17,6 +17,8 @@ sealed partial class MainWindow
     readonly ComboBox agentConversation = new() { MinWidth = 185 };
     readonly ComboBox agentMailbox = new() { MinWidth = 185 };
     readonly ComboBox agentReport = new() { MinWidth = 185, MaxWidth = 330 };
+    readonly CheckBox agentWebSearch = new() { Content = AT("联网搜索", "Web search", "Buscar en Internet"), IsChecked = true };
+    readonly CheckBox agentWebRead = new() { Content = AT("读取网页", "Read web pages", "Leer páginas web"), IsChecked = true };
     readonly TextBox agentQuestion = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72 };
     readonly StackPanel agentTranscript = new() { Spacing = 10 };
     readonly ScrollViewer agentScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -69,7 +71,6 @@ sealed partial class MainWindow
         agentReport.Header = AT("邮件", "Email", "Correo");
         agentMailbox.SelectionChanged += (_, _) => { if (!changingAgentSelection) RefreshAgentReports(""); };
         agentQuestion.PlaceholderText = AT("询问邮件、起草回复或整理工作区", "Ask about mail, draft a reply, or organize the workspace", "Pregunta sobre correos, redacta una respuesta u organiza el espacio");
-        ToolTipService.SetToolTip(agentQuestion, AT("/搜索 关键词；/网页 https://网址", "/search keywords; /read https://address", "/search palabras; /read https://dirección"));
         agentConversation.SelectionChanged += async (_, _) => {
             if (changingAgentSelection) return;
             await AgentUi(async () => {
@@ -121,7 +122,7 @@ sealed partial class MainWindow
         for (var row = 0; row < 5; row++)
             mailAgentPage.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         var content = new FrameworkElement[] { top, Row(agentMailbox, agentReport),
-            agentScroll, Stack(agentFileLabel, agentQuestion, actions), agentStatus };
+            agentScroll, Stack(agentFileLabel, agentQuestion, Row(agentWebSearch, agentWebRead), actions), agentStatus };
         for (var row = 0; row < content.Length; row++) {
             Grid.SetRow(content[row], row); mailAgentPage.Children.Add(content[row]);
         }
@@ -199,7 +200,7 @@ sealed partial class MainWindow
             agentStatus.Text = AT("正在等待 AI 回复…", "Waiting for AI…", "Esperando respuesta de la IA…");
             var result = await AgentCall("send", ("id", id), ("text", question), ("files", files),
                 ("mailbox", agentMailbox.SelectedIndex > 0 ? agentMailbox.SelectedItem?.ToString() : ""),
-                ("report", SelectedAgentReport()));
+                ("report", SelectedAgentReport()), ("web_search", agentWebSearch.IsChecked == true), ("web_read", agentWebRead.IsChecked == true));
             if (agentQuestion.Text.Trim() == question) agentQuestion.Text = "";
             agentFiles.RemoveAll(path => files.Contains(path)); AgentUpdateFiles();
             if (id == agentId) RenderAgentConversation(result, id);
@@ -222,10 +223,10 @@ sealed partial class MainWindow
             if (body.Length == 0) body = JsonText(message, "text");
             var fileNames = AgentItems(message, "files").Select(file => JsonText(file, "name")).ToArray();
             var content = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
-            content.Show(body, !isUser);
+            content.Show(body, true);
             var card = Stack(Heading(role), content);
             if (fileNames.Length > 0) card.Children.Add(Note(string.Join(" · ", fileNames)));
-            agentTranscript.Children.Add(Card(card));
+            agentTranscript.Children.Add(ConversationBubble(card, isUser));
         }
         if (result.TryGetProperty("proposal", out var proposal) && proposal.ValueKind == JsonValueKind.Object) {
             var header = JsonText(proposal, "kind") switch {

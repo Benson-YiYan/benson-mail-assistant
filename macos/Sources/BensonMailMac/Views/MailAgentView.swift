@@ -30,6 +30,8 @@ struct MailAgentView: View {
     let reviewRequest: UUID
     @AgentState private var showReviews = false
     let enterToSend: Bool
+    @AgentState private var webSearch = true
+    @AgentState private var webRead = true
     @AgentState private var includeWorkspace = false
     @AgentState private var notice = ""
     @AgentState private var pendingProposal: AgentPendingAction?
@@ -114,23 +116,13 @@ struct MailAgentView: View {
     }
 
     private var history: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(messages.indices, id: \.self) { index in
-                        let row = messages[index]
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text((row["role"] as? String) == "user" ? MA("你", "You", "Tú") : MA("小秘书", "MailAgent", "Agente de correo"))
-                                .font(.caption.bold()).foregroundStyle(.secondary)
-                            Text(row["content"] as? String ?? row["text"] as? String ?? "")
-                                .textSelection(.enabled)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    Color.clear.frame(height: 1).id("chat-end")
-                }
-            }.onChange(of: messages.count) { _, _ in proxy.scrollTo("chat-end", anchor: .bottom) }
-        }
+        ConversationTranscriptView(messages: messages.map { row in
+            ReportChatMessage(role: row["role"] as? String ?? "assistant",
+                              content: row["content"] as? String ?? row["text"] as? String ?? "",
+                              files: (row["files"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String })
+        }, question: "", partial: "", assistantName: MA("小秘书", "MailAgent", "Agente de correo"),
+        welcomeText: MA("开始一段新对话。", "Start a new conversation.", "Inicia una conversación nueva."))
+        .id(conversation)
     }
 
     private var composer: some View {
@@ -169,9 +161,8 @@ struct MailAgentView: View {
                 }
                 Toggle(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), isOn: $includeWorkspace)
                     .help(MA("让智能体看到工作区的文件和文件夹名称。", "Show the agent the workspace file and folder names.", "Muestra al agente los nombres de archivos y carpetas."))
-                Text(MA("/搜索 · /网页", "/search · /read", "/search · /read"))
-                    .font(.caption).foregroundStyle(.secondary)
-                    .help(MA("/搜索 关键词；/网页 https://网址", "/search keywords; /read https://address", "/search palabras; /read https://dirección"))
+                Toggle(MA("联网搜索", "Web search", "Buscar en Internet"), isOn: $webSearch)
+                Toggle(MA("读取网页", "Read web pages", "Leer páginas web"), isOn: $webRead)
                 Spacer()
                 if tools.busy { ProgressView().controlSize(.small) }
                 Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
@@ -234,7 +225,8 @@ struct MailAgentView: View {
                 guard await newConversation() else { return }
             }
             let values: [String: Any] = ["id": conversation, "text": text, "mailbox": mailbox,
-                                         "report": report, "files": files.map(\.path), "workspace_context": includeWorkspace]
+                                         "report": report, "files": files.map(\.path), "workspace_context": includeWorkspace,
+                                         "web_search": webSearch, "web_read": webRead]
             guard let result = await run("send", values) else { return }
             question = ""
             files = []

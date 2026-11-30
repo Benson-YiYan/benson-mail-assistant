@@ -202,6 +202,19 @@ sealed partial class MainWindow
         conversationCompressed = result.TryGetProperty("compressed", out var compressed) && compressed.ValueKind == JsonValueKind.True;
         RefreshConversationLanguage();
     }
+    static Grid ConversationBubble(UIElement content, bool user)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        var bubble = Card(content, 12, userMessage: user);
+        bubble.MaxWidth = 600;
+        bubble.HorizontalAlignment = user ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        Grid.SetColumn(bubble, user ? 1 : 0);
+        row.Children.Add(bubble);
+        return row;
+    }
+
     void RefreshConversationLanguage()
     {
         reportSplitter?.SetLabel(L.T("拖动调整报告与聊天区域"));
@@ -223,7 +236,7 @@ sealed partial class MainWindow
                 }
                 card.Children.Add(new TextBlock { FontFamily = MailTypography.Font, Text = string.Join(" · ", names), TextWrapping = TextWrapping.Wrap, Opacity = .65 });
             }
-            chatMessages.Children.Add(Card(card, 12, userMessage: role == "user"));
+            chatMessages.Children.Add(ConversationBubble(card, role == "user"));
         }
         AppendPendingConversation();
         if (chatMessages.Children.Count == 0) chatMessages.Children.Add(Note(L.T("基于原邮件和实际附件提问，可添加文件；不会用总结报告代替原文。聊天记录自动保存。")));
@@ -266,8 +279,8 @@ sealed partial class MainWindow
     {
         streamingReply = null; streamingReplyPath = null;
         if (conversationPath == null || !pendingConversations.TryGetValue(conversationPath, out var pending)) return;
-        var sentQuestion = new TextBlock { Text = pending.question, TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true, FontFamily = MailTypography.Font };
+        var sentQuestion = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+        sentQuestion.Show(pending.question, true);
         var sent = Stack(new TextBlock { Text = L.T("我"), FontFamily = MailTypography.Font }, sentQuestion);
         if (pending.files.Length > 0) {
             var names = new List<string>(); foreach (var file in pending.files) names.Add(Path.GetFileName(file));
@@ -277,8 +290,8 @@ sealed partial class MainWindow
         streamingReply = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
         streamingReply.Show(pending.partial, true);
         streamingReplyPath = conversationPath;
-        chatMessages.Children.Add(Card(sent, 12, userMessage: true));
-        chatMessages.Children.Add(Card(Stack(new TextBlock { Text = L.T("邮件小秘书"), FontFamily = MailTypography.Font }, streamingReply), 12));
+        chatMessages.Children.Add(ConversationBubble(sent, true));
+        chatMessages.Children.Add(ConversationBubble(Stack(new TextBlock { Text = L.T("邮件小秘书"), FontFamily = MailTypography.Font }, streamingReply), false));
     }
     void ReceiveChatPartial(JsonElement ev)
     {

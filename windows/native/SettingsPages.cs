@@ -28,6 +28,7 @@ sealed partial class MainWindow
     readonly TextBox cliModel = new() { Header = L.T("CLI 模型名"), PlaceholderText = L.T("留空使用工具默认设置") };
     readonly TextBox cliReasoning = new() { Header = L.T("思考等级"), PlaceholderText = "low / medium / high / xhigh" };
     readonly TextBox codexPath = new() { Header = L.T("Codex 启动器"), PlaceholderText = L.T("留空使用已保存的 Codex 启动器") };
+    readonly ToggleSwitch agentAutoWeb = new() { Header = AT("自动联网搜索、读取网页", "Automatically search and read web pages", "Buscar y leer páginas web automáticamente"), IsOn = true };
     bool loadingSettingsDrafts;
     bool navigatingSettings;
     Func<ContentDialog, Task<ContentDialogResult>>? settingsLeaveFixture;
@@ -52,6 +53,7 @@ sealed partial class MainWindow
             ["codex_path"] = codexPath.Text, ["cli_model"] = cliModel.Text.Trim(), ["cli_reasoning_effort"] = cliReasoning.Text.Trim(),
             ["summary_prompt"] = summaryPrompt.Text,
             ["rates"] = new { input_per_million = inputRate.Text, output_per_million = outputRate.Text, currency = rateCurrency.Text },
+            ["mail_agent_auto_web"] = agentAutoWeb.IsOn,
             ["chat_enter_to_send"] = chatEnterToSendSetting.IsOn
         };
         return new() { ["output_dir"] = folder.Text, ["notifications_enabled"] = notificationsSetting.IsOn,
@@ -91,7 +93,7 @@ sealed partial class MainWindow
         mailSecret.PasswordChanged += (_, _) => RefreshSettingsDirty(); apiKey.PasswordChanged += (_, _) => RefreshSettingsDirty();
         foreach (var combo in new[] { mailProvider, mailSecurity, mailAuth, oauthModeChoice, mailProxy.Mode, provider, senderPolicyMode, languageChoice })
             combo.SelectionChanged += (_, _) => RefreshSettingsDirty();
-        foreach (var toggle in new[] { startup, notificationsSetting, quietEnabled, senderPolicySpam, chatEnterToSendSetting, readAllMail, gmailAiConsent }) toggle.Toggled += (_, _) => RefreshSettingsDirty();
+        foreach (var toggle in new[] { startup, notificationsSetting, quietEnabled, senderPolicySpam, chatEnterToSendSetting, readAllMail, gmailAiConsent, agentAutoWeb }) toggle.Toggled += (_, _) => RefreshSettingsDirty();
     }
     async Task LoadPageDraft(string page)
     {
@@ -108,6 +110,7 @@ sealed partial class MainWindow
                 summaryPrompt.Text = JsonText(config, "summary_prompt");
                 codexPath.Text = ""; apiKey.Password = "";
                 cliModel.Text = JsonText(config, "cli_model"); cliReasoning.Text = JsonText(config, "cli_reasoning_effort");
+                agentAutoWeb.IsOn = !config.TryGetProperty("mail_agent_auto_web", out var autoWeb) || autoWeb.ValueKind != JsonValueKind.False;
                 chatEnterToSendSetting.IsOn = config.TryGetProperty("chat_enter_to_send", out var enterToSend) && enterToSend.ValueKind == JsonValueKind.True;
                 var usage = await Assistant("usage");
                 if (usage.TryGetProperty("rates", out var rates)) { inputRate.Text = JsonText(rates, "input_per_million", "0"); outputRate.Text = JsonText(rates, "output_per_million", "0"); rateCurrency.Text = JsonText(rates, "currency", "USD"); }

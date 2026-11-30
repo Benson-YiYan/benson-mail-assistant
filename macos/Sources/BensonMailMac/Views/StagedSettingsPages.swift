@@ -4,6 +4,8 @@ import AppKit
 private typealias StagedState<Value> = SwiftUI.State<Value>
 
 struct StagedSettingsPage: View {
+    @StagedState private var showRuntimeLog = false
+    @StagedState private var runtimeLogText = ""
     @StagedState private var showUsage = false
     @StagedState private var showHistory = false
     @StagedState private var newMailbox: SettingsDraft?
@@ -12,6 +14,19 @@ struct StagedSettingsPage: View {
     @ObservedObject var draft: SettingsDraft
     @ObservedObject private var language = AppLanguage.shared
     let page: WorkspacePage
+    private func newestRuntimeLog() -> String {
+        let url = store.base.appendingPathComponent("daemon.log")
+        guard let content = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        var entries: [String] = []
+        for line in content.split(separator: "\n", omittingEmptySubsequences: false) {
+            if entries.isEmpty || line.range(of: #"^\d{4}-\d{2}-\d{2}T"#, options: .regularExpression) != nil {
+                entries.append(String(line))
+            } else {
+                entries[entries.count - 1] += "\n" + line
+            }
+        }
+        return entries.suffix(500).reversed().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -101,7 +116,24 @@ struct StagedSettingsPage: View {
                 }
                 Text(T("10 秒至 24 小时；保存后自动生效。60 秒 = 1 分钟，300 秒 = 5 分钟。"))
                     .font(.caption).foregroundStyle(.secondary)
-                Button(T("打开运行记录")) { NSWorkspace.shared.open(store.base.appendingPathComponent("daemon.log")) }
+                Button(T("打开运行记录")) {
+                    runtimeLogText = newestRuntimeLog()
+                    showRuntimeLog = true
+                }.sheet(isPresented: $showRuntimeLog) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(MA("运行记录", "Runtime log", "Registro de actividad")).font(.headline)
+                        ScrollView {
+                            Text(runtimeLogText.isEmpty ? MA("暂无运行记录。", "No runtime records yet.", "Todavía no hay registros.") : runtimeLogText)
+                                .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxHeight: .infinity)
+                        HStack {
+                            Button(MA("刷新", "Refresh", "Actualizar")) { runtimeLogText = newestRuntimeLog() }
+                            Spacer()
+                            Button(T("关闭")) { showRuntimeLog = false }
+                        }
+                    }.padding(18).frame(width: 700, height: 460)
+                }
             }
             WorkspaceCard("历史邮件补总结") {
                 Button(T("补总结历史邮件")) { showHistory = true }
@@ -202,6 +234,9 @@ struct StagedSettingsPage: View {
                 Button(T("恢复默认")) { draft.value.summary_prompt = "" }
                     .accessibilityIdentifier("summary-prompt-reset")
             }
+        }
+        WorkspaceCard(MA("小秘书", "MailAgent", "Agente de correo")) {
+            Toggle(MA("自动联网搜索、读取网页", "Automatically search and read web pages", "Buscar y leer páginas web automáticamente"), isOn: $draft.value.mail_agent_auto_web)
         }
         WorkspaceCard("对邮件提问") {
             Toggle(T("按 Enter 发送，按 Shift+Enter 换行"), isOn: $draft.value.chat_enter_to_send)

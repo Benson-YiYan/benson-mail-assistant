@@ -192,6 +192,10 @@ def _validate(controller, page, data):
             raise ValueError('Invalid CLI model name.')
         if effort not in ('', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
             raise ValueError('Invalid CLI reasoning effort.')
+        auto_web = data.get('mail_agent_auto_web', config.get('mail_agent_auto_web', True))
+        if not isinstance(auto_web, bool):
+            raise ValueError('Invalid MailAgent web setting.')
+        config['mail_agent_auto_web'] = auto_web
         config.update(cli_model=cli_model.strip(), cli_reasoning_effort=effort)
         config.update(ai_provider=provider, api_base=base, api_model=model, harness_path=harness,
             chat_enter_to_send=chat_enter_to_send, summary_prompt=summary_prompt)

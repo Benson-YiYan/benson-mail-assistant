@@ -234,7 +234,8 @@ class Controller:
             return dispatch(self.root, request, self)
         if name == 'runtime_log':
             path = self.root / 'runtime.log'
-            text = path.read_text(encoding='utf-8') if path.exists() else ''
+            with self.runtime_log_lock:
+                text = '\n'.join(reversed(path.read_text(encoding='utf-8').splitlines()[-500:])) if path.exists() else ''
             diagnostic = self.root / 'last-diagnostic.json'
             if diagnostic.exists():
                 from .assistant_tools import _safe_diagnostic

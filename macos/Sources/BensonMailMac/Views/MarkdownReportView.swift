@@ -76,9 +76,11 @@ struct ConversationTranscriptView: View {
     let partial: String
     var pending = false
     var files: [String] = []
+    var assistantName: String? = nil
+    var welcomeText: String? = nil
     @MarkdownState private var html = ""
     private var revision: String {
-        messages.map { $0.role + "\n" + $0.content + "\n" + $0.files.joined(separator: "\n") }.joined(separator: "\n\n") + question + partial + String(pending) + files.joined() + language.code
+        messages.map { $0.role + "\n" + $0.content + "\n" + $0.files.joined(separator: "\n") }.joined(separator: "\n\n") + question + partial + String(pending) + files.joined() + language.code + (assistantName ?? "") + (welcomeText ?? "")
     }
     var body: some View {
         NativeMarkdownView(html: html, preservesScrollPosition: true)
@@ -88,23 +90,19 @@ struct ConversationTranscriptView: View {
                     try Task.checkCancellation()
                     let rows = messages.map { ($0.role, $0.content, $0.files) } +
                         (!pending && question.isEmpty && partial.isEmpty ? [] : [("user", question, files), ("assistant", partial, [])])
-                    let userLabel = Self.escape(T("你")), assistantLabel = Self.escape(T("AI 助手"))
-                    let welcome = Self.escape(T("可以针对这封邮件和附件继续提问，也可以添加文件。对话会自动保存。"))
+                    let userLabel = Self.escape(T("你")), assistantLabel = Self.escape(assistantName ?? T("AI 助手"))
+                    let welcome = Self.escape(welcomeText ?? T("可以针对这封邮件和附件继续提问，也可以添加文件。对话会自动保存。"))
                     let rendered = try await Task.detached {
                         var fragments: [String] = []
                         for (role, content, files) in rows {
                             let label = role == "user" ? userLabel : assistantLabel
-                            let body: String
-                            if role == "user" {
-                                body = "<p style=\"white-space:pre-wrap\">" + Self.escape(content) + "</p>"
-                            } else {
-                                let document = try MarkdownDocument.render(content)
-                                body = document.components(separatedBy: "<body>").last?.components(separatedBy: "</body>").first ?? Self.escape(content)
-                            }
-                            fragments.append("<section" + (role == "user" ? " class=\"user-message\"" : "") + "><strong>" + label + "</strong>" + body +
-                                files.map { "<p>" + Self.escape(URL(fileURLWithPath: $0).lastPathComponent) + "</p>" }.joined() + "</section><hr>")
+                            let document = try MarkdownDocument.render(content)
+                            let body = document.components(separatedBy: "<body>").last?.components(separatedBy: "</body>").first ?? Self.escape(content)
+                            let side = role == "user" ? "user" : "assistant"
+                            fragments.append("<div class='bubble-row " + side + "'><section class='bubble'><strong class='speaker'>" + label + "</strong>" + body +
+                                files.map { "<p class='attachment'>" + Self.escape(URL(fileURLWithPath: $0).lastPathComponent) + "</p>" }.joined() + "</section></div>")
                         }
-                        let style = "<style>.user-message{background:rgba(0,122,255,.10);border-radius:8px;padding:10px;margin:8px 0}@media(prefers-color-scheme:dark){.user-message{background:rgba(0,122,255,.16)}}</style>"
+                        let style = "<style>.bubble-row{display:flex;margin:10px 0}.bubble-row.user{justify-content:flex-end}.bubble{box-sizing:border-box;max-width:min(50%,600px);min-width:0;padding:9px 13px;border-radius:12px;background:color-mix(in srgb,CanvasText 7%,Canvas)}.user .bubble{background:color-mix(in srgb,#1685ff 16%,Canvas)}.speaker,.attachment{font-size:.85em;opacity:.75}.bubble p:last-child{margin-bottom:0}.bubble pre,.bubble table{overflow:auto}.bubble table{display:block}</style>"
                         return MarkdownDocument.html(style + (fragments.isEmpty ? "<p>" + welcome + "</p>" : fragments.joined()))
                     }.value
                     guard !Task.isCancelled else { return }
@@ -114,7 +112,7 @@ struct ConversationTranscriptView: View {
                 }
             }
     }
-    private static func escape(_ text: String) -> String {
+    nonisolated private static func escape(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
     }
 }

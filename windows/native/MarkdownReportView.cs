@@ -110,6 +110,7 @@ internal sealed class MarkdownReportView : UserControl
                     Child = quoted
                 });
             }
+            else if (block is ThematicBreakBlock) target.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Microsoft.UI.Colors.Gray) });
             else if (block is CodeBlock code)
             {
                 CodeCount++;
@@ -131,10 +132,13 @@ internal sealed class MarkdownReportView : UserControl
             else if (inline is HtmlEntityInline entity) destination.Add(new Run { Text = entity.Transcoded.ToString() });
             else if (inline is LineBreakInline) destination.Add(new LineBreak());
             else if (inline is CodeInline code) destination.Add(new Run { Text = code.Content, FontFamily = new FontFamily("Cascadia Mono, Consolas") });
+            else if (inline is TaskList task) destination.Add(new Run { Text = task.Checked ? "☑ " : "☐ " });
             else if (inline is EmphasisInline emphasis)
             {
-                Span span = emphasis.DelimiterCount >= 2 ? new Bold() : new Italic();
-                if (emphasis.DelimiterCount >= 2) BoldCount++;
+                Span span = emphasis.DelimiterChar == '~' && emphasis.DelimiterCount >= 2
+                    ? new Span { TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough }
+                    : emphasis.DelimiterCount >= 2 ? new Bold() : new Italic();
+                if (span is Bold) BoldCount++;
                 Inlines(emphasis, span.Inlines); destination.Add(span);
             }
             else if (inline is LinkInline link)
