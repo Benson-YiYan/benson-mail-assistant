@@ -281,7 +281,11 @@ sealed partial class MainWindow
                 ("reports", selectedAgentReports.ToArray()));
             if (agentQuestion.Text.Trim() == question) agentQuestion.Text = "";
             agentFiles.RemoveAll(path => files.Contains(path)); AgentUpdateFiles();
-            if (id == agentId) RenderAgentConversation(result, id);
+            if (id == agentId) {
+                RenderAgentConversation(result, id);
+                var title = JsonText(result, "title");
+                if (title.Length > 0 && agentConversation.SelectedItem is ComboBoxItem item) item.Content = title;
+            }
             UpdateAgentReplyBadge(await AgentCall("list"));
         }
         finally {
