@@ -20,7 +20,7 @@ struct StagedSettingsPage: View {
                     case .mailbox: mailbox
                     case .ai: ai
                     case .general: general
-                    case .reports: EmptyView()
+                    case .reports, .mailAgent: EmptyView()
                     }
                 }.padding(20)
             }
@@ -153,6 +153,18 @@ struct StagedSettingsPage: View {
                 Text(T("使用本机已安装的 Harness 及其登录、模型配置；请先在 Harness 中完成配置。不会捆绑或下载运行时。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if draft.value.ai_provider == "codex" || draft.value.ai_provider == "deepseek_harness" {
+                TextField(MA("模型名（留空使用工具默认设置）", "Model name (leave blank to use tool defaults)", "Modelo (deja en blanco para usar el predeterminado)"), text: $draft.value.cli_model)
+                Picker(MA("思考等级", "Reasoning effort", "Nivel de razonamiento"), selection: $draft.value.cli_reasoning_effort) {
+                    Text(MA("工具默认", "Tool default", "Predeterminado")).tag("")
+                    if draft.value.ai_provider == "codex" {
+                        Text(MA("低", "Low", "Bajo")).tag("low")
+                        Text(MA("中", "Medium", "Medio")).tag("medium")
+                    }
+                    Text(MA("高", "High", "Alto")).tag("high")
+                    Text(MA("极高", "Extra high", "Muy alto")).tag(draft.value.ai_provider == "codex" ? "xhigh" : "max")
+                }.onChange(of: draft.value.ai_provider) { _, _ in draft.value.cli_reasoning_effort = "" }
+            }
             Text(T("新报告使用所选界面语言，六项分析要求保持一致。无新邮件不调用 AI；手动测试连接会发送一条简短测试消息，可能消耗少量 Token。"))
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
@@ -242,7 +254,7 @@ private struct NewMailboxSheet: View {
     @ObservedObject var isolated: SettingsDraft
     let confirm: (SettingsDraft.Account) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var error = ""
+    @StagedState private var error = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(T("添加邮箱")).font(.title2)

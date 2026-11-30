@@ -1,0 +1,322 @@
+import SwiftUI
+import AppKit
+
+typealias AgentState<Value> = SwiftUI.State<Value>
+func MA(_ zh: String, _ en: String, _ es: String) -> String {
+    switch AppLanguage.shared.code {
+    case "en": en
+    case "es": es
+    default: zh
+    }
+}
+
+struct MailAgentView: View {
+    @ObservedObject private var language = AppLanguage.shared
+    @StateObject private var tools: AssistantTools
+    @AgentState private var conversations: [[String: Any]] = []
+    @AgentState private var messages: [[String: Any]] = []
+    @AgentState private var reports: [[String: Any]] = []
+    @AgentState private var mailboxes: [String] = []
+    @AgentState private var conversation = ""
+    @AgentState private var mailbox = ""
+    @AgentState private var report = ""
+    @AgentState private var question = ""
+    @AgentState private var files: [URL] = []
+    @AgentState private var compressed = false
+    @AgentState private var workspace = false
+    @AgentState private var showRules = false
+    @AgentState private var loaded = false
+    let active: Bool
+    let enterToSend: Bool
+    @AgentState private var includeWorkspace = false
+    @AgentState private var notice = ""
+
+    init(base: URL, offline: Bool, active: Bool, enterToSend: Bool) {
+        self.active = active
+        self.enterToSend = enterToSend
+        _tools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh).disabled(tools.busy)
+                Spacer()
+                Button(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"), systemImage: "line.3.horizontal.decrease.circle") { showRules = true }
+                Button(MA("工作区", "Workspace", "Espacio de trabajo"), systemImage: "folder") { workspace = true }
+            }.padding(12)
+            Divider()
+            HSplitView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button(MA("新建对话", "New chat", "Nueva conversación"), systemImage: "plus", action: create)
+                    List {
+                        ForEach(conversations.indices, id: \.self) { index in
+                            let row = conversations[index]
+                            let id = row["id"] as? String ?? ""
+                            let title = row["title"] as? String ?? MA("新对话", "New chat", "Nueva conversación")
+                            Button { load(id) } label: {
+                                HStack {
+                                    Text(title).lineLimit(2)
+                                    Spacer()
+                                    if id == conversation { Image(systemName: "checkmark") }
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            .contextMenu {
+                                Button(MA("重命名", "Rename", "Cambiar nombre")) {
+                                    if let newName = agentName(title) {
+                                        Task { if await run("rename", ["id": id, "title": newName]) != nil { await listChats() } }
+                                    }
+                                }
+                                Button(MA("删除对话", "Delete chat", "Eliminar conversación"), role: .destructive) {
+                                    guard agentConfirm(MA("删除此对话？", "Delete this chat?", "¿Eliminar esta conversación?")) else { return }
+                                    Task {
+                                        if await run("delete", ["id": id]) != nil {
+                                            if conversation == id { conversation = ""; messages = []; compressed = false }
+                                            await listChats()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.padding(12).frame(minWidth: 155, idealWidth: 190, maxWidth: 260)
+                VStack(alignment: .leading, spacing: 8) {
+                    history.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if compressed {
+                        Text(MA("早期上下文已压缩", "Earlier context was compressed", "Se comprimió el contexto anterior")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if !tools.error.isEmpty { Text(T(tools.error)).foregroundStyle(.red).textSelection(.enabled) }
+                    composer
+                }.padding(12).frame(minWidth: 420, maxWidth: .infinity)
+            }.disabled(tools.busy && pendingAction == nil)
+        }
+        .task(id: active) {
+            if active, !loaded { await listChats() }
+        }
+        .sheet(isPresented: $workspace) { MailAgentWorkspace(tools: tools, report: report) }
+        .sheet(isPresented: $showRules) { MailAgentRulesView(tools: tools) }
+        .sheet(item: $pendingAction) { confirmation($0) }
+    }
+
+    private var history: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(messages.indices, id: \.self) { index in
+                        let row = messages[index]
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text((row["role"] as? String) == "user" ? MA("你", "You", "Tú") : MA("邮箱智能体", "MailAgent", "Agente de correo"))
+                                .font(.caption.bold()).foregroundStyle(.secondary)
+                            Text(row["content"] as? String ?? row["text"] as? String ?? "")
+                                .textSelection(.enabled)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    Color.clear.frame(height: 1).id("chat-end")
+                }
+            }.onChange(of: messages.count) { _, _ in proxy.scrollTo("chat-end", anchor: .bottom) }
+        }
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Picker(MA("邮箱", "Mailbox", "Buzón"), selection: $mailbox) {
+                    Text(MA("不指定", "Any mailbox", "Cualquier buzón")).tag("")
+                    ForEach(mailboxes, id: \.self) { Text($0).tag($0) }
+                }
+                .onChange(of: mailbox) { _, _ in report = "" }
+                Picker(MA("邮件", "Message", "Correo"), selection: $report) {
+                    Text(MA("不指定", "No message selected", "Sin correo seleccionado")).tag("")
+                    ForEach(availableReports.indices, id: \.self) { index in
+                        let row = availableReports[index]
+                        Text(row["title"] as? String ?? "").tag(row["path"] as? String ?? "")
+                    }
+                }
+            }
+            if !files.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(files, id: \.self) { url in
+                            Button(url.lastPathComponent, systemImage: "xmark.circle") { files.removeAll { $0 == url } }
+                                .help(MA("移除附件", "Remove attachment", "Quitar adjunto"))
+                        }
+                    }
+                }
+            }
+            ChatComposer(text: $question, enabled: !tools.busy, enterToSend: enterToSend, send: send)
+                .frame(height: 70)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel(MA("输入邮件相关问题", "Ask about your mail", "Pregunta sobre tu correo"))
+            HStack {
+                Button(MA("添加文件", "Add files", "Añadir archivos"), systemImage: "paperclip") {
+                    for file in agentPick(multiple: true) where !files.contains(file) { files.append(file) }
+                }
+                Toggle(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), isOn: $includeWorkspace)
+                    .help(MA("让智能体看到工作区的文件和文件夹名称。", "Show the agent the workspace file and folder names.", "Muestra al agente los nombres de archivos y carpetas."))
+                Spacer()
+                if tools.busy { ProgressView().controlSize(.small) }
+                Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private var availableReports: [[String: Any]] {
+        reports.filter { mailbox.isEmpty || ($0["mailbox"] as? String)?.caseInsensitiveCompare(mailbox) == .orderedSame }
+    }
+
+    private func run(_ op: String, _ values: [String: Any] = [:]) async -> [String: Any]? {
+        await tools.perform("mail_agent", values.merging(["op": op]) { _, op in op })
+    }
+
+    private func listChats() async {
+        guard let result = await run("list") else { return }
+        loaded = true
+        conversations = result["conversations"] as? [[String: Any]] ?? []
+        mailboxes = result["mailboxes"] as? [String] ?? []
+        reports = result["reports"] as? [[String: Any]] ?? []
+        if !mailboxes.contains(mailbox) { mailbox = "" }
+        if !availableReports.contains(where: { ($0["path"] as? String) == report }) { report = "" }
+    }
+
+    private func refresh() { Task { await listChats() } }
+    private func create() { Task { _ = await newConversation() } }
+    private func newConversation() async -> Bool {
+        guard let result = await run("create", ["title": MA("新对话", "New chat", "Nueva conversación")]), let id = result["id"] as? String else { return false }
+        conversation = id
+        messages = []
+        compressed = false
+        notice = ""
+        await listChats()
+        return true
+    }
+
+    private func load(_ id: String) {
+        Task {
+            guard let result = await run("history", ["id": id]) else { return }
+            conversation = id
+            notice = ""
+            show(result)
+        }
+    }
+
+    private func show(_ result: [String: Any]) {
+        if let history = result["messages"] as? [[String: Any]] { messages = history }
+        compressed = result["compressed"] as? Bool ?? false
+        readAction(result)
+    }
+
+    private func send() {
+        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tools.busy, !text.isEmpty else { return }
+        Task {
+            if conversation.isEmpty {
+                guard await newConversation() else { return }
+            }
+            let values: [String: Any] = ["id": conversation, "text": text, "mailbox": mailbox,
+                                         "report": report, "files": files.map(\.path), "workspace_context": includeWorkspace]
+            guard let result = await run("send", values) else { return }
+            question = ""
+            files = []
+            notice = ""
+            show(result)
+            await listChats()
+        }
+    }
+
+    @AgentState private var pendingAction: AgentPendingAction?
+    private func readAction(_ result: [String: Any]) {
+        if let row = result["proposal"] as? [String: Any], !row.isEmpty {
+            pendingAction = AgentPendingAction(values: row)
+        }
+    }
+
+    private func confirmation(_ action: AgentPendingAction) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(action.title).font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(action.details, id: \.self) { Text($0).textSelection(.enabled) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(height: 220)
+            HStack {
+                Spacer()
+                Button(T("取消")) { pendingAction = nil }
+                Button(MA("确认", "Confirm", "Confirmar")) {
+                    pendingAction = nil
+                    Task {
+                        if let result = await run("confirm", ["id": conversation, "proposal_id": action.token, "confirmed": true]) {
+                            show(result)
+                            notice = MA("操作已完成", "Action completed", "Acción completada")
+                        }
+                    }
+                }.buttonStyle(.borderedProminent).disabled(action.token.isEmpty)
+            }
+        }.padding(20).frame(width: 580)
+    }
+}
+
+private struct AgentPendingAction: Identifiable {
+    let id = UUID()
+    let values: [String: Any]
+    var token: String { values["id"] as? String ?? "" }
+    var title: String {
+        switch values["kind"] as? String {
+        case "send": MA("确认发送邮件", "Confirm sending email", "Confirma el envío del correo")
+        case "trash": MA("确认将邮件移到垃圾箱", "Confirm moving email to trash", "Confirma mover el correo a la papelera")
+        case "workspace_create": MA("确认新建文件夹", "Confirm creating a folder", "Confirma la creación de la carpeta")
+        case "workspace_rename": MA("确认移动或重命名项目", "Confirm moving or renaming the item", "Confirma el cambio de ubicación o nombre")
+        case "workspace_delete": MA("确认删除工作区项目", "Confirm deleting the workspace item", "Confirma la eliminación del elemento")
+        default: MA("确认智能体操作", "Confirm MailAgent action", "Confirma la acción del agente")
+        }
+    }
+    var details: [String] {
+        let fields = [
+            ("mailbox", MA("邮箱", "Mailbox", "Buzón")),
+            ("recipient", MA("收件人", "Recipient", "Destinatario")),
+            ("sender", MA("发件人", "Sender", "Remitente")),
+            ("subject", MA("标题", "Subject", "Asunto")),
+            ("path", MA("路径", "Path", "Ruta")),
+            ("destination", MA("目标位置", "Destination", "Destino")),
+            ("body", MA("正文", "Body", "Cuerpo"))
+        ]
+        return fields.compactMap { key, label in
+            guard let value = values[key] as? String else { return nil }
+            return label + "\n" + value
+        }
+    }
+}
+
+@MainActor func agentPick(directory: Bool = false, multiple: Bool = false) -> [URL] {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = !directory
+    panel.canChooseDirectories = directory
+    panel.canCreateDirectories = directory
+    panel.allowsMultipleSelection = multiple
+    return panel.runModal() == .OK ? panel.urls : []
+}
+
+@MainActor func agentName(_ existing: String = "") -> String? {
+    let dialog = NSAlert()
+    dialog.messageText = MA("输入名称", "Enter a name", "Introduce un nombre")
+    let input = NSTextField(string: existing)
+    input.frame.size = NSSize(width: 290, height: 26)
+    dialog.accessoryView = input
+    dialog.addButton(withTitle: T("保存"))
+    dialog.addButton(withTitle: T("取消"))
+    dialog.window.initialFirstResponder = input
+    guard dialog.runModal() == .alertFirstButtonReturn else { return nil }
+    let name = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? nil : name
+}
+
+@MainActor func agentConfirm(_ title: String) -> Bool {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.addButton(withTitle: T("取消"))
+    alert.addButton(withTitle: MA("确认", "Confirm", "Confirmar"))
+    return alert.runModal() == .alertSecondButtonReturn
+}

@@ -22,7 +22,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(T(store.workspacePage.rawValue)).font(.title2.bold())
+                        Text(store.workspacePage.title).font(.title2.bold())
                         HStack { Label(T(store.statusTitle), systemImage: store.statusIcon); Text(T("最近检查：\(T(store.lastCheck))")) }.font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -73,6 +73,11 @@ struct ContentView: View {
                     StagedSettingsPage(store: store, draft: store.settingsDraft, page: .mailbox).opacity(store.workspacePage == .mailbox ? 1 : 0).allowsHitTesting(store.workspacePage == .mailbox).accessibilityHidden(store.workspacePage != .mailbox).disabled(store.workspacePage != .mailbox)
                     StagedSettingsPage(store: store, draft: store.settingsDraft, page: .ai).opacity(store.workspacePage == .ai ? 1 : 0).allowsHitTesting(store.workspacePage == .ai).accessibilityHidden(store.workspacePage != .ai).disabled(store.workspacePage != .ai)
                     StagedSettingsPage(store: store, draft: store.settingsDraft, page: .general).opacity(store.workspacePage == .general ? 1 : 0).allowsHitTesting(store.workspacePage == .general).accessibilityHidden(store.workspacePage != .general).disabled(store.workspacePage != .general)
+                    MailAgentView(base: store.base, offline: store.isTest, active: store.workspacePage == .mailAgent, enterToSend: store.settings.chat_enter_to_send)
+                        .opacity(store.workspacePage == .mailAgent ? 1 : 0)
+                        .allowsHitTesting(store.workspacePage == .mailAgent)
+                        .accessibilityHidden(store.workspacePage != .mailAgent)
+                        .disabled(store.workspacePage != .mailAgent)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }.frame(minWidth: 800, maxWidth: .infinity, maxHeight: .infinity)
         }

@@ -111,6 +111,8 @@ struct MailSettings: Codable {
     var ui_language: String? = nil
     var codex_path = ""
     var harness_path = ""
+    var cli_model = ""
+    var cli_reasoning_effort = ""
     var mailbox: MailConnection?
     var mailboxes: [MailboxProfile]?
     var mail_policy = SenderPolicyRule()
@@ -120,7 +122,7 @@ struct MailSettings: Codable {
     var summary_prompt = ""
     var active_mailbox_id: String? = nil
     var legal_documents_accepted = false
-    enum CodingKeys: String, CodingKey { case enabled, output_dir, interval_seconds, ai_provider, api_base, api_model, ui_language, codex_path, harness_path, mailbox, mailboxes, mail_policy, notifications_enabled, quiet_hours, chat_enter_to_send, summary_prompt, active_mailbox_id, legal_documents_accepted }
+    enum CodingKeys: String, CodingKey { case enabled, output_dir, interval_seconds, ai_provider, api_base, api_model, ui_language, codex_path, harness_path, cli_model, cli_reasoning_effort, mailbox, mailboxes, mail_policy, notifications_enabled, quiet_hours, chat_enter_to_send, summary_prompt, active_mailbox_id, legal_documents_accepted }
     init() {}
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -134,6 +136,8 @@ struct MailSettings: Codable {
         api_model = try values.decodeIfPresent(String.self, forKey: .api_model) ?? ""
         codex_path = try values.decodeIfPresent(String.self, forKey: .codex_path) ?? ""
         harness_path = try values.decodeIfPresent(String.self, forKey: .harness_path) ?? ""
+        cli_model = try values.decodeIfPresent(String.self, forKey: .cli_model) ?? ""
+        cli_reasoning_effort = try values.decodeIfPresent(String.self, forKey: .cli_reasoning_effort) ?? ""
         mailbox = try values.decodeIfPresent(MailConnection.self, forKey: .mailbox)
         mail_policy = try values.decodeIfPresent(SenderPolicyRule.self, forKey: .mail_policy) ?? SenderPolicyRule()
         notifications_enabled = try values.decodeIfPresent(Bool.self, forKey: .notifications_enabled) ?? true

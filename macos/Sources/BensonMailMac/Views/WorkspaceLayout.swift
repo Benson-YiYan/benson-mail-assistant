@@ -2,9 +2,10 @@ import SwiftUI
 import AppKit
 
 enum WorkspacePage: String, CaseIterable, Identifiable {
-    case reports = "邮件报告", mailbox = "邮箱与检查", ai = "AI 服务", general = "通用设置"
+    case reports = "邮件报告", mailAgent = "邮箱智能体", mailbox = "邮箱与检查", ai = "AI 服务", general = "通用设置"
+    var title: String { self == .mailAgent ? MA("邮箱智能体", "MailAgent", "Agente de correo") : T(rawValue) }
     var id: String { rawValue }
-    var icon: String { switch self { case .reports: "tray"; case .mailbox: "envelope.badge"; case .ai: "sparkles"; case .general: "gearshape" } }
+    var icon: String { switch self { case .reports: "tray"; case .mailAgent: "bubble.left.and.text.bubble.right"; case .mailbox: "envelope.badge"; case .ai: "sparkles"; case .general: "gearshape" } }
 }
 
 struct WorkspaceNavigationRow: View {
@@ -13,10 +14,10 @@ struct WorkspaceNavigationRow: View {
     @ObservedObject private var language = AppLanguage.shared
     let page: WorkspacePage
     var body: some View {
-        Label(T(page.rawValue), systemImage: page.icon)
+        Label(page.title, systemImage: page.icon)
             .id(page.id + ":" + language.code)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(T(page.rawValue))
+            .accessibilityLabel(page.title)
             .accessibilityIdentifier("workspace-nav-" + page.id)
     }
 }

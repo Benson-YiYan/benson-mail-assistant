@@ -64,7 +64,7 @@ enum SidebarLanguageSelfTest {
                     attribute(row, "accessibilityValue", "AXValue"),
                     attribute(row, "accessibilityTitle", "AXTitle")
                 ].compactMap { $0 as? String }
-                guard labels.contains(T(page.rawValue)) else {
+                guard labels.contains(page.title) else {
                     throw AppSelfTest.Failure("Mounted sidebar row retained the previous language: \(code), \(page.rawValue), \(labels)")
                 }
             }
@@ -72,6 +72,6 @@ enum SidebarLanguageSelfTest {
                 throw AppSelfTest.Failure("Language change reset the sidebar selection or replaced the root view")
             }
         }
-        return ["All four mounted sidebar rows follow Chinese, English, Spanish and Chinglish without replacing their List or resetting selection"]
+        return ["All mounted sidebar rows follow Chinese, English, Spanish and Chinglish without replacing their List or resetting selection"]
     }
 }
