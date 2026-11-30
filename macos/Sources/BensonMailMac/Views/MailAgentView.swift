@@ -25,11 +25,11 @@ struct MailAgentView: View {
     @AgentState private var compressed = false
     @AgentState private var workspace = false
     @AgentState private var showRules = false
-    @AgentState private var loaded = false
     let active: Bool
     let enterToSend: Bool
     @AgentState private var includeWorkspace = false
     @AgentState private var notice = ""
+    @AgentState private var pendingProposal: AgentPendingAction?
 
     init(base: URL, offline: Bool, active: Bool, enterToSend: Bool) {
         self.active = active
@@ -71,7 +71,7 @@ struct MailAgentView: View {
                                     guard agentConfirm(MA("删除此对话？", "Delete this chat?", "¿Eliminar esta conversación?")) else { return }
                                     Task {
                                         if await run("delete", ["id": id]) != nil {
-                                            if conversation == id { conversation = ""; messages = []; compressed = false }
+                                            if conversation == id { conversation = ""; messages = []; compressed = false; pendingProposal = nil }
                                             await listChats()
                                         }
                                     }
@@ -85,6 +85,9 @@ struct MailAgentView: View {
                     if compressed {
                         Text(MA("早期上下文已压缩", "Earlier context was compressed", "Se comprimió el contexto anterior")).font(.caption).foregroundStyle(.secondary)
                     }
+                    if let pendingProposal {
+                        Button(MA("查看待确认操作", "Review pending action", "Revisar acción pendiente")) { pendingAction = pendingProposal }
+                    }
                     if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).textSelection(.enabled) }
                     if !tools.error.isEmpty { Text(T(tools.error)).foregroundStyle(.red).textSelection(.enabled) }
                     composer
@@ -92,7 +95,7 @@ struct MailAgentView: View {
             }.disabled(tools.busy && pendingAction == nil)
         }
         .task(id: active) {
-            if active, !loaded { await listChats() }
+            if active { await listChats() }
         }
         .sheet(isPresented: $workspace) { MailAgentWorkspace(tools: tools, report: report) }
         .sheet(isPresented: $showRules) { MailAgentRulesView(tools: tools) }
@@ -159,7 +162,7 @@ struct MailAgentView: View {
                 if tools.busy { ProgressView().controlSize(.small) }
                 Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
                     .buttonStyle(.borderedProminent)
-                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty)
             }
         }
     }
@@ -174,7 +177,6 @@ struct MailAgentView: View {
 
     private func listChats() async {
         guard let result = await run("list") else { return }
-        loaded = true
         conversations = result["conversations"] as? [[String: Any]] ?? []
         mailboxes = result["mailboxes"] as? [String] ?? []
         reports = result["reports"] as? [[String: Any]] ?? []
@@ -189,6 +191,7 @@ struct MailAgentView: View {
         conversation = id
         messages = []
         compressed = false
+        pendingProposal = nil
         notice = ""
         await listChats()
         return true
@@ -211,7 +214,7 @@ struct MailAgentView: View {
 
     private func send() {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !tools.busy, !text.isEmpty else { return }
+        guard !tools.busy, !text.isEmpty || !files.isEmpty else { return }
         Task {
             if conversation.isEmpty {
                 guard await newConversation() else { return }
@@ -229,9 +232,8 @@ struct MailAgentView: View {
 
     @AgentState private var pendingAction: AgentPendingAction?
     private func readAction(_ result: [String: Any]) {
-        if let row = result["proposal"] as? [String: Any], !row.isEmpty {
-            pendingAction = AgentPendingAction(values: row)
-        }
+        pendingProposal = (result["proposal"] as? [String: Any]).map { AgentPendingAction(values: $0) }
+        if active { pendingAction = pendingProposal }
     }
 
     private func confirmation(_ action: AgentPendingAction) -> some View {

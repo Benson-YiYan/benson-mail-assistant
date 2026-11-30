@@ -7,6 +7,7 @@ struct MailAgentWorkspace: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var language = AppLanguage.shared
     @AgentState private var root = ""
+    @AgentState private var retainedFiles: [String] = []
     @AgentState private var directory = ""
     @AgentState private var entries: [[String: Any]] = []
 
@@ -70,6 +71,10 @@ struct MailAgentWorkspace: View {
                     }
                 }
             }
+            if !retainedFiles.isEmpty {
+                Text(MA("这些文件仍保留在旧位置", "These files remain at the previous location", "Estos archivos siguen en la ubicación anterior")).font(.caption.bold())
+                Text(retainedFiles.joined(separator: "\n")).font(.caption).textSelection(.enabled).lineLimit(5)
+            }
             if !tools.error.isEmpty { Text(T(tools.error)).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 if tools.busy { ProgressView().controlSize(.small) }
@@ -95,7 +100,8 @@ struct MailAgentWorkspace: View {
     }
     private func mutate(_ op: String, _ data: [String: Any], reset: Bool = false) {
         Task {
-            guard await run(op, data) != nil else { return }
+            guard let result = await run(op, data) else { return }
+            retainedFiles = result["retained"] as? [String] ?? []
             if reset { directory = "" }
             await load()
         }
