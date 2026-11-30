@@ -293,7 +293,20 @@ class Controller:
             if name == 'validate_settings_page':
                 validate(self, page, values)
                 return {'valid': True, 'page': page}
-            return commit(self, page, values)
+            if page != 'mail':
+                return commit(self, page, values)
+            validate(self, page, values)
+            resume = self.config.get('enabled', False) and self.active()
+            services = self.all_services()
+            try:
+                for service in services:
+                    service.stop()
+                for service in services:
+                    service.join()
+                return commit(self, page, values)
+            finally:
+                if resume and any(p.get('monitor_enabled', True) for p in self.profiles()):
+                    self.command('start', {})
         if name == 'save_notifications':
             from .notification_policy import normalize_preferences
             preferences = normalize_preferences({

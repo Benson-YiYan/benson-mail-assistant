@@ -662,7 +662,7 @@ sealed partial class MainWindow : Window
         mailPage.Children.Add(SettingsPage(Stack(
             Card(Stack(Heading(L.T("管理邮箱")), savedMailboxes,
                 Row(Action(L.T("添加邮箱"), AddMailboxDraft), Action(L.T("启用／暂停此邮箱"), ToggleMailboxDraft), Action(L.T("移除此邮箱"), RemoveMailboxDraft)),
-                Note(L.T("邮箱的添加、移除、启用及连接修改会在保存本页后一起生效。编辑连接前请先暂停监听。")))),
+                Note(L.T("邮箱的添加、移除、启用及连接修改会在保存本页后一起生效。")))),
             BuildSenderPolicy(),
             HistoryBackfillCard(),
             DiagnosticsCard(),

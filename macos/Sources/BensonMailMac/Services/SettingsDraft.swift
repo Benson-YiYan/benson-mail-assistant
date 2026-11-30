@@ -138,11 +138,7 @@ import CryptoKit
     func save(_ page: WorkspacePage) async {
         guard !saving else { return }; saving = true; message = ""; defer { saving = false }
         let old = store.settings
-        if page == .mailbox &&
-            (old.enabled || ["checking", "analyzing"].contains(store.status.phase) || store.checkRequested) {
-            store.problem = "请先暂停监听再保存。"
-            return
-        }
+        var pausedForSave = false
         var next = old
         // Each keychain mutation has an undo snapshot; plaintext is never persisted in the draft file.
         var undo: [(String, String, Data?)] = []
@@ -174,8 +170,21 @@ import CryptoKit
                     if !secret.isEmpty { c.secret_service = "BensonMail-IMAP"; c.secret_account = c.identity + "-" + UUID().uuidString }
                     profiles.append(MailboxProfile(connection: c, enabled: row.enabled))
                 }
-                let original = store.mailboxProfiles.map { MailboxProfile(connection: MailAccountDraft.load($0.connection), enabled: $0.enabled) }
-                if profiles != original && (old.enabled || ["checking", "analyzing"].contains(store.status.phase) || store.checkRequested) { throw MailCredentials.Failure("请先暂停全部监听，等当前邮件处理完成后再编辑或添加邮箱。") }
+                if !store.isTest && (old.enabled || ["checking", "analyzing"].contains(store.status.phase)) {
+                    if old.enabled {
+                        store.settings.enabled = false
+                        try store.save()
+                        pausedForSave = true
+                    }
+                    let deadline = Date().addingTimeInterval(120)
+                    while store.alive && store.status.phase != "paused" {
+                        guard Date() < deadline else {
+                            throw MailCredentials.Failure("等待当前邮箱任务结束超时，请稍后重试。")
+                        }
+                        try await Task.sleep(nanoseconds: 250_000_000)
+                        store.refresh()
+                    }
+                }
                 next.mailboxes = profiles
                 if var mailboxes = next.mailboxes {
                     for index in mailboxes.indices {
@@ -245,7 +254,7 @@ import CryptoKit
             do { if let persistOverride { try persistOverride() } else { try store.save() } } catch { store.settings = old; throw error }
             if page == .general { AppLanguage.shared.applySettingsLanguage(next.ui_language ?? AppLanguage.shared.code); store.loginEnabled = login }
             store.mailAccount = next.mailbox?.account ?? ""
-            try? Data().write(to: store.base.appendingPathComponent("check.request"), options: .atomic)
+            try? Data().write(to: store.data.appendingPathComponent("check.request"), options: .atomic)
             reload(); message = "已保存"
         } catch {
             store.settings = old
@@ -265,6 +274,10 @@ import CryptoKit
                 else { try? FileManager.default.removeItem(at: store.loginURL) }
             }
             message = error.localizedDescription
+            if pausedForSave {
+                do { try store.save() }
+                catch { message += "\n" + error.localizedDescription }
+            }
         }
     }
     private func rateKey(base: String, model: String) -> String {

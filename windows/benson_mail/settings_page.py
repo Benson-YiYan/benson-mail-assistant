@@ -113,7 +113,6 @@ def _validate(controller, page, data):
     config = copy.deepcopy(controller.config)
     plan = {'page': page, 'config': config, 'secrets': [], 'output': None, 'policy': None, 'rates': None, 'autostart': None}
     if page == 'mail':
-        controller.paused('请先暂停监听再保存。')
         profiles = config.get('mailboxes')
         if profiles is None:
             profiles = [{**{k:config[k] for k in MAIL_FIELDS if k in config}, 'monitor_enabled':True}] if config.get('account') else []

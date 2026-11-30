@@ -46,9 +46,8 @@ import SwiftUI
         try require(!String(decoding: try Data(contentsOf: store.settingsURL), as: UTF8.self).contains("synthetic-test-secret"), "credential leaked into settings")
         draft.interval = "121"; store.settings.enabled = true
         await draft.save(.mailbox)
-        try require(saveCount == 1 && draft.dirty(.mailbox) && store.settings.interval_seconds == 120 &&
-                    store.problem == "请先暂停监听再保存。",
-                    "mailbox Save while monitoring did not show the pause notice and preserve the draft")
+        try require(saveCount == 2 && !draft.dirty(.mailbox) && store.settings.interval_seconds == 121 &&
+                    store.settings.enabled, "mailbox Save did not preserve active monitoring")
         store.problem = nil; store.settings.enabled = false; draft.reload()
         store.workspacePage = .ai
         draft.value.api_base = "https://example.com/other"; draft.value.api_model = "fixture-2"

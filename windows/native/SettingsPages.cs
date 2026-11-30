@@ -132,13 +132,12 @@ sealed partial class MainWindow
             await Call("save_settings_page", new { page, values });
             if (page == "general") await ChangeLanguage(values["ui_language"]?.ToString() ?? "en", persist: false);
             await LoadPageDraft(page);
+            if (page == "mail") {
+                var config = await bridge.Call("config");
+                running = config.TryGetProperty("running", out var active) && active.GetBoolean();
+                toggle.Content = L.T(running ? "暂停监听" : "开始监听");
+            }
             detail.Text = L.T("本页设置已保存。");
-        }
-        catch (Exception error) when (page == "mail" && error.Message == "请先暂停监听再保存。") {
-            var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Title = L.T("邮件小秘书"),
-                Content = L.T("请先暂停监听再保存。"), CloseButtonText = L.T("知道了"),
-                DefaultButton = ContentDialogButton.Close };
-            await dialog.ShowAsync();
         }
         finally { host.IsEnabled = true; navigation.IsEnabled = true; }
     }
