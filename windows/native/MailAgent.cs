@@ -116,7 +116,7 @@ sealed partial class MainWindow
         }), send);
         for (var row = 0; row < 5; row++)
             mailAgentPage.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        var content = new UIElement[] { top, Row(agentMailbox, agentReport),
+        var content = new FrameworkElement[] { top, Row(agentMailbox, agentReport),
             agentScroll, Stack(agentFileLabel, agentQuestion, actions), agentStatus };
         for (var row = 0; row < content.Length; row++) {
             Grid.SetRow(content[row], row); mailAgentPage.Children.Add(content[row]);

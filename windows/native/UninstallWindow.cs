@@ -211,11 +211,10 @@ sealed class UninstallWindow : Window
                 locations.Text = L.T("程序目录：模拟安装目录"); reports.Text = L.T("报告默认保留；关闭“保留邮件报告”才会删除可识别的报告及索引。");
                 reportDirectory = @"C:\Synthetic-Mail-Reports";
                 detail.Text = L.T("卸载会通过独立组件执行，进度显示在此处。");
-                workspaceDirectory = info.GetProperty("workspace").GetString() ?? "";
-            workspace.Text = L.T("工作区：") + (workspaceDirectory.Length > 0 ? workspaceDirectory : L.T("未配置"))
-                + L.T("\n仅删除由邮件小秘书管理的工作区项目。");
-            deleteWorkspace.IsEnabled = workspaceDirectory.Length > 0;
-            progress.Text = L.T("准备就绪"); remove.IsEnabled = true;
+                workspaceDirectory = @"C:\Synthetic-Mail-Workspace";
+                workspace.Text = L.T("工作区：") + workspaceDirectory;
+                deleteWorkspace.IsEnabled = true;
+                progress.Text = L.T("准备就绪"); remove.IsEnabled = true;
                 await Task.Delay(500);
                 if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Maximized })
                     throw new InvalidOperationException("Uninstaller must start maximized with the standard window presenter");
