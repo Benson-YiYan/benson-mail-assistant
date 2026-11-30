@@ -269,6 +269,7 @@ private struct AgentPendingAction: Identifiable {
         switch values["kind"] as? String {
         case "send": MA("确认发送邮件", "Confirm sending email", "Confirma el envío del correo")
         case "trash": MA("确认将邮件移到垃圾箱", "Confirm moving email to trash", "Confirma mover el correo a la papelera")
+        case "report_grouping": MA("确认调整报告树", "Confirm report grouping", "Confirma la agrupación de informes")
         case "workspace_create": MA("确认新建文件夹", "Confirm creating a folder", "Confirma la creación de la carpeta")
         case "workspace_rename": MA("确认移动或重命名项目", "Confirm moving or renaming the item", "Confirma el cambio de ubicación o nombre")
         case "workspace_delete": MA("确认删除工作区项目", "Confirm deleting the workspace item", "Confirma la eliminación del elemento")
@@ -285,10 +286,15 @@ private struct AgentPendingAction: Identifiable {
             ("destination", MA("目标位置", "Destination", "Destino")),
             ("body", MA("正文", "Body", "Cuerpo"))
         ]
-        return fields.compactMap { key, label in
+        var details = fields.compactMap { key, label -> String? in
             guard let value = values[key] as? String else { return nil }
             return label + "\n" + value
         }
+        if let levels = values["levels"] as? [String] {
+            let groups = levels.compactMap(ReportTree.Dimension.init(rawValue:)).map(\.label)
+            details.append(MA("分组顺序", "Grouping order", "Orden de agrupación") + "\n" + groups.joined(separator: " → "))
+        }
+        return details
     }
 }
 

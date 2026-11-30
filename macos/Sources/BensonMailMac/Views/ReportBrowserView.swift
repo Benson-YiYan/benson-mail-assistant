@@ -9,9 +9,10 @@ struct ReportBrowserView: View {
     @BrowserState private var path: [String] = []
     @BrowserState private var showMultiSummary = false
 
-    private var visible: [Report] { treeEnabled ? ReportTree.reports(store.filteredReports, in: path) : store.filteredReports }
+    private var visible: [Report] { treeEnabled ? ReportTree.reports(store.filteredReports, in: path, levels: store.reportTreeLevels) : store.filteredReports }
     private func folderLabel(_ key: String, level: Int, parent: [String] = []) -> String {
-        ReportTree.displayLabel(key, level: level, parent: parent)
+        guard store.reportTreeLevels.indices.contains(level) else { return key }
+        return ReportTree.displayLabel(key, dimension: store.reportTreeLevels[level], levels: store.reportTreeLevels, parent: parent)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,7 +24,7 @@ struct ReportBrowserView: View {
                     .accessibilityIdentifier("multi-summary-open")
                 Toggle(T("报告树"), isOn: $treeEnabled).toggleStyle(.switch).controlSize(.small)
                     .accessibilityIdentifier("report-tree-toggle")
-                    .help(T("按邮箱、日期、发件人逐层浏览；搜索和筛选仍然生效。"))
+                    .help(store.reportTreeLevels.map(\.label).joined(separator: " → "))
             }.padding(14)
             if treeEnabled {
                 ScrollView(.horizontal, showsIndicators: true) {
@@ -47,9 +48,9 @@ struct ReportBrowserView: View {
                     Spacer(minLength: 0)
                 }.padding(.horizontal, 14).padding(.bottom, 5)
             }
-            if treeEnabled && path.count < 3 {
+            if treeEnabled && path.count < store.reportTreeLevels.count {
                 List {
-                    ForEach(ReportTree.folders(store.filteredReports, in: path)) { folder in
+                    ForEach(ReportTree.folders(store.filteredReports, in: path, levels: store.reportTreeLevels)) { folder in
                         Button { path.append(folder.key) } label: {
                             HStack(spacing: 9) {
                                 Image(systemName: "folder.fill").foregroundStyle(.blue)
@@ -79,8 +80,9 @@ struct ReportBrowserView: View {
                     .font(.caption).foregroundStyle(.secondary).padding(14)
             }
         }
+        .onChange(of: store.reportTreeLevels) { _, _ in path = []; treeEnabled = true }
         .onChange(of: treeEnabled) { _, _ in path = [] }
-        .onChange(of: store.filteredReports.map(\.id)) { _, _ in path = ReportTree.validPath(path, in: store.filteredReports) }
+        .onChange(of: store.filteredReports.map(\.id)) { _, _ in path = ReportTree.validPath(path, in: store.filteredReports, levels: store.reportTreeLevels) }
         .sheet(isPresented: $showMultiSummary) { MultiSummaryView(store: store) }
     }
 }

@@ -30,6 +30,35 @@ enum ReportTree {
         if level == 2 && parent != ["全部邮箱", "多选总结"] { return T("来自：") + key }
         return key
     }
+    enum Dimension: String, Codable, CaseIterable {
+        case mailbox, date, sender
+
+        var label: String {
+            switch self {
+            case .mailbox: MA("邮箱", "Mailbox", "Buzón")
+            case .date: MA("日期", "Date", "Fecha")
+            case .sender: MA("发件人", "Sender", "Remitente")
+            }
+        }
+        var defaultIndex: Int {
+            switch self { case .mailbox: 0; case .date: 1; case .sender: 2 }
+        }
+    }
+    static let defaultLevels = Dimension.allCases
+
+    static func displayLabel(_ key: String, dimension: Dimension, levels: [Dimension], parent: [String]) -> String {
+        if levels == defaultLevels { return displayLabel(key, level: parent.count, parent: parent) }
+        if key.isEmpty {
+            switch dimension {
+            case .mailbox: return T("未识别的邮箱")
+            case .date: return MA("未识别的日期", "Unknown date", "Fecha desconocida")
+            case .sender: return T("未识别的发件人")
+            }
+        }
+        if key == "全部邮箱" || key == "多选总结" { return T(key) }
+        return key
+    }
+
     struct Folder: Identifiable {
         let key: String
         let count: Int
@@ -48,8 +77,10 @@ enum ReportTree {
             report.treeComponents[0] == "全部邮箱" &&
             report.treeComponents[1] == "多选总结"
     }
-    static func reports(_ reports: [Report], in path: [String]) -> [Report] {
-        reports.filter { report in path.enumerated().allSatisfy { key(report, level: $0.offset) == $0.element } }
+    static func reports(_ reports: [Report], in path: [String], levels: [Dimension] = defaultLevels) -> [Report] {
+        reports.filter { report in
+            zip(levels, path).allSatisfy { key(report, level: $0.0.defaultIndex) == $0.1 }
+        }
     }
     private static func isDateKey(_ key: String) -> Bool {
         let parts = key.split(separator: "-")
@@ -57,19 +88,21 @@ enum ReportTree {
               let month = Int(parts[1]), let day = Int(parts[2]) else { return false }
         return (1...12).contains(month) && (1...31).contains(day)
     }
-    static func folders(_ reports: [Report], in path: [String]) -> [Folder] {
-        guard path.count < 3 else { return [] }
-        let grouped = Dictionary(grouping: self.reports(reports, in: path)) { key($0, level: path.count) }
+    static func folders(_ reports: [Report], in path: [String], levels: [Dimension] = defaultLevels) -> [Folder] {
+        guard levels.indices.contains(path.count) else { return [] }
+        let grouped = Dictionary(grouping: self.reports(reports, in: path, levels: levels)) {
+            key($0, level: levels[path.count].defaultIndex)
+        }
         let folders = grouped.map { Folder(key: $0.key, count: $0.value.count) }
         if !folders.isEmpty, folders.allSatisfy({ isDateKey($0.key) }) {
             return folders.sorted { $0.key > $1.key }
         }
         return folders.sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
     }
-    static func validPath(_ path: [String], in reports: [Report]) -> [String] {
+    static func validPath(_ path: [String], in reports: [Report], levels: [Dimension] = defaultLevels) -> [String] {
         var valid: [String] = []
-        for component in path.prefix(3) {
-            guard folders(reports, in: valid).contains(where: { $0.key == component }) else { break }
+        for component in path.prefix(levels.count) {
+            guard folders(reports, in: valid, levels: levels).contains(where: { $0.key == component }) else { break }
             valid.append(component)
         }
         return valid

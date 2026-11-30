@@ -11,6 +11,8 @@ final class MailStore: ObservableObject {
     lazy var reportConversation = ReportConversationStore(base: base, offline: isTest)
     lazy var settingsDraft = SettingsDraft(store: self)
     lazy var assistantTools = AssistantTools(base: base, offline: isTest)
+    @Published var reportTreeLevels = ReportTree.defaultLevels
+    private struct MailAgentReportTree: Decodable { let levels: [ReportTree.Dimension] }
     @Published var workspacePage: WorkspacePage = .reports
     @Published var settings = MailSettings()
     @Published var status = ServiceStatus()
@@ -132,6 +134,10 @@ final class MailStore: ObservableObject {
         timer?.tolerance = 0.2
     }
     func refresh() {
+        let layout = base.appendingPathComponent("mail_agent_report_tree.json")
+        let groupKeys = (try? Data(contentsOf: layout)).flatMap { try? JSONDecoder().decode(MailAgentReportTree.self, from: $0).levels }
+        let valid = groupKeys.flatMap { Set($0).count == $0.count && !$0.isEmpty ? $0 : nil } ?? ReportTree.defaultLevels
+        if reportTreeLevels != valid { reportTreeLevels = valid }
         if let bytes = try? Data(contentsOf: settingsURL), bytes != lastSettingsBytes, let value = try? JSONDecoder().decode(MailSettings.self, from: bytes) { lastSettingsBytes = bytes; settings = value }
         if let bytes = try? Data(contentsOf: data.appendingPathComponent("service.json")), bytes != lastStatusBytes, let value = try? JSONDecoder().decode(ServiceStatus.self, from: bytes) { lastStatusBytes = bytes; status = value }
         if checkRequested {
