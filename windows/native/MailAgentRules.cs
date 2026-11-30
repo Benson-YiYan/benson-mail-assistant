@@ -129,7 +129,7 @@ sealed partial class MainWindow
         while (true) {
             var snapshot = await AgentCall("rules_pending");
             var drafts = AgentItems(snapshot, "drafts").ToArray();
-            var title = AT("待发送的自动回复", "Pending automatic replies", "Respuestas pendientes");
+            var title = AT("回复审核", "Reply review", "Revisión de respuestas");
             if (drafts.Length == 0) {
                 await ShowRuleInfo(title, Array.Empty<string>(), AT("没有待审核的回复。", "No replies awaiting review.", "No hay respuestas pendientes."));
                 return;
@@ -148,7 +148,7 @@ sealed partial class MainWindow
                 JsonText(draft, "body")
             };
             var review = new ContentDialog { XamlRoot = layout.XamlRoot,
-                Title = AT("审核自动回复", "Review automatic reply", "Revisar respuesta automática"),
+                Title = AT("审核邮件草稿", "Review email draft", "Revisar borrador"),
                 Content = new ScrollViewer { MaxHeight = 410, Content = new TextBlock {
                     Text = string.Join("\n\n", lines), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
                 } },
@@ -158,7 +158,7 @@ sealed partial class MainWindow
                 DefaultButton = ContentDialogButton.Close };
             var decision = await review.ShowAsync();
             if (decision != ContentDialogResult.None)
-                await AgentCall("rules_review", ("id", JsonText(draft, "id")), ("confirmed", decision == ContentDialogResult.Primary));
+                await AgentCall("rules_review", ("id", JsonText(draft, "id")), ("conversation_id", JsonText(draft, "conversation_id")), ("confirmed", decision == ContentDialogResult.Primary));
         }
     }
 

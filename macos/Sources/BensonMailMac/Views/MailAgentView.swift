@@ -123,7 +123,7 @@ struct MailAgentView: View {
             if active { await listChats() }
         }
         .onChange(of: reviewRequest) { _, _ in showReviews = true }
-        .sheet(isPresented: $showReviews) { MailAgentReviewView(tools: reviewTools) }
+        .sheet(isPresented: $showReviews, onDismiss: { if !conversation.isEmpty { load(conversation) } }) { MailAgentReviewView(tools: reviewTools) }
         .sheet(isPresented: $workspace) { MailAgentWorkspace(tools: tools, report: report) }
         .sheet(isPresented: $showRules) { MailAgentRulesView(tools: tools) }
         .sheet(item: $pendingAction) { confirmation($0) }

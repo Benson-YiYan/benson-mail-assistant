@@ -100,9 +100,10 @@ struct MailAgentReviewView: View {
     }
 
     private func review(_ confirmed: Bool) {
-        guard !selected.isEmpty else { return }
+        guard let draft = drafts.first(where: { $0["id"] as? String == selected }) else { return }
         Task {
-            if await tools.perform("mail_agent", ["op": "rules_review", "id": selected, "confirmed": confirmed]) != nil {
+            if await tools.perform("mail_agent", ["op": "rules_review", "id": selected, "confirmed": confirmed,
+                "conversation_id": draft["conversation_id"] as? String ?? ""]) != nil {
                 await load()
             }
         }

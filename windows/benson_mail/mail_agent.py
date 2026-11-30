@@ -444,10 +444,21 @@ The user must confirm separately before actions take effect. Keep actions separa
                                  'query': web.get('search_query', '')}
     pending['messages'] += [new, reply]
     pending['mailboxes_used'] = sorted(set(previous_scope).union(scope))
-    pending['proposal'] = proposal
+    queued = bool(proposal and proposal['kind'] == 'send')
+    if queued:
+        pending['outgoing_review'] = [*_outgoing(pending), proposal]
+    elif (pending.get('proposal') or {}).get('kind') == 'send':
+        pending['outgoing_review'] = _outgoing(pending)
+    if queued:
+        reply['content'] += '\n\n' + {
+            'zh': '邮件草稿已放入「回复审核」，等待你确认发送。',
+            'en': 'The draft is in Reply Review, awaiting your approval to send.',
+            'es': 'El borrador está en Revisión de respuestas y espera tu confirmación.',
+        }[chat._language(config)]
+    pending['proposal'] = None if queued else proposal
     pending['updated'] = _now()
     chat._save_history(directory / (state['report'] + '.json'), pending)
-    return {**_view(pending), 'answer': answer}
+    return {**_view(pending), 'answer': reply['content'], 'queued_for_review': queued}
 
 
 def _view(state):
@@ -457,7 +468,7 @@ def _view(state):
         if 'files' in message:
             message['files'] = [{key: file[key] for key in ('name', 'size') if key in file}
                                 for file in message['files']]
-    return {**value, 'id': state['report'], 'title': state['title'], 'proposal': state.get('proposal')}
+    return {**value, 'id': state['report'], 'title': state['title'], 'proposal': state.get('proposal') if (state.get('proposal') or {}).get('kind') != 'send' else None}
 
 
 def _trash(root, config, proposal, controller):
@@ -526,8 +537,10 @@ def _completed_action(kind, config):
     return prefix[index] + labels[kind][index]
 
 
-def _confirm(root, config, location, state, request, controller):
-    proposal = state.get('proposal')
+def _confirm(root, config, location, state, request, controller, outgoing=None):
+    proposal = outgoing or state.get('proposal')
+    if proposal and proposal['kind'] == 'send' and outgoing is None:
+        raise ValueError('Review this draft in Reply Review.')
     if (request.get('confirmed') is not True or not proposal
             or request.get('proposal_id') != proposal['id']):
         raise ValueError('Confirm the current proposal in this conversation.')
@@ -541,7 +554,8 @@ def _confirm(root, config, location, state, request, controller):
     # Consume the confirmation before a remote mutation. A retry after an
     # uncertain remote result must go through a separate user decision.
     if kind in ('send', 'trash'):
-        state['proposal'] = None
+        if outgoing is None or (state.get('proposal') or {}).get('id') == proposal['id']:
+            state['proposal'] = None
         chat._save_history(location, state)
     if kind == 'send':
         profile = _accounts(config).get(proposal['mailbox'])
@@ -601,6 +615,47 @@ def _conversation_markdown(state, config):
     return '\n'.join(lines)
 
 
+def _outgoing(state):
+    items = list(state.get('outgoing_review', []))
+    legacy = state.get('proposal') or {}
+    if legacy.get('kind') == 'send':
+        items.append(legacy)
+    return items
+
+
+def _pending_outgoing(directory):
+    rows = []
+    for file in directory.glob('*.json'):
+        try:
+            identifier = _identifier(file.stem)
+            state = chat._load_history(file, identifier)
+            rows.extend({**draft, 'conversation_id': identifier, 'source': 'chat'} for draft in _outgoing(state))
+        except (OSError, ValueError):
+            continue
+    return rows
+
+
+def _review_outgoing(root, config, directory, request, controller):
+    identifier = _identifier(request.get('conversation_id'))
+    location = directory / (identifier + '.json')
+    with chat._locked(location):
+        state = chat._load_history(location, identifier)
+        draft = next((d for d in _outgoing(state) if d['id'] == request.get('id')), None)
+        if draft is None:
+            raise ValueError('Draft is no longer pending.')
+        state['outgoing_review'] = [d for d in state.get('outgoing_review', []) if d['id'] != draft['id']]
+        if request.get('confirmed') is True:
+            return {**_confirm(root, config, location, state, {**request, 'proposal_id': draft['id']}, controller, outgoing=draft), 'status': 'done'}
+        if (state.get('proposal') or {}).get('id') == draft['id']:
+            state['proposal'] = None
+        state['messages'].append({'role': 'assistant', 'content': {
+            'zh': '邮件草稿已丢弃，未发送。', 'en': 'Draft discarded without sending.',
+            'es': 'Se descartó el borrador sin enviarlo.',
+        }[chat._language(config)]})
+        chat._save_history(location, state)
+        return {**_view(state), 'status': 'declined'}
+
+
 def dispatch(root, request, controller=None, on_progress=None):
     root = Path(root)
     config = chat._config(root)
@@ -613,8 +668,13 @@ def dispatch(root, request, controller=None, on_progress=None):
             from . import mail_agent_rules
         else:
             import mail_agent_rules
+        if operation == 'rules_review' and request.get('conversation_id'):
+            return _review_outgoing(root, config, directory, request, controller)
         if operation in ('rules_pending', 'rules_review', 'rules_log'):
-            return mail_agent_rules.review(root, config, request, controller)
+            result = mail_agent_rules.review(root, config, request, controller)
+            if operation == 'rules_pending':
+                result['drafts'] += _pending_outgoing(directory)
+            return result
         return mail_agent_rules.dispatch(root, config, request, _reports(root, config))
     if operation == 'list':
         return _list(root, config, directory)

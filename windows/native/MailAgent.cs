@@ -132,7 +132,9 @@ sealed partial class MainWindow
                 agentId = "";
                 await RefreshAgent();
             })));
-        var management = Row(AgentButton(AT("自动规则", "Automation rules", "Reglas automáticas"), ShowAgentRules),
+        var management = Row(AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
+            await ShowAgentPendingReplies(); await LoadAgentConversation();
+        }), AgentButton(AT("自动规则", "Automation rules", "Reglas automáticas"), ShowAgentRules),
             AgentButton(AT("工作区", "Workspace", "Espacio de trabajo"), ShowAgentWorkspace));
         management.VerticalAlignment = VerticalAlignment.Bottom;
         Grid.SetColumn(management, 1);
@@ -309,7 +311,6 @@ sealed partial class MainWindow
         }
         if (result.TryGetProperty("proposal", out var proposal) && proposal.ValueKind == JsonValueKind.Object) {
             var header = JsonText(proposal, "kind") switch {
-                "send" => AT("发送邮件", "Send email", "Enviar correo"),
                 "trash" => AT("移至垃圾箱", "Move to Trash", "Mover a la papelera"),
                 "workspace_create" => AT("新建文件夹", "Create folder", "Crear carpeta"),
                 "workspace_rename" => AT("移动或重命名", "Move or rename", "Mover o renombrar"),
