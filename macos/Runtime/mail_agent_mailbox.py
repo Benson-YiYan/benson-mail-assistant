@@ -132,7 +132,9 @@ class MailboxReader:
                 return {'status': 'message_unavailable'}
             return {'status': 'ok', 'account': account, 'folder': folder, 'mail': _mail_text(raw[:RAW_LIMIT], len(raw) > RAW_LIMIT)}
         if op == 'page':
-            account, folder, query, since, before, cursor = self.pages[step.get('cursor')]
+            account, folder, query, since, before, cursor, pending_folders = self.pages[step.get('cursor')]
+            if not cursor and pending_folders:
+                folder, *pending_folders = pending_folders
         elif op in ('folders', 'search'):
             account = step.get('account')
             if account not in accounts:
@@ -144,6 +146,7 @@ class MailboxReader:
             since = _date(step['since']) if step.get('since') else None
             before = _date(step['before']) if step.get('before') else None
             cursor = None
+            pending_folders = []
         else:
             return {'status': 'unsupported_read_operation'}
         client = self.connect(account)
@@ -179,8 +182,15 @@ class MailboxReader:
             validity = None
         else:
             if not folder:
-                return {'status': 'folder_required', 'folders_hint': 'Use folders to list searchable IMAP folders.'}
-            validity = self.select(account, client, folder)
+                names = self.folder_names(account, client)
+                if not names:
+                    return {'status': 'no_selectable_folders'}
+                folder, *pending_folders = sorted(names, key=lambda name: (name.upper() != 'INBOX', name.casefold()))
+            try:
+                validity = self.select(account, client, folder)
+            except (OSError, RuntimeError, ValueError):
+                return self.search_result(account, folder, query, since, before, pending_folders, None, [],
+                                          status='folder_read_failed')
             if cursor:
                 remaining, expected = cursor
                 if expected != validity:
@@ -198,7 +208,11 @@ class MailboxReader:
                     if not query.isascii() and not getattr(client, 'utf8_enabled', False):
                         charset = 'UTF-8'
                 args = (('CHARSET', charset) if charset else ()) + tuple(criteria or ['ALL'])
-                rows = require_ok(client.uid('search', *args), 'SEARCH')
+                try:
+                    rows = require_ok(client.uid('search', *args), 'SEARCH')
+                except (OSError, RuntimeError, ValueError):
+                    return self.search_result(account, folder, query, since, before, pending_folders, None, [],
+                                              status='folder_search_failed')
                 remaining = sorted(set((rows[0] or b'').split()), key=lambda token: int(token) if token.isdigit() else -1, reverse=True)
                 remaining = [uid.decode('ascii') for uid in remaining if uid.isdigit()]
             ids = remaining[:PAGE]
@@ -209,11 +223,15 @@ class MailboxReader:
             ident = f'm{len(self.messages) + 1}'
             self.messages[ident] = account, folder, uid, validity
             matches.append({'message': ident, **index.get(uid, {'headers_unavailable': True})})
+        return self.search_result(account, folder, query, since, before, pending_folders, next_cursor, matches)
+
+    def search_result(self, account, folder, query, since, before, pending_folders, next_cursor, matches, status='ok'):
         next_page = None
-        if next_cursor:
+        if next_cursor or pending_folders:
             next_page = f'p{len(self.pages) + 1}'
-            self.pages[next_page] = account, folder, query, since, before, next_cursor
-        return {'status': 'ok', 'account': account, 'folder': folder or 'entire Gmail account', 'matches': matches, 'next_page': next_page}
+            self.pages[next_page] = account, folder, query, since, before, next_cursor, pending_folders
+        return {'status': status, 'account': account, 'folder': folder or 'entire Gmail account', 'matches': matches,
+                'other_folders_pending': len(pending_folders), 'next_page': next_page}
 
 
 def gather(question, accounts, history, open_account, plan):
