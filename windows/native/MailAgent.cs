@@ -15,8 +15,10 @@ sealed partial class MainWindow
     static string AT(string zh, string en, string es) => L.Bootstrap(zh, en, es);
     readonly Grid mailAgentPage = new() { RowSpacing = 10 };
     readonly ComboBox agentConversation = new() { MinWidth = 185 };
-    readonly ComboBox agentMailbox = new() { MinWidth = 185 };
-    readonly ComboBox agentReport = new() { MinWidth = 185, MaxWidth = 330 };
+    readonly Button agentMailbox = new();
+    readonly Button agentReport = new();
+    readonly HashSet<string> selectedAgentMailboxes = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> selectedAgentReports = new(StringComparer.Ordinal);
     readonly CheckBox agentWebSearch = new() { Content = AT("联网搜索", "Web search", "Buscar en Internet"), IsChecked = true };
     readonly CheckBox agentWebRead = new() { Content = AT("读取网页", "Read web pages", "Leer páginas web"), IsChecked = true };
     readonly TextBox agentQuestion = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72 };
@@ -84,9 +86,9 @@ sealed partial class MainWindow
             agentConversation.Resources[key] = selectedBlue;
         agentConversation.ContextFlyout = AgentConversationMenu(() => agentId);
         agentConversation.Header = AT("对话", "Conversation", "Conversación");
-        agentMailbox.Header = AT("邮箱", "Mailbox", "Buzón");
-        agentReport.Header = AT("邮件", "Email", "Correo");
-        agentMailbox.SelectionChanged += (_, _) => { if (!changingAgentSelection) RefreshAgentReports(""); };
+        agentMailbox.Click += async (_, _) => await AgentUi(() => PickAgentReferences(true));
+        agentReport.Click += async (_, _) => await AgentUi(() => PickAgentReferences(false));
+        RefreshAgentReferenceLabels();
         agentQuestion.PlaceholderText = AT("询问邮件、起草回复或整理工作区", "Ask about mail, draft a reply, or organize the workspace", "Pregunta sobre correos, redacta una respuesta u organiza el espacio");
         agentConversation.SelectionChanged += async (_, _) => {
             if (changingAgentSelection) return;
@@ -155,8 +157,6 @@ sealed partial class MainWindow
     void AgentUpdateFiles() => agentFileLabel.Text = string.Join(" · ", agentFiles.Select(path => Path.GetFileName(path)));
     async Task RefreshAgent()
     {
-        var previousMailbox = agentMailbox.SelectedItem?.ToString();
-        var previousReport = SelectedAgentReport();
         agentCatalog = await AgentCall("list");
         var conversations = AgentItems(agentCatalog, "conversations").ToArray();
         changingAgentSelection = true;
@@ -171,29 +171,63 @@ sealed partial class MainWindow
             var index = Array.FindIndex(conversations, conversation => JsonText(conversation, "id") == agentId);
             agentConversation.SelectedIndex = index >= 0 ? index : conversations.Length > 0 ? 0 : -1;
             agentId = agentConversation.SelectedIndex >= 0 ? JsonText(conversations[agentConversation.SelectedIndex], "id") : "";
-            agentMailbox.Items.Clear(); agentReport.Items.Clear();
-            var any = AT("全部邮箱", "All mailboxes", "Todos los buzones");
-            agentMailbox.Items.Add(any);
-            foreach (var mailbox in AgentItems(agentCatalog, "mailboxes")) agentMailbox.Items.Add(mailbox.ToString());
-            agentMailbox.SelectedItem = previousMailbox ?? any;
-            if (agentMailbox.SelectedIndex < 0) agentMailbox.SelectedIndex = 0;
-            RefreshAgentReports(previousReport);
+            selectedAgentMailboxes.IntersectWith(AgentItems(agentCatalog, "mailboxes").Select(item => item.ToString()));
+            RefreshAgentReports();
         }
         finally { changingAgentSelection = false; }
         await LoadAgentConversation();
     }
 
-    void RefreshAgentReports(string? previousReport)
+    void RefreshAgentReferenceLabels()
     {
-        var mailbox = agentMailbox.SelectedIndex > 0 ? agentMailbox.SelectedItem?.ToString() : null;
+        agentMailbox.Content = AT("选择邮箱", "Select mailboxes", "Seleccionar buzones") + $" ({selectedAgentMailboxes.Count})";
+        agentReport.Content = AT("选择邮件", "Select messages", "Seleccionar correos") + $" ({selectedAgentReports.Count})";
+    }
+
+    void RefreshAgentReports()
+    {
         agentAvailableReports = AgentItems(agentCatalog, "reports").Where(report =>
-            mailbox == null || string.Equals(JsonText(report, "mailbox"), mailbox, StringComparison.OrdinalIgnoreCase)).ToArray();
-        agentReport.Items.Clear();
-        var none = AT("不指定邮件", "No specific email", "Sin correo específico");
-        agentReport.Items.Add(none);
-        foreach (var report in agentAvailableReports)
-            agentReport.Items.Add(JsonText(report, "title") + " · " + JsonText(report, "mailbox"));
-        agentReport.SelectedIndex = Array.FindIndex(agentAvailableReports, report => JsonText(report, "path") == previousReport) + 1;
+            selectedAgentMailboxes.Count == 0 || selectedAgentMailboxes.Contains(JsonText(report, "mailbox"))).ToArray();
+        selectedAgentReports.IntersectWith(agentAvailableReports.Select(report => JsonText(report, "path")));
+        RefreshAgentReferenceLabels();
+    }
+
+    async Task PickAgentReferences(bool mailbox)
+    {
+        var selected = mailbox ? selectedAgentMailboxes : selectedAgentReports;
+        var rows = mailbox ? AgentItems(agentCatalog, "mailboxes").Select(item => (item.ToString(), item.ToString())).ToArray()
+            : agentAvailableReports.Select(item => (JsonText(item, "path"), JsonText(item, "title") + " · " + JsonText(item, "mailbox"))).ToArray();
+        var draft = new HashSet<string>(selected, selected.Comparer);
+        var limit = mailbox ? 50 : 20;
+        var filter = new TextBox { PlaceholderText = AT("搜索列表", "Filter list", "Filtrar lista") };
+        var list = new StackPanel { Spacing = 4 };
+        var count = new TextBlock();
+        var checks = new List<(string Key, CheckBox Box)>();
+        void UpdateChecks() {
+            count.Text = $"{draft.Count} / {limit}";
+            foreach (var (key, box) in checks) box.IsEnabled = draft.Count < limit || draft.Contains(key);
+        }
+        void Render() {
+            list.Children.Clear(); checks.Clear();
+            foreach (var (key, label) in rows.Where(row => row.Item2.Contains(filter.Text, StringComparison.OrdinalIgnoreCase))) {
+                var box = new CheckBox { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, IsChecked = draft.Contains(key) };
+                box.Checked += (_, _) => { draft.Add(key); UpdateChecks(); };
+                box.Unchecked += (_, _) => { draft.Remove(key); UpdateChecks(); };
+                checks.Add((key, box)); list.Children.Add(box);
+            }
+            UpdateChecks();
+        }
+        filter.TextChanged += (_, _) => Render();
+        var clear = new Button { Content = AT("清空", "Clear", "Borrar") };
+        clear.Click += (_, _) => { draft.Clear(); Render(); };
+        Render();
+        var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
+            Title = mailbox ? AT("选择邮箱", "Select mailboxes", "Seleccionar buzones") : AT("选择邮件", "Select messages", "Seleccionar correos"),
+            Content = Stack(filter, new ScrollViewer { Content = list, MaxHeight = 360, MinHeight = 150 }, Row(clear, count)),
+            PrimaryButtonText = AT("确认", "Confirm", "Confirmar"), CloseButtonText = AT("取消", "Cancel", "Cancelar") };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        selected.Clear(); selected.UnionWith(draft);
+        RefreshAgentReports();
     }
 
     async Task LoadAgentConversation()
@@ -204,8 +238,7 @@ sealed partial class MainWindow
         if (id == agentId) RenderAgentConversation(result, id);
     }
 
-    string SelectedAgentReport() => agentReport.SelectedIndex > 0
-        ? JsonText(agentAvailableReports[agentReport.SelectedIndex - 1], "path") : "";
+    string SelectedAgentReport() => selectedAgentReports.Count == 1 ? selectedAgentReports.First() : "";
 
     async Task SendAgentMessage()
     {
@@ -221,8 +254,8 @@ sealed partial class MainWindow
             var files = agentFiles.ToArray();
             agentStatus.Text = AT("正在等待 AI 回复…", "Waiting for AI…", "Esperando respuesta de la IA…");
             var result = await AgentCall("send", ("id", id), ("text", question), ("files", files),
-                ("mailbox", agentMailbox.SelectedIndex > 0 ? agentMailbox.SelectedItem?.ToString() : ""),
-                ("report", SelectedAgentReport()), ("web_search", agentWebSearch.IsChecked == true), ("web_read", agentWebRead.IsChecked == true));
+                ("mailboxes", selectedAgentMailboxes.ToArray()),
+                ("reports", selectedAgentReports.ToArray()), ("web_search", agentWebSearch.IsChecked == true), ("web_read", agentWebRead.IsChecked == true));
             if (agentQuestion.Text.Trim() == question) agentQuestion.Text = "";
             agentFiles.RemoveAll(path => files.Contains(path)); AgentUpdateFiles();
             if (id == agentId) RenderAgentConversation(result, id);

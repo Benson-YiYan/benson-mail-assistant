@@ -19,8 +19,11 @@ struct MailAgentView: View {
     @AgentState private var reports: [[String: Any]] = []
     @AgentState private var mailboxes: [String] = []
     @AgentState private var conversation = ""
-    @AgentState private var mailbox = ""
-    @AgentState private var report = ""
+    @AgentState private var selectedMailboxes: Set<String> = []
+    @AgentState private var selectedReports: Set<String> = []
+    @AgentState private var showMailboxes = false
+    @AgentState private var showReports = false
+    private var report: String { selectedReports.count == 1 ? selectedReports.first ?? "" : "" }
     @AgentState private var question = ""
     @AgentState private var files: [URL] = []
     @AgentState private var compressed = false
@@ -136,18 +139,22 @@ struct MailAgentView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Picker(MA("邮箱", "Mailbox", "Buzón"), selection: $mailbox) {
-                    Text(MA("不指定", "Any mailbox", "Cualquier buzón")).tag("")
-                    ForEach(mailboxes, id: \.self) { Text($0).tag($0) }
-                }
-                .onChange(of: mailbox) { _, _ in report = "" }
-                Picker(MA("邮件", "Message", "Correo"), selection: $report) {
-                    Text(MA("不指定", "No message selected", "Sin correo seleccionado")).tag("")
-                    ForEach(availableReports.indices, id: \.self) { index in
-                        let row = availableReports[index]
-                        Text(row["title"] as? String ?? "").tag(row["path"] as? String ?? "")
+                Button(MA("选择邮箱", "Select mailboxes", "Seleccionar buzones") + " (\(selectedMailboxes.count))") { showMailboxes = true }
+                    .sheet(isPresented: $showMailboxes) {
+                        AgentReferencePicker(title: MA("选择邮箱", "Select mailboxes", "Seleccionar buzones"),
+                            rows: mailboxes.map { ($0, $0) }, initial: selectedMailboxes, limit: 50) { selection in
+                            selectedMailboxes = selection
+                            selectedReports.formIntersection(availableReports.compactMap { $0["path"] as? String })
+                        }
                     }
-                }
+                Button(MA("选择邮件", "Select messages", "Seleccionar correos") + " (\(selectedReports.count))") { showReports = true }
+                    .sheet(isPresented: $showReports) {
+                        AgentReferencePicker(title: MA("选择邮件", "Select messages", "Seleccionar correos"),
+                            rows: availableReports.compactMap { row in
+                                guard let path = row["path"] as? String else { return nil }
+                                return (path, [row["title"], row["mailbox"]].compactMap { $0 as? String }.joined(separator: " · "))
+                            }, initial: selectedReports, limit: 20) { selectedReports = $0 }
+                    }
             }
             if !files.isEmpty {
                 ScrollView(.horizontal) {
@@ -181,7 +188,11 @@ struct MailAgentView: View {
     }
 
     private var availableReports: [[String: Any]] {
-        reports.filter { mailbox.isEmpty || ($0["mailbox"] as? String)?.caseInsensitiveCompare(mailbox) == .orderedSame }
+        reports.filter { row in
+            selectedMailboxes.isEmpty || selectedMailboxes.contains { mailbox in
+                (row["mailbox"] as? String)?.caseInsensitiveCompare(mailbox) == .orderedSame
+            }
+        }
     }
 
     private func run(_ op: String, _ values: [String: Any] = [:]) async -> [String: Any]? {
@@ -193,8 +204,8 @@ struct MailAgentView: View {
         conversations = result["conversations"] as? [[String: Any]] ?? []
         mailboxes = result["mailboxes"] as? [String] ?? []
         reports = result["reports"] as? [[String: Any]] ?? []
-        if !mailboxes.contains(mailbox) { mailbox = "" }
-        if !availableReports.contains(where: { ($0["path"] as? String) == report }) { report = "" }
+        selectedMailboxes.formIntersection(mailboxes)
+        selectedReports.formIntersection(availableReports.compactMap { $0["path"] as? String })
     }
 
     private func refresh() { Task { await listChats() } }
@@ -232,8 +243,8 @@ struct MailAgentView: View {
             if conversation.isEmpty {
                 guard await newConversation() else { return }
             }
-            let values: [String: Any] = ["id": conversation, "text": text, "mailbox": mailbox,
-                                         "report": report, "files": files.map(\.path), "workspace_context": includeWorkspace,
+            let values: [String: Any] = ["id": conversation, "text": text, "mailboxes": selectedMailboxes.sorted(),
+                                         "reports": selectedReports.sorted(), "files": files.map(\.path), "workspace_context": includeWorkspace,
                                          "web_search": webSearch, "web_read": webRead]
             guard let result = await run("send", values) else { return }
             question = ""
@@ -344,4 +355,43 @@ private struct AgentPendingAction: Identifiable {
     alert.addButton(withTitle: T("取消"))
     alert.addButton(withTitle: MA("确认", "Confirm", "Confirmar"))
     return alert.runModal() == .alertSecondButtonReturn
+}
+
+private struct AgentReferencePicker: View {
+    let title: String
+    let rows: [(String, String)]
+    let limit: Int
+    let apply: (Set<String>) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @AgentState private var selection: Set<String>
+    @AgentState private var filter = ""
+
+    init(title: String, rows: [(String, String)], initial: Set<String>, limit: Int, apply: @escaping (Set<String>) -> Void) {
+        self.title = title; self.rows = rows; self.limit = limit; self.apply = apply
+        _selection = AgentState(initialValue: initial)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            TextField(MA("搜索列表", "Filter list", "Filtrar lista"), text: $filter)
+            List {
+                ForEach(rows.indices, id: \.self) { index in
+                    let (key, label) = rows[index]
+                    if filter.isEmpty || label.localizedCaseInsensitiveContains(filter) {
+                        Toggle(label, isOn: Binding(get: { selection.contains(key) }, set: { on in
+                            if on { selection.insert(key) } else { selection.remove(key) }
+                        })).toggleStyle(.checkbox).disabled(selection.count >= limit && !selection.contains(key))
+                    }
+                }
+            }
+            HStack {
+                Button(MA("清空", "Clear", "Borrar")) { selection.removeAll() }
+                Text("\(selection.count) / \(limit)").foregroundStyle(.secondary)
+                Spacer()
+                Button(T("取消")) { dismiss() }
+                Button(MA("确认", "Confirm", "Confirmar")) { apply(selection); dismiss() }.buttonStyle(.borderedProminent)
+            }
+        }.padding(18).frame(width: 580, height: 420)
+    }
 }
