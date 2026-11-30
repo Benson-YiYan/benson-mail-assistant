@@ -1,5 +1,11 @@
 Asistente de correo electrónico para Mac — Guía completa de funciones y ajustes
 
+Agente de correo: chat, aprobaciones y adjuntos
+Abre el Agente de correo desde la barra lateral. Selecciona buzones o mensajes en las ventanas con casillas. Las respuestas aparecen mientras se generan. Selecciona un solo buzón para enviar o un único mensaje para moverlo a la papelera.
+De forma predeterminada, los borradores aparecen en Revisión de respuestas y las demás acciones aparecen entre las acciones pendientes. Puedes editar el destinatario, el asunto y el cuerpo. Guardar borrador lo mantiene pendiente. Puedes añadir hasta 10 archivos locales al redactar o revisar un borrador, con un máximo total de 18 MiB. Conserva los archivos en su ubicación hasta el envío.
+En Servicios de IA → Agente de correo puedes configurar el acceso automático a la web y las acciones que requieren aprobación. Todas la requieren de forma predeterminada. Si desmarcas una, las solicitudes nuevas de ese tipo se pueden ejecutar directamente. Las respuestas automáticas sin revisión no abren el selector de archivos.
+El agente puede cambiar el intervalo de comprobación, los filtros de remitentes y spam, los modelos y el nivel de razonamiento, las instrucciones de resumen, el envío con Intro, las notificaciones, el horario de silencio y el idioma. Cambia manualmente los controles del agente, las conexiones de correo, las credenciales, los endpoints de IA y los iniciadores. Las operaciones completadas se registran en el chat.
+
 1. Instalación y navegación
 Requiere macOS 14 o posterior. Elige DMG para Apple silicon o Intel según Acerca de este Mac. Arrastra la app a Aplicaciones y ábrela allí, no dentro de la imagen de solo lectura. No requiere Python ni Homebrew. Usa firma ad-hoc y no tiene notarización de Apple. Verifica origen y SHA256 antes de usar las opciones de permiso disponibles en Ajustes del Sistema → Privacidad y seguridad; no desactives globalmente la protección.
 Informes de correo muestra lectura/chat; Buzón y comprobaciones gestiona cuentas/reglas; Servicio de IA gestiona modelos; Ajustes generales contiene carpetas, notificaciones, herramientas, idiomas y actualizaciones. El sobre de la barra de menús restaura la ventana.

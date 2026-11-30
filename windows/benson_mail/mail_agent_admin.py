@@ -5,16 +5,51 @@ from pathlib import Path
 
 if __package__:
     from . import mail_agent_rules as rules, mail_chat as chat
+    from .mail_policy import validate_policy
+    from .notification_policy import normalize_preferences
 else:
     import mail_agent_rules as rules
     import mail_chat as chat
+    from mail_policy import validate_policy
+    from notification_policy import normalize_preferences
 
-SETTINGS = {'chat_enter_to_send': False, 'notifications_enabled': True, 'mail_agent_auto_web': True}
+SETTINGS = {
+    'interval_seconds': 60, 'mail_policy': {},
+    'api_model': '', 'cli_model': '', 'cli_reasoning_effort': '', 'summary_prompt': '', 'chat_enter_to_send': False,
+    'notifications_enabled': True, 'quiet_hours': {'enabled': False, 'start': '22:00', 'end': '08:00'},
+    'ui_language': 'zh',
+}
 RULE_FIELDS = ('enabled', 'field', 'comparison', 'value', 'action', 'destination', 'tone', 'instructions', 'remind')
 
 
 def preferences(config):
-    return {key: config.get(key, default) for key, default in SETTINGS.items()}
+    values = {key: config.get(key, default) for key, default in SETTINGS.items()}
+    if __package__:
+        values['interval_seconds'] = config.get('interval', 60)
+    values['ui_language'] = values['ui_language'] or 'zh'
+    values['quiet_hours'] = {**SETTINGS['quiet_hours'], **(values['quiet_hours'] or {})}
+    values['mail_policy'] = validate_policy(values['mail_policy'] or {})
+    return values
+
+
+def validated_setting(key, value, before):
+    if key in ('chat_enter_to_send', 'notifications_enabled') and type(value) is bool:
+        return value
+    if key == 'interval_seconds' and type(value) is int and 10 <= value <= 86400:
+        return value
+    if key == 'ui_language' and value in ('zh', 'en', 'es', 'chinglish'):
+        return value
+    if key == 'cli_reasoning_effort' and value in ('', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
+        return value
+    if key in ('api_model', 'cli_model') and isinstance(value, str) and len(value) <= 160 and not any(ord(c) < 32 for c in value) and (key == 'cli_model' or value.strip()):
+        return value.strip()
+    if key == 'summary_prompt' and isinstance(value, str) and len(value) <= 12000:
+        return value.strip()
+    if key == 'mail_policy' and isinstance(value, dict) and value.keys() <= {'mode', 'addresses', 'skip_spam', 'spam_folders', 'spam_folder_options'}:
+        return validate_policy({**before, **value})
+    if key == 'quiet_hours' and isinstance(value, dict) and value.keys() <= {'enabled', 'start', 'end'}:
+        return normalize_preferences({'quiet_hours': {**before, **value}})['quiet_hours']
+    raise ValueError('Unsupported setting or invalid value.')
 
 
 def get_rules(root):
@@ -25,9 +60,10 @@ def get_rules(root):
 def propose(root, config, action):
     if action['kind'] == 'app_setting':
         key, value = action.get('key'), action.get('value')
-        if not isinstance(key, str) or key not in SETTINGS or type(value) is not bool:
+        if not isinstance(key, str) or key not in SETTINGS:
             return None
         before = preferences(config)[key]
+        value = validated_setting(key, value, before)
         if before == value:
             return None
         return {'key': key, 'before': before, 'after': value, 'changes': f'{key}: {before} → {value}'}
@@ -70,15 +106,25 @@ def apply(root, proposal, controller=None):
             chat._atomic(path, json.dumps(rules.validate(current), ensure_ascii=False))
         return {'rule_number': index + 1}
     key = proposal['key']
+    if key not in SETTINGS:
+        raise ValueError('This setting must be changed manually.')
+    storage_key = 'interval' if __package__ and key == 'interval_seconds' else key
     def update(config):
-        if preferences(config)[key] != proposal['before']:
+        before = preferences(config)[key]
+        if before != proposal['before']:
             raise ValueError('The setting changed since the preview. Ask for a new proposal.')
-        return {**config, key: proposal['after']}
+        return {**config, storage_key: validated_setting(key, proposal['after'], before)}
     if controller is not None:
         with controller.config_lock:
             next_config = update(controller.config)
             chat._atomic(controller.path, json.dumps(next_config, ensure_ascii=False))
-            controller.config[key] = proposal['after']
+            controller.config[storage_key] = next_config[storage_key]
+        for service in controller.all_services():
+            service.config[storage_key] = next_config[storage_key]
+            if storage_key == 'interval':
+                service.set_interval(next_config[storage_key])
+            if hasattr(service.analyzer, 'config'):
+                service.analyzer.config[storage_key] = next_config[storage_key]
     else:
         path = root / ('config.json' if __package__ else 'settings.json')
         with chat._locked(path):
