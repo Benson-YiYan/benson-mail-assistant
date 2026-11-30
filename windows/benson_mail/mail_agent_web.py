@@ -114,7 +114,7 @@ def reference(text, config, request, plan):
             result.setdefault('pages', []).append({'url': final, 'text': content.strip()[:9000]})
         except (OSError, ValueError, http.client.HTTPException):
             result.setdefault('errors', []).append('A requested public page could not be read.')
-    if search and not urls:
+    if search:
         try:
             query = plan(text)
             if isinstance(query, str) and query.strip() and len(query) <= 240 and '@' not in query and '://' not in query:
@@ -128,6 +128,7 @@ def reference(text, config, request, plan):
                     parser = SearchLinks()
                     parser.feed(body.decode('utf-8', errors='replace'))
                     rows = parser.rows
+                result['search_query'] = query.strip()
                 result['search_results'] = [{key: str(row.get(key, ''))[:700] for key in ('title', 'url', 'description')}
                                             for row in rows[:5] if str(row.get('url', '')).startswith('https://')]
                 if not result['search_results']:

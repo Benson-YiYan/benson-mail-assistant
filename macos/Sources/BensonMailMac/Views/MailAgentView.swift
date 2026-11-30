@@ -73,6 +73,14 @@ struct MailAgentView: View {
                             .listRowBackground(id == conversation ? Color(nsColor: .systemBlue) : Color.clear)
                             .accessibilityAddTraits(id == conversation ? .isSelected : [])
                             .contextMenu {
+                                Button(MA("复制对话为 Markdown", "Copy conversation as Markdown", "Copiar conversación como Markdown")) {
+                                    Task {
+                                        guard let value = await run("copy_markdown", ["id": id]), let markdown = value["markdown"] as? String else { return }
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(markdown, forType: .string)
+                                    }
+                                }
+
                                 Button(MA("重命名", "Rename", "Cambiar nombre")) {
                                     if let newName = agentName(title) {
                                         Task { if await run("rename", ["id": id, "title": newName]) != nil { await listChats() } }

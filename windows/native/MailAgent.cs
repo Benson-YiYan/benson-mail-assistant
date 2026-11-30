@@ -61,11 +61,28 @@ sealed partial class MainWindow
         catch (Exception error) { agentStatus.Text = L.T(error.Message); }
     }
 
+    MenuFlyout AgentConversationMenu(Func<string> conversationId)
+    {
+        var menu = new MenuFlyout();
+        var copy = new MenuFlyoutItem { Text = AT("复制对话为 Markdown", "Copy conversation as Markdown", "Copiar conversación como Markdown") };
+        copy.Click += async (_, _) => await AgentUi(async () => {
+            var id = conversationId();
+            if (id.Length == 0) return;
+            var result = await AgentCall("copy_markdown", ("id", id));
+            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText(JsonText(result, "markdown"));
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+        });
+        menu.Items.Add(copy);
+        return menu;
+    }
+
     void BuildMailAgent()
     {
         var selectedBlue = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.DodgerBlue);
         foreach (var key in new[] { "ComboBoxItemBackgroundSelected", "ComboBoxItemBackgroundSelectedPointerOver", "ComboBoxItemBackgroundSelectedPressed" })
             agentConversation.Resources[key] = selectedBlue;
+        agentConversation.ContextFlyout = AgentConversationMenu(() => agentId);
         agentConversation.Header = AT("对话", "Conversation", "Conversación");
         agentMailbox.Header = AT("邮箱", "Mailbox", "Buzón");
         agentReport.Header = AT("邮件", "Email", "Correo");
@@ -97,7 +114,7 @@ sealed partial class MainWindow
             }),
             AgentButton(AT("删除", "Delete", "Eliminar"), async () => {
                 if (agentId.Length == 0 || !await AgentConfirm(AT("删除对话", "Delete conversation", "Eliminar conversación"),
-                    agentConversation.SelectedItem?.ToString() ?? "")) return;
+                    (agentConversation.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "")) return;
                 await AgentCall("delete", ("id", agentId));
                 agentId = "";
                 await RefreshAgent();
@@ -145,7 +162,12 @@ sealed partial class MainWindow
         changingAgentSelection = true;
         try {
             agentConversation.Items.Clear();
-            foreach (var conversation in conversations) agentConversation.Items.Add(JsonText(conversation, "title"));
+            foreach (var conversation in conversations) {
+                var id = JsonText(conversation, "id");
+                agentConversation.Items.Add(new ComboBoxItem {
+                    Content = JsonText(conversation, "title"), ContextFlyout = AgentConversationMenu(() => id)
+                });
+            }
             var index = Array.FindIndex(conversations, conversation => JsonText(conversation, "id") == agentId);
             agentConversation.SelectedIndex = index >= 0 ? index : conversations.Length > 0 ? 0 : -1;
             agentId = agentConversation.SelectedIndex >= 0 ? JsonText(conversations[agentConversation.SelectedIndex], "id") : "";
