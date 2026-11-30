@@ -9,6 +9,14 @@ struct MailAgentReviewView: View {
     @AgentState private var selected = ""
     @AgentState private var loaded = false
 
+    @AgentState private var editedAttachments: [String: [String]] = [:]
+    @AgentState private var edits: [String: [String: String]] = [:]
+
+    private func fields(_ draft: [String: Any]) -> [String: String] {
+        ["recipient": draft["recipient"] as? String ?? "", "subject": draft["subject"] as? String ?? "",
+         "body": draft["body"] as? String ?? draft["draft"] as? String ?? ""]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"), selection: $mode) {
@@ -68,24 +76,38 @@ struct MailAgentReviewView: View {
     }
 
     private func draftDetail(_ draft: [String: Any]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let id = draft["id"] as? String ?? ""
+        let saved = fields(draft)
+        let current = edits[id] ?? saved
+        let originalFiles = draft["attachments"] as? [String] ?? []
+        let files = Binding<[String]>(get: { editedAttachments[id] ?? originalFiles }, set: { editedAttachments[id] = $0 })
+        func field(_ name: String) -> Binding<String> {
+            Binding(get: { (edits[id] ?? saved)[name] ?? "" }, set: { value in
+                var updated = edits[id] ?? saved
+                updated[name] = value
+                edits[id] = updated == saved ? nil : updated
+            })
+        }
+        let valid = current.values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return VStack(alignment: .leading, spacing: 10) {
             Text(MA("发件邮箱", "Sending mailbox", "Buzón remitente") + "  " + (draft["mailbox"] as? String ?? ""))
-            Text(MA("收件人", "Recipient", "Destinatario") + "  " + (draft["recipient"] as? String ?? ""))
-            Text(MA("标题", "Subject", "Asunto") + "  " + (draft["subject"] as? String ?? ""))
-            Divider()
-            ScrollView {
-                Text(draft["body"] as? String ?? draft["draft"] as? String ?? "")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            TextField(MA("收件人", "Recipient", "Destinatario"), text: field("recipient"))
+            TextField(MA("主题", "Subject", "Asunto"), text: field("subject"))
+            MailAttachmentPicker(paths: files)
+            TextEditor(text: field("body"))
+                .accessibilityLabel(MA("正文", "Message body", "Cuerpo del mensaje"))
+                .border(.secondary.opacity(0.3))
             HStack {
                 Button(MA("丢弃草稿", "Discard draft", "Descartar borrador"), role: .destructive) {
-                    if agentConfirm(MA("丢弃这条自动回复草稿？", "Discard this automatic reply draft?", "¿Descartar este borrador de respuesta automática?")) { review(false) }
+                    if agentConfirm(MA("丢弃这封邮件草稿？", "Discard this email draft?", "¿Descartar este borrador?")) { review(draft, confirmed: false) }
                 }
                 Spacer()
-                Button(MA("确认发送", "Confirm send", "Confirmar envío")) { review(true) }
-                    .buttonStyle(.borderedProminent)
+                Button(MA("保存草稿", "Save draft", "Guardar borrador")) { review(draft, confirmed: nil) }
+                    .disabled(!valid || (current == saved && files.wrappedValue == originalFiles))
+                Button(MA("确认发送", "Confirm send", "Confirmar envío")) { review(draft, confirmed: true) }
+                    .buttonStyle(.borderedProminent).disabled(!valid)
             }
-        }.padding(10).textSelection(.enabled)
+        }.padding(10)
     }
 
     private func load() async {
@@ -99,12 +121,41 @@ struct MailAgentReviewView: View {
         }
     }
 
-    private func review(_ confirmed: Bool) {
-        guard let draft = drafts.first(where: { $0["id"] as? String == selected }) else { return }
+    private func review(_ draft: [String: Any], confirmed: Bool?) {
+        guard let id = draft["id"] as? String else { return }
+        var request: [String: Any] = ["op": confirmed == nil ? "rules_draft_save" : "rules_review", "id": id,
+                                      "conversation_id": draft["conversation_id"] as? String ?? ""]
+        if let confirmed { request["confirmed"] = confirmed }
+        if confirmed != false {
+            var payload: [String: Any] = (edits[id] ?? fields(draft)).mapValues { $0 as Any }
+            payload["attachments"] = editedAttachments[id] ?? (draft["attachments"] as? [String] ?? [])
+            request["edits"] = payload
+        }
         Task {
-            if await tools.perform("mail_agent", ["op": "rules_review", "id": selected, "confirmed": confirmed,
-                "conversation_id": draft["conversation_id"] as? String ?? ""]) != nil {
+            if await tools.perform("mail_agent", request) != nil {
+                edits[id] = nil
+                editedAttachments[id] = nil
                 await load()
+            }
+        }
+    }
+}
+
+struct MailAttachmentPicker: View {
+    @Binding var paths: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(MA("添加附件", "Add attachments", "Añadir adjuntos"), systemImage: "paperclip") {
+                for url in agentPick(multiple: true) where paths.count < 10 && !paths.contains(url.path) { paths.append(url.path) }
+            }.disabled(paths.count >= 10)
+            if !paths.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(paths, id: \.self) { path in
+                            Button(URL(fileURLWithPath: path).lastPathComponent, systemImage: "xmark.circle") { paths.removeAll { $0 == path } }
+                        }
+                    }
+                }
             }
         }
     }

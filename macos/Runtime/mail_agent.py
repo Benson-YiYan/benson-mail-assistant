@@ -583,7 +583,7 @@ def _confirm(root, config, location, state, request, controller, outgoing=None):
         if profile is None:
             raise ValueError('The selected mailbox is no longer configured.')
         path = root / 'reply_drafts' / (proposal['id'] + '.json')
-        fields = {'recipient': proposal['recipient'], 'subject': proposal['subject'], 'draft': proposal['body']}
+        fields = {'recipient': proposal['recipient'], 'subject': proposal['subject'], 'draft': proposal['body'], 'attachments': proposal.get('attachments', [])}
         chat._atomic(path, json.dumps({**fields, 'interactive_compose': True}, ensure_ascii=False))
         result = assistant_tools.reply_send(root, {**fields, 'confirmed': True, 'draft_path': str(path),
                                                    'mailbox_id': _account_id(profile)}, controller)
@@ -664,6 +664,19 @@ def _review_outgoing(root, config, directory, request, controller):
         draft = next((d for d in _outgoing(state) if d['id'] == request.get('id')), None)
         if draft is None:
             raise ValueError('Draft is no longer pending.')
+        if request['op'] == 'rules_draft_save' or request.get('confirmed') is True:
+            if __package__:
+                from .mail_agent_rules import edited_draft
+            else:
+                from mail_agent_rules import edited_draft
+            updated = edited_draft(draft, request)
+            if request['op'] == 'rules_draft_save':
+                state['outgoing_review'] = [updated if d['id'] == draft['id'] else d for d in _outgoing(state)]
+                if (state.get('proposal') or {}).get('id') == draft['id']:
+                    state['proposal'] = None
+                chat._save_history(location, state)
+                return {'draft': updated, 'status': 'pending'}
+            draft = updated
         state['outgoing_review'] = [d for d in state.get('outgoing_review', []) if d['id'] != draft['id']]
         if request.get('confirmed') is True:
             return {**_confirm(root, config, location, state, {**request, 'proposal_id': draft['id']}, controller, outgoing=draft), 'status': 'done'}
@@ -684,14 +697,14 @@ def dispatch(root, request, controller=None, on_progress=None):
     operation = request.get('op')
     if isinstance(operation, str) and operation.startswith('workspace'):
         return _workspace(root, config, request)
-    if operation in ('rules', 'rules_save', 'rules_preview', 'rules_pending', 'rules_review', 'rules_log'):
+    if operation in ('rules', 'rules_save', 'rules_preview', 'rules_pending', 'rules_review', 'rules_draft_save', 'rules_log'):
         if __package__:
             from . import mail_agent_rules
         else:
             import mail_agent_rules
-        if operation == 'rules_review' and request.get('conversation_id'):
+        if operation in ('rules_review', 'rules_draft_save') and request.get('conversation_id'):
             return _review_outgoing(root, config, directory, request, controller)
-        if operation in ('rules_pending', 'rules_review', 'rules_log'):
+        if operation in ('rules_pending', 'rules_review', 'rules_draft_save', 'rules_log'):
             result = mail_agent_rules.review(root, config, request, controller)
             if operation == 'rules_pending':
                 result['drafts'] += _pending_outgoing(directory)

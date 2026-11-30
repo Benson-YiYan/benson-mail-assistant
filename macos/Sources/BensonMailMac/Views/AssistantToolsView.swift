@@ -19,6 +19,7 @@ struct ReplyDraftView: View {
     let report: Report
     @ToolState private var tone = "formal"
     @ToolState private var draft = ""
+    @ToolState private var attachments: [String] = []
     @ToolState private var draftPath = ""
     @ToolState private var recipient = ""
     @ToolState private var subject = ""
@@ -63,12 +64,13 @@ struct ReplyDraftView: View {
             Text(T("按当前界面语言生成，可编辑；发送前会显示完整内容并再次确认。")).font(.caption).foregroundStyle(.secondary)
             TextField(T("收件邮箱"), text: $recipient).textFieldStyle(.roundedBorder).disabled(tools.busy || sent)
             TextField(T("主题"), text: $subject).textFieldStyle(.roundedBorder).disabled(tools.busy || sent)
+            MailAttachmentPicker(paths: $attachments).disabled(tools.busy || sent)
             TextEditor(text: $draft).font(.body).frame(minHeight: 125, idealHeight: 160).border(.quaternary)
                 .accessibilityIdentifier("reply-draft-editor").disabled(tools.busy || sent)
             HStack {
                 Button(T("保存草稿"), systemImage: "square.and.arrow.down") {
                     Task {
-                        if let saved = await tools.perform("draft_save", ["draft_path": draftPath, "draft": draft, "recipient": recipient, "subject": subject]) {
+                        if let saved = await tools.perform("draft_save", ["draft_path": draftPath, "draft": draft, "recipient": recipient, "subject": subject, "attachments": attachments]) {
                             draftPath = saved["path"] as? String ?? draftPath
                             tools.notice = T("已保存")
                         }
@@ -101,6 +103,7 @@ struct ReplyDraftView: View {
                 Text(T("收件邮箱") + "：" + recipient)
                 Text(T("主题") + "：" + subject)
             }.textSelection(.enabled)
+            if !attachments.isEmpty { Text(attachments.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: " · ")) }
             Text(T("邮件正文")).font(.headline)
             ScrollView {
                 Text(draft).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
@@ -119,7 +122,7 @@ struct ReplyDraftView: View {
     }
     private func sendReply() async {
         guard let profile = selectedMailbox, !draftPath.isEmpty else { return }
-        guard let saved = await tools.perform("draft_save", ["draft_path": draftPath, "draft": draft, "recipient": recipient, "subject": subject]) else { return }
+        guard let saved = await tools.perform("draft_save", ["draft_path": draftPath, "draft": draft, "recipient": recipient, "subject": subject, "attachments": attachments]) else { return }
         let savedPath = saved["path"] as? String ?? draftPath
         draftPath = savedPath
         guard let result = await tools.perform("reply_send", [

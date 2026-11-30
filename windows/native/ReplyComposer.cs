@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
@@ -10,6 +12,31 @@ namespace BensonMail;
 
 sealed partial class MainWindow
 {
+    StackPanel MailAttachmentPicker(List<string> paths)
+    {
+        var files = Stack();
+        var add = new Button { Content = AT("添加附件", "Add attachments", "Añadir adjuntos") };
+        void RefreshFiles() {
+            files.Children.Clear();
+            foreach (var path in paths) {
+                var remove = new Button { Content = AT("移除", "Remove", "Quitar") };
+                remove.Click += (_, _) => { paths.Remove(path); RefreshFiles(); };
+                files.Children.Add(Row(Note(Path.GetFileName(path)), remove));
+            }
+            add.IsEnabled = paths.Count < 10;
+        }
+        add.Click += async (_, _) => {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add("*");
+            foreach (var file in await picker.PickMultipleFilesAsync())
+                if (paths.Count < 10 && !paths.Contains(file.Path)) paths.Add(file.Path);
+            RefreshFiles();
+        };
+        RefreshFiles();
+        return Stack(add, files);
+    }
+
     async Task ReplyDraft()
     {
         if (SelectedReport is not Report report) return;
@@ -22,6 +49,8 @@ sealed partial class MainWindow
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var recipient = new TextBox { Header = L.T("收件人") };
         var subject = new TextBox { Header = L.T("主题") };
+        var attachments = new List<string>();
+        var attachmentEditor = MailAttachmentPicker(attachments);
         string draftPath = "";
         var saveDraft = new Button { Content = L.T("保存本地草稿"), IsEnabled = false };
         var generate = new Button { Content = L.T("生成草稿") };
@@ -43,6 +72,7 @@ sealed partial class MainWindow
             review.Visibility = cancelReview.Visibility = reviewContent.Visibility = Visibility.Collapsed;
             tone.IsEnabled = language.IsEnabled = instructions.IsEnabled = generate.IsEnabled = !sent && !sending;
             recipient.IsEnabled = subject.IsEnabled = draft.IsEnabled = mailbox.IsEnabled = !sent && !sending;
+            attachmentEditor.IsEnabled = !sent && !sending;
             saveDraft.IsEnabled = !sent && !sending && draftPath.Length > 0;
             UpdateSend();
         }
@@ -63,7 +93,7 @@ sealed partial class MainWindow
         };
         saveDraft.Click += async (_, _) => {
             saveDraft.IsEnabled = false;
-            try { await Assistant("draft_save", new { draft_path = draftPath, draft = draft.Text, recipient = recipient.Text, subject = subject.Text }); status.Text = L.T("本地草稿已保存，尚未发送。"); }
+            try { await Assistant("draft_save", new { draft_path = draftPath, draft = draft.Text, recipient = recipient.Text, subject = subject.Text, attachments = attachments.ToArray() }); status.Text = L.T("本地草稿已保存，尚未发送。"); }
             catch (Exception error) { status.Text = L.T(error.Message); }
             finally { saveDraft.IsEnabled = true; }
         };
@@ -81,6 +111,8 @@ sealed partial class MainWindow
             reviewContent.Children.Add(Note(L.T("发件邮箱") + "：" + selected.Content));
             reviewContent.Children.Add(Note(L.T("收件邮箱") + "：" + reviewedRecipient));
             reviewContent.Children.Add(Note(L.T("主题") + "：" + reviewedSubject));
+            if (attachments.Count > 0) reviewContent.Children.Add(Note(string.Join(" · ", attachments.Select(Path.GetFileName))));
+            attachmentEditor.IsEnabled = false;
             reviewContent.Children.Add(new TextBlock { Text = reviewedBody, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
             review.Visibility = cancelReview.Visibility = reviewContent.Visibility = Visibility.Visible;
             tone.IsEnabled = language.IsEnabled = instructions.IsEnabled = generate.IsEnabled = false;
@@ -90,7 +122,7 @@ sealed partial class MainWindow
             if (sending || sent || reviewedMailbox.Length == 0) return;
             sending = true; review.IsEnabled = cancelReview.IsEnabled = false; status.Text = L.T("正在发送…");
             try {
-                var saved = await Assistant("draft_save", new { draft_path = draftPath, draft = reviewedBody, recipient = reviewedRecipient, subject = reviewedSubject });
+                var saved = await Assistant("draft_save", new { draft_path = draftPath, draft = reviewedBody, recipient = reviewedRecipient, subject = reviewedSubject, attachments = attachments.ToArray() });
                 draftPath = JsonText(saved, "path", draftPath);
                 var result = await Assistant("reply_send", new { draft_path = draftPath, draft = reviewedBody,
                     recipient = reviewedRecipient, subject = reviewedSubject, mailbox_id = reviewedMailbox, confirmed = true });
@@ -103,7 +135,7 @@ sealed partial class MainWindow
             finally { sending = false; review.IsEnabled = cancelReview.IsEnabled = true; EndReview(); }
         };
         var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Title = L.T("回复"), CloseButtonText = L.T("关闭"),
-            Content = Scroll(Stack(tone, language, instructions, Row(generate, copy, saveDraft), recipient, subject, draft, mailbox, send, reviewContent, Row(review, cancelReview), status)) };
+            Content = Scroll(Stack(tone, language, instructions, Row(generate, copy, saveDraft), recipient, subject, attachmentEditor, draft, mailbox, send, reviewContent, Row(review, cancelReview), status)) };
         dialog.Closing += (_, args) => { if (sending) args.Cancel = true; };
         await dialog.ShowAsync();
     }

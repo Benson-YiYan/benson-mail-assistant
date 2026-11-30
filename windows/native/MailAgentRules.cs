@@ -141,24 +141,43 @@ sealed partial class MainWindow
                 PrimaryButtonText = AT("查看", "View", "Ver"), CloseButtonText = AT("关闭", "Close", "Cerrar") };
             if (await select.ShowAsync() != ContentDialogResult.Primary || list.SelectedIndex < 0) return;
             var draft = drafts[list.SelectedIndex];
-            var lines = new[] {
-                AT("发件人", "Sender", "Remitente") + ": " + JsonText(draft, "mailbox"),
-                AT("收件人", "Recipient", "Destinatario") + ": " + JsonText(draft, "recipient"),
-                AT("主题", "Subject", "Asunto") + ": " + JsonText(draft, "subject"),
-                JsonText(draft, "body")
-            };
+            var recipient = new TextBox { Header = AT("收件人", "Recipient", "Destinatario"), Text = JsonText(draft, "recipient") };
+            var subject = new TextBox { Header = AT("主题", "Subject", "Asunto"), Text = JsonText(draft, "subject") };
+            var body = new TextBox { Header = AT("正文", "Message body", "Cuerpo del mensaje"), Text = JsonText(draft, "body"),
+                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 150 };
+            var attachments = AgentItems(draft, "attachments").Select(item => item.GetString() ?? "").ToList();
+            var attachmentEditor = MailAttachmentPicker(attachments);
+            var status = Note("");
+            var save = new Button { Content = AT("保存草稿", "Save draft", "Guardar borrador") };
+            var editor = Stack(Note(AT("发件邮箱", "Sending mailbox", "Buzón remitente") + ": " + JsonText(draft, "mailbox")),
+                recipient, subject, body, attachmentEditor, Row(save, status));
             var review = new ContentDialog { XamlRoot = layout.XamlRoot,
                 Title = AT("审核邮件草稿", "Review email draft", "Revisar borrador"),
-                Content = new ScrollViewer { MaxHeight = 410, Content = new TextBlock {
-                    Text = string.Join("\n\n", lines), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
-                } },
+                Content = new ScrollViewer { MaxHeight = 410, Content = editor },
                 PrimaryButtonText = AT("确认发送", "Confirm send", "Confirmar envío"),
                 SecondaryButtonText = AT("丢弃", "Discard", "Descartar"),
                 CloseButtonText = AT("稍后处理", "Review later", "Revisar más tarde"),
                 DefaultButton = ContentDialogButton.Close };
+            var id = JsonText(draft, "id"); var conversation = JsonText(draft, "conversation_id");
+            object Edits() => new { recipient = recipient.Text, subject = subject.Text, body = body.Text, attachments = attachments.ToArray() };
+            bool valid() => !string.IsNullOrWhiteSpace(recipient.Text) && !string.IsNullOrWhiteSpace(subject.Text) && !string.IsNullOrWhiteSpace(body.Text);
+            void update() => save.IsEnabled = review.IsPrimaryButtonEnabled = valid();
+            recipient.TextChanged += (_, _) => update(); subject.TextChanged += (_, _) => update(); body.TextChanged += (_, _) => update();
+            var saving = false;
+            review.Closing += (_, args) => { if (saving) args.Cancel = true; };
+            save.Click += async (_, _) => {
+                saving = true; editor.IsEnabled = false; review.IsPrimaryButtonEnabled = false;
+                try {
+                    await AgentCall("rules_draft_save", ("id", id), ("conversation_id", conversation), ("edits", Edits()));
+                    status.Text = AT("草稿已保存", "Draft saved", "Borrador guardado");
+                } catch (Exception error) { status.Text = error.Message; }
+                finally { saving = false; editor.IsEnabled = true; update(); }
+            };
+            update();
             var decision = await review.ShowAsync();
             if (decision != ContentDialogResult.None)
-                await AgentCall("rules_review", ("id", JsonText(draft, "id")), ("conversation_id", JsonText(draft, "conversation_id")), ("confirmed", decision == ContentDialogResult.Primary));
+                await AgentCall("rules_review", ("id", id), ("conversation_id", conversation),
+                    ("confirmed", decision == ContentDialogResult.Primary), ("edits", Edits()));
         }
     }
 

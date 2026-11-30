@@ -382,6 +382,26 @@ def reply_draft(root, request):
     chat._atomic(path, json.dumps(result, ensure_ascii=False)); result['path'] = str(path)
     return result
 
+def draft_attachments(paths):
+    import stat
+    if not isinstance(paths, list) or len(paths) > 10 or any(not isinstance(p, str) or not Path(p).is_absolute() for p in paths):
+        raise ValueError('Choose up to 10 local attachment files.')
+    remaining = 18 * 1024 * 1024
+    for path in dict.fromkeys(paths):
+        file = Path(path)
+        try:
+            if not stat.S_ISREG(file.stat().st_mode):
+                raise OSError()
+            with file.open('rb') as stream:
+                content = stream.read(remaining + 1)
+        except OSError:
+            raise ValueError('An attachment is missing or cannot be read.') from None
+        if len(content) > remaining:
+            raise ValueError('Attachments must total 18 MiB or less.')
+        remaining -= len(content)
+        yield file.name, content
+
+
 def draft_save(root, request):
     chat = _chat(); folder = (Path(root) / 'reply_drafts').resolve()
     path = Path(request.get('draft_path') or request.get('path', '')).expanduser().resolve()
@@ -398,6 +418,9 @@ def draft_save(root, request):
                 item = request[key]
                 if not isinstance(item, str) or len(item) > 1000 or '\r' in item or '\n' in item: raise ValueError('Invalid draft recipient or subject.')
                 value[key] = item
+        if 'attachments' in request:
+            list(draft_attachments(request['attachments']))
+            value['attachments'] = request['attachments']
         value['sent'] = False; value['updated_at'] = datetime.now(timezone.utc).isoformat()
         chat._atomic(path, json.dumps(value, ensure_ascii=False))
     return {**value, 'path': str(path)}
@@ -569,6 +592,9 @@ def _reply_send_locked(root, request, controller, path, chat):
         message['Subject'] = request['subject']
         message['Auto-Submitted'] = 'auto-generated'
         message.set_content(request['draft'])
+    attachments = list(draft_attachments(existing_draft.get('attachments', [])))
+    for filename, content in attachments:
+        message.add_attachment(content, maintype='application', subtype='octet-stream', filename=filename)
     existing_draft['draft'] = request['draft']
     existing_draft['recipient'] = recipient
     existing_draft['subject'] = request['subject']
@@ -591,7 +617,7 @@ def _reply_send_locked(root, request, controller, path, chat):
             send_message(secret, connection.get('account', ''), recipient, request['subject'], request['draft'],
                          proxy=resolve_proxy(connection), context=api_context)
         elif security == 'ssl':
-            with SMTP_SSL(server, port, timeout=30, context=context) as client:
+            with SMTP_SSL(server, port, timeout=30, context=context, **({'attachments': attachments} if attachments else {})) as client:
                 _smtp_auth(client, connection, secret, oauth2)
                 submitting = True
                 client.send_message(message, from_addr=connection.get('account'), to_addrs=[recipient])

@@ -163,12 +163,28 @@ def send(root, config, entry, controller):
     profile = agent._accounts(config).get(entry['mailbox'].lower())
     if profile is None:
         raise ValueError('The sending mailbox is no longer configured.')
-    fields = {'recipient': entry['recipient'], 'subject': entry['subject'], 'draft': entry['body']}
+    fields = {'recipient': entry['recipient'], 'subject': entry['subject'], 'draft': entry['body'], 'attachments': entry.get('attachments', [])}
     agent.assistant_tools._validate_send_fields(**{'recipient': fields['recipient'], 'subject': fields['subject'], 'body': fields['draft']})
     draft = root / 'reply_drafts' / (entry['id'] + '.json')
     chat._atomic(draft, json.dumps({**fields, 'interactive_compose': True}, ensure_ascii=False))
     return agent.assistant_tools.reply_send(root, {**fields, 'confirmed': True, 'draft_path': str(draft),
                                             'mailbox_id': agent._account_id(profile)}, controller)
+
+
+def edited_draft(entry, request):
+    if 'edits' not in request:
+        return entry
+    if __package__:
+        from .assistant_tools import _validate_send_fields, draft_attachments
+    else:
+        from assistant_tools import _validate_send_fields, draft_attachments
+    edits = request['edits']
+    if not isinstance(edits, dict) or set(edits) - {'attachments'} != {'recipient', 'subject', 'body'}:
+        raise ValueError('Invalid draft fields.')
+    recipient = _validate_send_fields(edits['recipient'], edits['subject'], edits['body'])
+    if 'attachments' in edits:
+        list(draft_attachments(edits['attachments']))
+    return {**entry, **edits, 'recipient': recipient}
 
 
 def review(root, config, request, controller):
@@ -188,6 +204,11 @@ def review(root, config, request, controller):
         entry = json.loads(path.read_text())
         if entry['status'] != 'pending':
             raise ValueError('Draft is no longer pending.')
+        if op == 'rules_draft_save' or request.get('confirmed') is True:
+            entry = edited_draft(entry, request)
+        if op == 'rules_draft_save':
+            chat._atomic(path, json.dumps(entry, ensure_ascii=False))
+            return {'draft': entry, 'status': 'pending'}
         entry['status'] = 'sending' if request.get('confirmed') is True else 'declined'
         chat._atomic(path, json.dumps(entry, ensure_ascii=False))
         if entry['status'] == 'sending':
