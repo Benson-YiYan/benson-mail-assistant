@@ -15,37 +15,11 @@ struct MailAgentReviewView: View {
                 Text(MA("待审核回复", "Replies to review", "Respuestas pendientes")).tag("drafts")
                 Text(MA("自动操作记录", "Automation log", "Registro de automatización")).tag("log")
             }.pickerStyle(.segmented).labelsHidden()
-            if mode == "drafts" {
-                if loaded && drafts.isEmpty {
-                    ContentUnavailableView(MA("没有待审核的回复", "No replies to review", "No hay respuestas pendientes"), systemImage: "tray")
-                } else {
-                    HSplitView {
-                        List(selection: $selected) {
-                            ForEach(drafts.indices, id: \.self) { index in
-                                let row = drafts[index]
-                                VStack(alignment: .leading) {
-                                    Text(row["subject"] as? String ?? "").lineLimit(2)
-                                    Text(row["recipient"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
-                                }.tag(row["id"] as? String ?? "")
-                            }
-                        }.frame(minWidth: 180, idealWidth: 240)
-                        if let draft = drafts.first(where: { $0["id"] as? String == selected }) {
-                            draftDetail(draft).frame(minWidth: 350, maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    }
-                }
-            } else {
-                List {
-                    ForEach(journal.indices, id: \.self) { index in
-                        let row = journal[index]
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(row["subject"] as? String ?? "").font(.callout.bold())
-                            Text(["time", "mailbox", "action", "status"].compactMap { row[$0] as? String }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.textSelection(.enabled)
-                    }
-                }
-            }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+            reviewContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .layoutPriority(1)
             if !tools.error.isEmpty { Text(T(tools.error)).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 if tools.busy { ProgressView().controlSize(.small) }
@@ -56,6 +30,41 @@ struct MailAgentReviewView: View {
         }.padding(18).frame(width: 760, height: 480)
         .disabled(tools.busy)
         .task(id: mode) { await load() }
+    }
+
+    @ViewBuilder
+    private var reviewContent: some View {
+        if mode == "drafts" {
+            if loaded && drafts.isEmpty {
+                ContentUnavailableView(MA("没有待审核的回复", "No replies to review", "No hay respuestas pendientes"), systemImage: "tray")
+            } else {
+                HSplitView {
+                    List(selection: $selected) {
+                        ForEach(drafts.indices, id: \.self) { index in
+                            let row = drafts[index]
+                            VStack(alignment: .leading) {
+                                Text(row["subject"] as? String ?? "").lineLimit(2)
+                                Text(row["recipient"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+                            }.tag(row["id"] as? String ?? "")
+                        }
+                    }.frame(minWidth: 180, idealWidth: 240)
+                    if let draft = drafts.first(where: { $0["id"] as? String == selected }) {
+                        draftDetail(draft).frame(minWidth: 350, maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+        } else {
+            List {
+                ForEach(journal.indices, id: \.self) { index in
+                    let row = journal[index]
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(row["subject"] as? String ?? "").font(.callout.bold())
+                        Text(["time", "mailbox", "action", "status"].compactMap { row[$0] as? String }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.textSelection(.enabled)
+                }
+            }
+        }
     }
 
     private func draftDetail(_ draft: [String: Any]) -> some View {

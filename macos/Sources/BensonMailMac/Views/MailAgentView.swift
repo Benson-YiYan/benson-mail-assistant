@@ -64,9 +64,12 @@ struct MailAgentView: View {
                                 HStack {
                                     Text(title).lineLimit(2)
                                     Spacer()
-                                    if id == conversation { Image(systemName: "checkmark") }
-                                }.contentShape(Rectangle())
+                                }
+                                .foregroundStyle(id == conversation ? Color.white : Color.primary)
+                                .contentShape(Rectangle())
                             }.buttonStyle(.plain)
+                            .listRowBackground(id == conversation ? Color(nsColor: .systemBlue) : Color.clear)
+                            .accessibilityAddTraits(id == conversation ? .isSelected : [])
                             .contextMenu {
                                 Button(MA("重命名", "Rename", "Cambiar nombre")) {
                                     if let newName = agentName(title) {
@@ -117,7 +120,7 @@ struct MailAgentView: View {
                     ForEach(messages.indices, id: \.self) { index in
                         let row = messages[index]
                         VStack(alignment: .leading, spacing: 4) {
-                            Text((row["role"] as? String) == "user" ? MA("你", "You", "Tú") : MA("邮箱智能体", "MailAgent", "Agente de correo"))
+                            Text((row["role"] as? String) == "user" ? MA("你", "You", "Tú") : MA("小秘书", "MailAgent", "Agente de correo"))
                                 .font(.caption.bold()).foregroundStyle(.secondary)
                             Text(row["content"] as? String ?? row["text"] as? String ?? "")
                                 .textSelection(.enabled)
@@ -166,6 +169,9 @@ struct MailAgentView: View {
                 }
                 Toggle(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), isOn: $includeWorkspace)
                     .help(MA("让智能体看到工作区的文件和文件夹名称。", "Show the agent the workspace file and folder names.", "Muestra al agente los nombres de archivos y carpetas."))
+                Text(MA("/搜索 · /网页", "/search · /read", "/search · /read"))
+                    .font(.caption).foregroundStyle(.secondary)
+                    .help(MA("/搜索 关键词；/网页 https://网址", "/search keywords; /read https://address", "/search palabras; /read https://dirección"))
                 Spacer()
                 if tools.busy { ProgressView().controlSize(.small) }
                 Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)

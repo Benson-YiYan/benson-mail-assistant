@@ -18,7 +18,7 @@ sealed class UninstallWindow : Window
     readonly Grid root = new() { Padding = new Thickness(28, 12, 28, 24), RowSpacing = 20 };
     readonly ToggleSwitch preserve = new() { Header = L.T("保留配置"), OnContent = "", OffContent = "" };
     readonly ToggleSwitch keepReports = new() { Header = L.T("保留邮件报告"), OnContent = "", OffContent = "" };
-    readonly ToggleSwitch deleteWorkspace = new() { Header = L.T("删除邮箱智能体工作区"), OnContent = "", OffContent = "" };
+    readonly ToggleSwitch deleteWorkspace = new() { Header = L.T("删除小秘书工作区"), OnContent = "", OffContent = "" };
     readonly TextBlock workspace = Text("");
     readonly TextBlock detail = Text(L.T("正在读取卸载信息…"));
     readonly TextBlock locations = Text("");
@@ -291,7 +291,7 @@ sealed class UninstallWindow : Window
             PrimaryButtonText = L.T("卸载"), CloseButtonText = L.T("取消"), DefaultButton = ContentDialogButton.Close };
         if (!await Accept(dialog)) return false;
         if (deleteWorkspace.IsOn && !await Accept(new ContentDialog {
-            XamlRoot = root.XamlRoot, Title = L.T("确认删除邮箱智能体工作区？"),
+            XamlRoot = root.XamlRoot, Title = L.T("确认删除小秘书工作区？"),
             Content = workspaceDirectory + L.T("\n仅删除由邮件小秘书管理的工作区项目。"),
             PrimaryButtonText = L.T("删除工作区项目"), CloseButtonText = L.T("取消"),
             DefaultButton = ContentDialogButton.Close

@@ -11,7 +11,7 @@ namespace BensonMail;
 
 sealed partial class MainWindow
 {
-    static string AgentLabel => AT("邮箱智能体", "MailAgent", "Agente de correo");
+    static string AgentLabel => AT("小秘书", "MailAgent", "Agente de correo");
     static string AT(string zh, string en, string es) => L.Bootstrap(zh, en, es);
     readonly Grid mailAgentPage = new() { RowSpacing = 10 };
     readonly ComboBox agentConversation = new() { MinWidth = 185 };
@@ -61,11 +61,15 @@ sealed partial class MainWindow
 
     void BuildMailAgent()
     {
+        var selectedBlue = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.DodgerBlue);
+        foreach (var key in new[] { "ComboBoxItemBackgroundSelected", "ComboBoxItemBackgroundSelectedPointerOver", "ComboBoxItemBackgroundSelectedPressed" })
+            agentConversation.Resources[key] = selectedBlue;
         agentConversation.Header = AT("对话", "Conversation", "Conversación");
         agentMailbox.Header = AT("邮箱", "Mailbox", "Buzón");
         agentReport.Header = AT("邮件", "Email", "Correo");
         agentMailbox.SelectionChanged += (_, _) => { if (!changingAgentSelection) RefreshAgentReports(""); };
         agentQuestion.PlaceholderText = AT("询问邮件、起草回复或整理工作区", "Ask about mail, draft a reply, or organize the workspace", "Pregunta sobre correos, redacta una respuesta u organiza el espacio");
+        ToolTipService.SetToolTip(agentQuestion, AT("/搜索 关键词；/网页 https://网址", "/search keywords; /read https://address", "/search palabras; /read https://dirección"));
         agentConversation.SelectionChanged += async (_, _) => {
             if (changingAgentSelection) return;
             await AgentUi(async () => {

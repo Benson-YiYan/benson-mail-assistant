@@ -248,5 +248,5 @@ def notify_review(root):
         return
     identifier = str(uuid4())
     chat._atomic(root / 'notifications' / 'pending' / (identifier + '.json'),
-                 json.dumps({'id': identifier, 'title': '邮箱智能体', 'body': '有一封自动回复等待确认。',
+                 json.dumps({'id': identifier, 'title': '小秘书', 'body': '有一封自动回复等待确认。',
                              'created': time.time(), 'report': 'mail-agent-review'}, ensure_ascii=False))

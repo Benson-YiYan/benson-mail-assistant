@@ -551,12 +551,12 @@ sealed partial class MainWindow : Window
         var brand = Row(new SymbolIcon(Symbol.Mail) { Margin = new Thickness(4, 0, 0, 0) },
             new TextBlock { FontFamily = MailTypography.Font, Text = L.T("邮件小秘书"), FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center });
-        foreach (var (source, symbol) in new[] { ("邮件报告", Symbol.Mail), ("邮箱与检查", Symbol.Setting), ("AI 服务", Symbol.Message), ("通用设置", Symbol.Setting), ("邮箱智能体", Symbol.Message) })
+        foreach (var (source, symbol) in new[] { ("邮件报告", Symbol.Mail), ("邮箱与检查", Symbol.Setting), ("AI 服务", Symbol.Message), ("通用设置", Symbol.Setting), ("小秘书", Symbol.Message) })
         {
             var indicator = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2),
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 95, 184)),
                 Opacity = 0, VerticalAlignment = VerticalAlignment.Center };
-            var label = new TextBlock { FontFamily = MailTypography.Font, Text = source == "邮箱智能体" ? AgentLabel : L.T(source), VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { FontFamily = MailTypography.Font, Text = source == "小秘书" ? AgentLabel : L.T(source), VerticalAlignment = VerticalAlignment.Center };
             navigationLabels.Add((source, label));
             var item = new ListViewItem { Content = Row(indicator, new SymbolIcon(symbol) { Width = 20 }, label),
                 Padding = new Thickness(8, 10, 10, 10), CornerRadius = new CornerRadius(4),
@@ -1999,7 +1999,7 @@ sealed partial class MainWindow : Window
             // Keep the persistent navigation controls tied to their source
             // identities instead of relying on reverse lookup of translated text.
             foreach (var (source, label) in navigationLabels) {
-                label.Text = source == "邮箱智能体" ? AgentLabel : L.T(source);
+                label.Text = source == "小秘书" ? AgentLabel : L.T(source);
                 label.Language = L.Locale;
             }
             if (currentPageIndex == 4) pageTitle.Text = AgentLabel;

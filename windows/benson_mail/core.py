@@ -436,7 +436,7 @@ class Service:
                     from .mail_agent_rules import apply, move_message
                     moved = apply(policy_root, job['message'], raw,
                                   lambda action, dest: move_message(box.client, job['message'], action, dest, self.config.get('mail_folder', 'INBOX')),
-                                  lambda: self.callback({'notification': {'id': f'{self.identity}:{validity}:{key}:review', 'title': '邮箱智能体', 'message': '有一封自动回复等待确认。'}}),
+                                  lambda: self.callback({'notification': {'id': f'{self.identity}:{validity}:{key}:review', 'title': '小秘书', 'message': '有一封自动回复等待确认。'}}),
                                   self.rule_controller)
                     if moved:
                         del pending[key]; self.persist()

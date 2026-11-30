@@ -8,8 +8,8 @@ namespace BensonMail;
 internal static class UninstallLocalization
 {
     static readonly Dictionary<string, (string en, string es)> Labels = new() {
-        ["删除邮箱智能体工作区"] = ("Delete MailAgent workspace", "Eliminar espacio de trabajo de Agente de correo"),
-        ["确认删除邮箱智能体工作区？"] = ("Delete MailAgent workspace?", "¿Eliminar el espacio de trabajo de Agente de correo?"),
+        ["删除小秘书工作区"] = ("Delete MailAgent workspace", "Eliminar espacio de trabajo de Agente de correo"),
+        ["确认删除小秘书工作区？"] = ("Delete MailAgent workspace?", "¿Eliminar el espacio de trabajo de Agente de correo?"),
         ["删除工作区项目"] = ("Delete workspace items", "Eliminar elementos del espacio de trabajo"),
         ["工作区："] = ("Workspace: ", "Espacio de trabajo: "),
         ["\n仅删除由邮件小秘书管理的工作区项目。"] = ("Only workspace items managed by Email Assistant will be deleted.", "Solo se eliminarán los elementos gestionados por Asistente de correo electrónico."),
