@@ -133,7 +133,14 @@ def apply(root, proposal, controller=None):
 
 
 def requested_runtime_log(text):
-    return bool(re.search(r'运行(日志|记录)|(?i:runtime logs?|activity logs?|registros? de actividad)', text))
+    text = text.strip()
+    if re.search(r'运行(日志|记录)|(?i:\b(?:runtime|activity) logs?\b|registros? de actividad)', text):
+        return True
+    if re.search(r'日志|(?i:\blogs?\b|\bregistros?\b)', text):
+        if re.search(r'邮件小秘书|本(?:机|地|应用|软件)|小秘书的|(?i:this app|mailagent|mail secretary|esta aplicación)', text):
+            return True
+        return bool(re.fullmatch(r'(?:请|帮我|麻烦你)?\s*(?:看(?:看|一下)?|查(?:查|一下|看)?|读(?:读|一下|取)?|分析|检查)?\s*(?:一下)?(?:最近的?|最新的?)?(?:日志|运行记录)(?:呢|吧|怎么说|里有什么)?[？?。！!\s]*|(?i:(?:please )?(?:show(?: me)?|check|read|inspect|analyze) (?:the )?(?:recent )?logs?|(?:muestra|revisa|lee|analiza) (?:los )?registros?)[.!?\s]*', text))
+    return bool(re.search(r'(?:邮件小秘书|小秘书|邮箱检查|邮箱监听).{0,24}(?:报错|超时|失败|没反应|不工作|卡住)', text))
 
 
 def runtime_log(root):
@@ -146,8 +153,10 @@ def runtime_log(root):
             lines = stream.read().decode('utf-8', errors='replace').splitlines()
         if size > 16384:
             lines = lines[1:]
+    except FileNotFoundError:
+        return {'status': 'missing', 'events': []}
     except OSError:
-        return []
+        return {'status': 'unreadable', 'events': []}
     # Send time and a coarse event type, never raw lines, mailbox addresses or file paths.
     events = []
     for line in reversed(lines):
@@ -165,4 +174,4 @@ def runtime_log(root):
         events.append({'time': match[1], 'event': kind})
         if len(events) == 30:
             break
-    return events
+    return {'status': 'available' if events else 'empty', 'events': events}
