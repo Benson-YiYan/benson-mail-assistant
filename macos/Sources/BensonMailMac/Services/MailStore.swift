@@ -13,6 +13,7 @@ final class MailStore: ObservableObject {
     lazy var assistantTools = AssistantTools(base: base, offline: isTest)
     @Published var reportTreeLevels = ReportTree.defaultLevels
     private struct MailAgentReportTree: Decodable { let levels: [ReportTree.Dimension] }
+    @Published var agentReviewRequest = UUID()
     @Published var workspacePage: WorkspacePage = .reports
     @Published var settings = MailSettings()
     @Published var status = ServiceStatus()

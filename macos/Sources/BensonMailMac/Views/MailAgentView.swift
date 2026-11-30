@@ -13,6 +13,7 @@ func MA(_ zh: String, _ en: String, _ es: String) -> String {
 struct MailAgentView: View {
     @ObservedObject private var language = AppLanguage.shared
     @StateObject private var tools: AssistantTools
+    @StateObject private var reviewTools: AssistantTools
     @AgentState private var conversations: [[String: Any]] = []
     @AgentState private var messages: [[String: Any]] = []
     @AgentState private var reports: [[String: Any]] = []
@@ -26,15 +27,19 @@ struct MailAgentView: View {
     @AgentState private var workspace = false
     @AgentState private var showRules = false
     let active: Bool
+    let reviewRequest: UUID
+    @AgentState private var showReviews = false
     let enterToSend: Bool
     @AgentState private var includeWorkspace = false
     @AgentState private var notice = ""
     @AgentState private var pendingProposal: AgentPendingAction?
 
-    init(base: URL, offline: Bool, active: Bool, enterToSend: Bool) {
+    init(base: URL, offline: Bool, active: Bool, enterToSend: Bool, reviewRequest: UUID) {
         self.active = active
+        self.reviewRequest = reviewRequest
         self.enterToSend = enterToSend
         _tools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
+        _reviewTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
     }
 
     var body: some View {
@@ -42,8 +47,9 @@ struct MailAgentView: View {
             HStack {
                 Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh).disabled(tools.busy)
                 Spacer()
-                Button(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"), systemImage: "line.3.horizontal.decrease.circle") { showRules = true }
-                Button(MA("工作区", "Workspace", "Espacio de trabajo"), systemImage: "folder") { workspace = true }
+                Button(MA("回复审核", "Review replies", "Revisar respuestas"), systemImage: "tray") { showReviews = true }
+                Button(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"), systemImage: "line.3.horizontal.decrease.circle") { showRules = true }.disabled(tools.busy)
+                Button(MA("工作区", "Workspace", "Espacio de trabajo"), systemImage: "folder") { workspace = true }.disabled(tools.busy)
             }.padding(12)
             Divider()
             HSplitView {
@@ -97,6 +103,8 @@ struct MailAgentView: View {
         .task(id: active) {
             if active { await listChats() }
         }
+        .onChange(of: reviewRequest) { _, _ in showReviews = true }
+        .sheet(isPresented: $showReviews) { MailAgentReviewView(tools: reviewTools) }
         .sheet(isPresented: $workspace) { MailAgentWorkspace(tools: tools, report: report) }
         .sheet(isPresented: $showRules) { MailAgentRulesView(tools: tools) }
         .sheet(item: $pendingAction) { confirmation($0) }

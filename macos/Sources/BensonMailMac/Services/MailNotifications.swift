@@ -110,7 +110,11 @@ final class MailNotifications: NSObject, UNUserNotificationCenterDelegate {
         let store = MailStore.shared
         store.refresh()
         store.scanReports()
-        if let report, let match = store.reports.first(where: { $0.url.path == report }) { store.select(match) }
+        if report == "mail-agent-review" {
+            if store.workspacePage == .mailAgent || store.settingsDraft.navigate(.mailAgent) {
+                store.agentReviewRequest = UUID()
+            }
+        } else if let report, let match = store.reports.first(where: { $0.url.path == report }) { store.select(match) }
         if let window = NSApp.windows.first(where: { AppLanguage.appNames.contains($0.title) }) {
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
