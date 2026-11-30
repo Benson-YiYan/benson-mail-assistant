@@ -25,6 +25,8 @@ sealed partial class MainWindow
     readonly ScrollViewer agentScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly TextBlock agentStatus = new() { TextWrapping = TextWrapping.Wrap };
     readonly TextBlock agentFileLabel = new() { TextWrapping = TextWrapping.Wrap };
+    string agentWebMode = "auto", agentWorkspaceMode = "auto", agentGenerationMode = "auto";
+    readonly TextBlock agentModeSummary = new() { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
     readonly List<string> agentFiles = new();
     JsonElement agentCatalog;
     JsonElement[] agentAvailableReports = Array.Empty<JsonElement>();
@@ -143,20 +145,40 @@ sealed partial class MainWindow
         top.Children.Add(management);
         agentScroll.Content = agentTranscript;
         var send = AgentButton(AT("发送", "Send", "Enviar"), SendAgentMessage);
-        var actions = Row(AgentButton(AT("添加文件", "Attach files", "Adjuntar archivos"), async () => {
+        var add = new Button { Content = "+" };
+        var menu = new MenuFlyout();
+        void Item(string title, Action action) {
+            var item = new MenuFlyoutItem { Text = title };
+            item.Click += (_, _) => action(); menu.Items.Add(item);
+        }
+        Item(AT("选择邮箱", "Select mailboxes", "Seleccionar buzones"), () => { _ = AgentUi(() => PickAgentReferences(true)); });
+        Item(AT("选择邮件", "Select messages", "Seleccionar correos"), () => { _ = AgentUi(() => PickAgentReferences(false)); });
+        Item(AT("添加文件", "Attach files", "Adjuntar archivos"), () => { _ = AgentUi(async () => {
             var picker = new Windows.Storage.Pickers.FileOpenPicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
             picker.FileTypeFilter.Add("*");
             foreach (var file in await picker.PickMultipleFilesAsync())
                 if (!agentFiles.Contains(file.Path)) agentFiles.Add(file.Path);
             AgentUpdateFiles();
-        }), AgentButton(AT("清除附件", "Clear attachments", "Quitar adjuntos"), () => {
-            agentFiles.Clear(); AgentUpdateFiles(); return Task.CompletedTask;
-        }), send);
+        }); });
+        Item(AT("清除附件", "Clear attachments", "Quitar adjuntos"), () => { agentFiles.Clear(); AgentUpdateFiles(); });
+        void Mode(string label, Action<string> set) {
+            var sub = new MenuFlyoutSubItem { Text = label };
+            foreach (var (value, title) in new[] { ("auto", AT("未指定", "Automatic", "Automático")), ("require", AT("必须", "Require", "Obligatorio")), ("forbid", AT("禁止", "Forbid", "Prohibido")) }) {
+                var option = new MenuFlyoutItem { Text = title };
+                option.Click += (_, _) => { set(value); AgentUpdateModes(); }; sub.Items.Add(option);
+            }
+            menu.Items.Add(sub);
+        }
+        Mode(AT("联网搜索", "Web search", "Búsqueda web"), v => agentWebMode = v);
+        Mode(AT("引用工作区", "Reference workspace", "Espacio de trabajo"), v => agentWorkspaceMode = v);
+        Mode(AT("生成文件", "Generate files", "Generar archivos"), v => agentGenerationMode = v);
+        add.Flyout = menu;
+        var actions = Row(add, send);
         for (var row = 0; row < 5; row++)
             mailAgentPage.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        var content = new FrameworkElement[] { top, Row(agentMailbox, agentReport),
-            agentScroll, Stack(agentFileLabel, agentQuestion, actions), agentStatus };
+        var content = new FrameworkElement[] { top, new Grid { Visibility = Visibility.Collapsed },
+            agentScroll, Stack(agentModeSummary, agentFileLabel, agentQuestion, actions), agentStatus };
         for (var row = 0; row < content.Length; row++) {
             Grid.SetRow(content[row], row); mailAgentPage.Children.Add(content[row]);
         }
@@ -167,6 +189,17 @@ sealed partial class MainWindow
             e.Handled = true;
             await AgentUi(SendAgentMessage);
         };
+    }
+
+    void AgentUpdateModes() {
+        var parts = new[] { (agentWebMode, AT("联网搜索", "web search", "búsqueda web")),
+            (agentWorkspaceMode, AT("引用工作区", "workspace", "espacio de trabajo")),
+            (agentGenerationMode, AT("生成文件", "file generation", "generación de archivos")) }
+            .Where(x => x.Item1 != "auto").Select(x => (x.Item1 == "require" ? AT("必须", "Require: ", "Obligatorio: ") : AT("禁止", "Forbid: ", "Prohibido: ")) + x.Item2).ToList();
+        if (selectedAgentMailboxes.Count > 0) parts.Add(AT("邮箱", "Mailboxes", "Buzones") + $" {selectedAgentMailboxes.Count}");
+        if (selectedAgentReports.Count > 0) parts.Add(AT("邮件", "Messages", "Correos") + $" {selectedAgentReports.Count}");
+        agentModeSummary.Text = parts.Count == 0 ? "" : AT("已指定小秘书：", "Selected for MailAgent: ", "Seleccionado: ") + string.Join("、", parts);
+        agentModeSummary.Visibility = parts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void AgentUpdateFiles() => agentFileLabel.Text = string.Join(" · ", agentFiles.Select(path => Path.GetFileName(path)));
@@ -196,6 +229,7 @@ sealed partial class MainWindow
 
     void RefreshAgentReferenceLabels()
     {
+        AgentUpdateModes();
         agentMailbox.Content = AT("选择邮箱", "Select mailboxes", "Seleccionar buzones") + $" ({selectedAgentMailboxes.Count})";
         agentReport.Content = AT("选择邮件", "Select messages", "Seleccionar correos") + $" ({selectedAgentReports.Count})";
     }
@@ -281,7 +315,8 @@ sealed partial class MainWindow
             agentScroll.UpdateLayout(); agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
             var result = await AgentCall("send", ("id", id), ("text", question), ("files", files),
                 ("mailboxes", selectedAgentMailboxes.ToArray()),
-                ("reports", selectedAgentReports.ToArray()));
+                ("reports", selectedAgentReports.ToArray()), ("web_mode", agentWebMode),
+                ("workspace_mode", agentWorkspaceMode), ("generation_mode", agentGenerationMode));
             if (agentQuestion.Text.Trim() == question) agentQuestion.Text = "";
             agentFiles.RemoveAll(path => files.Contains(path)); AgentUpdateFiles();
             if (id == agentId) {
@@ -343,6 +378,8 @@ sealed partial class MainWindow
             var header = JsonText(proposal, "kind") switch {
                 "trash" => AT("移至垃圾箱", "Move to Trash", "Mover a la papelera"),
                 "workspace_save" => AT("保存到工作区", "Save to workspace", "Guardar en el espacio de trabajo"),
+                "workspace_generate" => AT("生成文件", "Generate file", "Generar archivo"),
+                "workspace_edit" => AT("编辑文件", "Edit file", "Editar archivo"),
                 "workspace_create" => AT("新建文件夹", "Create folder", "Crear carpeta"),
                 "workspace_rename" => AT("移动或重命名", "Move or rename", "Mover o renombrar"),
                 "workspace_delete" => AT("删除工作区项目", "Delete workspace item", "Eliminar elemento"),

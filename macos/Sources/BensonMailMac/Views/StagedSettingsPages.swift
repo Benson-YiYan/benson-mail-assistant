@@ -19,6 +19,8 @@ struct StagedSettingsPage: View {
         ("trash", MA("移邮件到废纸篓", "Move email to Trash", "Mover correo a la papelera")),
         ("report_grouping", MA("修改报告树", "Update report tree", "Actualizar árbol de informes")),
         ("workspace_save", MA("保存文件到工作区", "Save files to workspace", "Guardar archivos en el espacio de trabajo")),
+        ("workspace_generate", MA("生成文件", "Generate file", "Generar archivo")),
+        ("workspace_edit", MA("编辑工作区文件", "Edit workspace file", "Editar archivo")),
         ("workspace_create", MA("新建工作区文件夹", "Create workspace folder", "Crear carpeta")),
         ("workspace_rename", MA("移动或重命名工作区项目", "Move or rename workspace item", "Mover o renombrar elemento")),
         ("workspace_delete", MA("删除工作区项目", "Delete workspace item", "Eliminar elemento")),

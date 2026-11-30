@@ -39,6 +39,8 @@ sealed partial class MainWindow
             ("trash", AT("移邮件到废纸篓", "Move email to Trash", "Mover correo a la papelera")),
             ("report_grouping", AT("修改报告树", "Update report tree", "Actualizar árbol de informes")),
             ("workspace_save", AT("保存文件到工作区", "Save files to workspace", "Guardar archivos en el espacio de trabajo")),
+            ("workspace_generate", AT("生成文件", "Generate file", "Generar archivo")),
+            ("workspace_edit", AT("编辑工作区文件", "Edit workspace file", "Editar archivo")),
             ("workspace_create", AT("新建工作区文件夹", "Create workspace folder", "Crear carpeta")),
             ("workspace_rename", AT("移动或重命名工作区项目", "Move or rename workspace item", "Mover o renombrar elemento")),
             ("workspace_delete", AT("删除工作区项目", "Delete workspace item", "Eliminar elemento")),

@@ -58,7 +58,7 @@ class MailAgentTurnTests(unittest.TestCase):
         self.addCleanup(home.cleanup)
         self.root = Path(home.name)
         from unittest.mock import patch
-        documents = patch.object(self.agent, '_documents', return_value=self.root)
+        documents = patch.object(self.agent, '_documents', return_value=self.root.resolve())
         documents.start()
         self.addCleanup(documents.stop)
         self.config = {'mail_agent_auto_web': False, 'ui_language': 'zh'}
@@ -128,3 +128,32 @@ class MailAgentTurnTests(unittest.TestCase):
         self.assertEqual((workspace / 'attachment.txt').read_text(), 'copy me')
         with self.assertRaises(ValueError):
             self.agent.dispatch(self.root, {**proposal, 'op': 'workspace_save', 'confirmed': True})
+
+    def test_workspace_document_creation_and_stale_edit(self):
+        from unittest.mock import patch
+        root = self.root.resolve()
+        space = root / 'MailAgent'
+        (space / 'nested').mkdir(parents=True)
+        operation = {'op': 'workspace_generate', 'confirmed': True, 'path': 'nested/report.docx', 'content': '# Title\nHello & world'}
+        run = lambda args: self.agent._workspace(root, self.config, args)
+        self.assertEqual(run(operation)['written_file'], 'nested/report.docx')
+        self.assertEqual(run(operation)['written_file'], 'nested/report (2).docx')
+        self.assertIn('Hello & world', self.agent.chat._extract(space / 'nested/report.docx'))
+        result = run({**operation, 'path': 'nested/data.xlsx', 'content': [{'name': 'Jan', 'rows': [['Customer', 12], ['=1+1', True]]}]})
+        self.assertIn('Customer', self.agent.chat._extract(space / result['written_file']))
+        self.assertIn('=1+1', self.agent.chat._extract(space / result['written_file']))
+        result = run({**operation, 'path': 'note.txt', 'content': 'old'})
+        with patch.object(self.agent.chat, '_complete', return_value='{"ids":[0]}'):
+            files, notices = self.agent._read_workspace(root, self.config, 'Read note', {'path': str(space), 'entries': [{'path': 'note.txt', 'is_dir': False}]})
+        self.assertEqual(files['read.1']['text'], 'old')
+        action = {'answer': 'update', 'proposal': {'kind': 'workspace_edit', 'source_id': 'read.1', 'content': 'new'}}
+        _, proposal = self.agent._proposal(root, self.config, json.dumps(action), '', None, workspace_reads=files)
+        run({**proposal, 'op': 'workspace_edit', 'confirmed': True})
+        self.assertEqual((space / 'note.txt').read_text(), 'new')
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            run({**proposal, 'op': 'workspace_edit', 'confirmed': True})
+        with self.assertRaises(ValueError):
+            run({**operation, 'path': '../outside.txt'})
+        with self.assertRaises(ValueError):
+            self.agent.dispatch(root, {**operation, 'path': 'unapproved.txt'})
+        self.assertIsNone(self.agent._proposal(root, self.config, json.dumps(action), '', None, workspace_reads=files, write_allowed=False)[1])

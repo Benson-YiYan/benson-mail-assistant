@@ -35,7 +35,9 @@ struct MailAgentView: View {
     let enterToSend: Bool
     @AgentState private var replyReviewCount = 0
     @AgentState private var pendingActionCount = 0
-    @AgentState private var includeWorkspace = false
+    @AgentState private var webMode = "auto"
+    @AgentState private var workspaceMode = "auto"
+    @AgentState private var generationMode = "auto"
     @AgentState private var streaming = false
     @AgentState private var streamingQuestion = ""
     @AgentState private var partialAnswer = ""
@@ -144,24 +146,14 @@ struct MailAgentView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Button(MA("选择邮箱", "Select mailboxes", "Seleccionar buzones") + " (\(selectedMailboxes.count))") { showMailboxes = true }
-                    .sheet(isPresented: $showMailboxes) {
-                        AgentReferencePicker(title: MA("选择邮箱", "Select mailboxes", "Seleccionar buzones"),
-                            rows: mailboxes.map { ($0, $0) }, initial: selectedMailboxes, limit: 50) { selection in
-                            selectedMailboxes = selection
-                            selectedReports.formIntersection(availableReports.compactMap { $0["path"] as? String })
-                        }
-                    }
-                Button(MA("选择邮件", "Select messages", "Seleccionar correos") + " (\(selectedReports.count))") { showReports = true }
-                    .sheet(isPresented: $showReports) {
-                        AgentReferencePicker(title: MA("选择邮件", "Select messages", "Seleccionar correos"),
-                            rows: availableReports.compactMap { row in
-                                guard let path = row["path"] as? String else { return nil }
-                                return (path, [row["title"], row["mailbox"]].compactMap { $0 as? String }.joined(separator: " · "))
-                            }, initial: selectedReports, limit: 20) { selectedReports = $0 }
-                    }
-            }
+            let labels = [(webMode, MA("联网搜索", "web search", "búsqueda web")),
+                          (workspaceMode, MA("引用工作区", "workspace", "espacio de trabajo")),
+                          (generationMode, MA("生成文件", "file generation", "generación de archivos"))]
+            let selected = labels.filter { $0.0 != "auto" }.map { mode, label in
+                (mode == "require" ? MA("必须", "Require: ", "Obligatorio: ") : MA("禁止", "Forbid: ", "Prohibido: ")) + label
+            } + (selectedMailboxes.isEmpty ? [] : [MA("邮箱", "Mailboxes", "Buzones") + " \(selectedMailboxes.count)"])
+              + (selectedReports.isEmpty ? [] : [MA("邮件", "Emails", "Correos") + " \(selectedReports.count)"])
+            if !selected.isEmpty { Text(MA("已指定小秘书：", "Selected for MailAgent: ", "Seleccionado: ") + selected.joined(separator: "、")).font(.caption) }
             if !files.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
@@ -177,17 +169,45 @@ struct MailAgentView: View {
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel(MA("输入邮件相关问题", "Ask about your mail", "Pregunta sobre tu correo"))
             HStack {
-                Button(MA("添加文件", "Add files", "Añadir archivos"), systemImage: "paperclip") {
-                    for file in agentPick(multiple: true) where !files.contains(file) { files.append(file) }
-                }
-                Toggle(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), isOn: $includeWorkspace)
-                    .help(MA("让智能体看到工作区的文件和文件夹名称。", "Show the agent the workspace file and folder names.", "Muestra al agente los nombres de archivos y carpetas."))
+                Menu {
+                    Button(MA("选择邮箱", "Select mailboxes", "Seleccionar buzones")) { showMailboxes = true }
+                    Button(MA("选择邮件", "Select messages", "Seleccionar correos")) { showReports = true }
+                    Button(MA("添加文件", "Add files", "Añadir archivos")) {
+                        for file in agentPick(multiple: true) where !files.contains(file) { files.append(file) }
+                    }
+                    modeMenu(MA("联网搜索", "Web search", "Búsqueda web"), $webMode)
+                    modeMenu(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), $workspaceMode)
+                    modeMenu(MA("生成文件", "Generate files", "Generar archivos"), $generationMode)
+                } label: { Image(systemName: "plus") }
+                .accessibilityLabel(MA("对话选项", "Conversation options", "Opciones de conversación"))
                 Spacer()
                 if tools.busy { ProgressView().controlSize(.small) }
                 Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
                     .buttonStyle(.borderedProminent)
                     .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty)
             }
+        }
+        .sheet(isPresented: $showMailboxes) {
+            AgentReferencePicker(title: MA("选择邮箱", "Select mailboxes", "Seleccionar buzones"),
+                rows: mailboxes.map { ($0, $0) }, initial: selectedMailboxes, limit: 50) { selection in
+                selectedMailboxes = selection
+                selectedReports.formIntersection(availableReports.compactMap { $0["path"] as? String })
+            }
+        }
+        .sheet(isPresented: $showReports) {
+            AgentReferencePicker(title: MA("选择邮件", "Select messages", "Seleccionar correos"),
+                rows: availableReports.compactMap { row in
+                    guard let path = row["path"] as? String else { return nil }
+                    return (path, [row["title"], row["mailbox"]].compactMap { $0 as? String }.joined(separator: " · "))
+                }, initial: selectedReports, limit: 20) { selectedReports = $0 }
+        }
+    }
+
+    private func modeMenu(_ label: String, _ mode: Binding<String>) -> some View {
+        Picker(label, selection: mode) {
+            Text(MA("未指定", "Automatic", "Automático")).tag("auto")
+            Text(MA("必须", "Require", "Obligatorio")).tag("require")
+            Text(MA("禁止", "Forbid", "Prohibido")).tag("forbid")
         }
     }
 
@@ -249,7 +269,7 @@ struct MailAgentView: View {
                 guard await newConversation() else { return }
             }
             let values: [String: Any] = ["id": conversation, "text": text, "mailboxes": selectedMailboxes.sorted(),
-                                         "reports": selectedReports.sorted(), "files": files.map(\.path), "workspace_context": includeWorkspace]
+                                         "reports": selectedReports.sorted(), "files": files.map(\.path), "workspace_mode": workspaceMode, "web_mode": webMode, "generation_mode": generationMode]
             streaming = true; streamingQuestion = text; partialAnswer = ""
             defer { streaming = false; streamingQuestion = ""; partialAnswer = "" }
             guard let result = await tools.perform("mail_agent", values.merging(["op": "send"]) { _, op in op },
@@ -314,6 +334,8 @@ private struct AgentPendingAction: Identifiable {
         case "workspace_create": MA("确认新建文件夹", "Confirm creating a folder", "Confirma la creación de la carpeta")
         case "workspace_rename": MA("确认移动或重命名项目", "Confirm moving or renaming the item", "Confirma el cambio de ubicación o nombre")
         case "workspace_save": MA("确认保存到工作区", "Confirm saving to workspace", "Confirma guardar en el espacio de trabajo")
+        case "workspace_generate": MA("确认生成文件", "Confirm generating a file", "Confirma generar archivo")
+        case "workspace_edit": MA("确认编辑文件", "Confirm editing the file", "Confirma editar archivo")
         case "workspace_delete": MA("确认删除工作区项目", "Confirm deleting the workspace item", "Confirma la eliminación del elemento")
         default: MA("确认智能体操作", "Confirm MailAgent action", "Confirma la acción del agente")
         }
