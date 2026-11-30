@@ -85,6 +85,15 @@ enum ReportTreeSelfTest {
                 "repaired=\(repairedPath), virtual=\(String(describing: virtual?.treeComponents)), account=\(String(describing: virtual?.mailboxAccount)), " +
                 "original=\(String(describing: virtual?.originalMessageAvailable)), summaryRoot=\(summaryRoot), dates=\(summaryDates), titles=\(summaryTitles)")
         }
+        let arranged: [ReportTree.Dimension] = [.sender, .mailbox]
+        let reorganized = ReportTree.folders(reports, in: ["sender@example.com"], levels: arranged).map(\.key)
+        guard Set(reorganized) == Set(["a@example.com", "b@example.com"]),
+              ReportTree.folders(reports, in: ["sender@example.com", "a@example.com"], levels: arranged).isEmpty,
+              ReportTree.reports(reports, in: ["sender@example.com", "b@example.com"], levels: arranged).map(\.title) == ["Second"],
+              ReportTree.validPath(["sender@example.com", "missing"], in: reports, levels: arranged) == ["sender@example.com"],
+              fm.fileExists(atPath: first.path) else {
+            throw Failure("logical MailAgent grouping did not preserve report files or adhere to the selected dimension order")
+        }
         var filter = ReportFilter()
         filter.query = "invoice.pdf"
         filter.fromDay = "2026-10-21"
