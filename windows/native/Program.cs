@@ -1549,6 +1549,7 @@ sealed partial class MainWindow : Window
     }
     void HandleEvent(JsonElement ev)
     {
+        if (ev.TryGetProperty("agent_chat_partial", out _)) { ReceiveAgentChatPartial(ev); return; }
         if (ev.TryGetProperty("chat_partial", out _)) { ReceiveChatPartial(ev); return; }
         if (ev.TryGetProperty("status", out var state))
         {

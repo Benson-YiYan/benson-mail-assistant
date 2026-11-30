@@ -36,6 +36,9 @@ struct MailAgentView: View {
     @AgentState private var webSearch = true
     @AgentState private var webRead = true
     @AgentState private var includeWorkspace = false
+    @AgentState private var streaming = false
+    @AgentState private var streamingQuestion = ""
+    @AgentState private var partialAnswer = ""
     @AgentState private var notice = ""
     @AgentState private var pendingProposal: AgentPendingAction?
 
@@ -131,7 +134,8 @@ struct MailAgentView: View {
             ReportChatMessage(role: row["role"] as? String ?? "assistant",
                               content: row["content"] as? String ?? row["text"] as? String ?? "",
                               files: (row["files"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String })
-        }, question: "", partial: "", assistantName: MA("小秘书", "MailAgent", "Agente de correo"),
+        }, question: streamingQuestion, partial: partialAnswer, pending: streaming,
+        files: streaming ? files.map(\.path) : [], assistantName: MA("小秘书", "MailAgent", "Agente de correo"),
         welcomeText: MA("开始一段新对话。", "Start a new conversation.", "Inicia una conversación nueva."))
         .id(conversation)
     }
@@ -246,7 +250,10 @@ struct MailAgentView: View {
             let values: [String: Any] = ["id": conversation, "text": text, "mailboxes": selectedMailboxes.sorted(),
                                          "reports": selectedReports.sorted(), "files": files.map(\.path), "workspace_context": includeWorkspace,
                                          "web_search": webSearch, "web_read": webRead]
-            guard let result = await run("send", values) else { return }
+            streaming = true; streamingQuestion = text; partialAnswer = ""
+            defer { streaming = false; streamingQuestion = ""; partialAnswer = "" }
+            guard let result = await tools.perform("mail_agent", values.merging(["op": "send"]) { _, op in op },
+                onProgress: { partialAnswer = $0 }) else { return }
             question = ""
             files = []
             notice = ""

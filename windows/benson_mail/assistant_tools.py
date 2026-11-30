@@ -1038,6 +1038,16 @@ def _dispatch(root, request, controller=None):
     if action == 'reports_migrate': return migrate_reports(root, _chat()._config(root), windows=WINDOWS)
     if action == 'mail_agent':
         from .mail_agent import dispatch as dispatch_mail_agent
+        if controller is not None and request.get('op') == 'send':
+            from time import monotonic
+            last = 0
+            def publish(text):
+                nonlocal last
+                now = monotonic()
+                if not text or now - last >= .2:
+                    controller.event({'agent_chat_id': request['id'], 'agent_chat_partial': text})
+                    last = now
+            return dispatch_mail_agent(root, request, controller, on_progress=publish)
         return dispatch_mail_agent(root, request, controller)
     if action == 'multi_summary': return multi_summary(root, request)
     if action in ('reply_draft', 'draft_reply'): return reply_draft(root, request)

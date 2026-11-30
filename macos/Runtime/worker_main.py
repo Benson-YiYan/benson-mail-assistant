@@ -50,7 +50,22 @@ def main():
         from assistant_tools import dispatch
         try:
             request = json.loads(Path(args[0]).read_text(encoding='utf-8'))
-            print(json.dumps({'ok': True, **dispatch(home, request)}, ensure_ascii=False))
+            if request.get('action') == 'mail_agent' and request.get('op') == 'send':
+                from mail_agent import dispatch as agent_dispatch
+                from mail_chat import _atomic
+                from time import monotonic
+                progress = Path(args[0]).with_suffix('.progress')
+                last = 0
+                def publish(text):
+                    nonlocal last
+                    now = monotonic()
+                    if not text or now - last >= .2:
+                        _atomic(progress, text)
+                        last = now
+                result = agent_dispatch(home, request, on_progress=publish)
+            else:
+                result = dispatch(home, request)
+            print(json.dumps({'ok': True, **result}, ensure_ascii=False))
         except Exception as error:
             try:
                 from assistant_tools import record_diagnostic

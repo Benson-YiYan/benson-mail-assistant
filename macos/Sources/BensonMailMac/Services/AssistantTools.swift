@@ -16,7 +16,7 @@ import SwiftUI
     private let executor: Executor?
     init(base: URL, offline: Bool = false, executor: Executor? = nil) { self.base = base; self.offline = offline; self.executor = executor }
 
-    func perform(_ action: String, _ values: [String: Any] = [:]) async -> [String: Any]? {
+    func perform(_ action: String, _ values: [String: Any] = [:], onProgress: ((String) -> Void)? = nil) async -> [String: Any]? {
         guard !busy else { return nil }
         busy = true; error = ""; notice = ""
         defer { busy = false }
@@ -31,11 +31,27 @@ import SwiftUI
             let data = try JSONSerialization.data(withJSONObject: request)
             let home = base
             let executable = ServiceInstaller.worker
+            let directory = home.appendingPathComponent("tool-requests")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let file = directory.appendingPathComponent(UUID().uuidString + ".json")
+            let progress = file.deletingPathExtension().appendingPathExtension("progress")
+            let polling = onProgress.map { callback in
+                Task { @MainActor in
+                    var previous = ""
+                    while !Task.isCancelled {
+                        if let text = try? String(contentsOf: progress, encoding: .utf8), text != previous {
+                            previous = text; callback(text)
+                        }
+                        do { try await Task.sleep(nanoseconds: 150_000_000) } catch { break }
+                    }
+                }
+            }
+            defer {
+                polling?.cancel()
+                try? FileManager.default.removeItem(at: file)
+                try? FileManager.default.removeItem(at: progress)
+            }
             let bytes = try await Task.detached(priority: .userInitiated) { () throws -> Data in
-                let directory = home.appendingPathComponent("tool-requests")
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-                let file = directory.appendingPathComponent(UUID().uuidString + ".json")
-                defer { try? FileManager.default.removeItem(at: file) }
                 try data.write(to: file, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
                 let process = Process(), output = Pipe()

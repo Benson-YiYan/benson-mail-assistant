@@ -32,6 +32,17 @@ sealed partial class MainWindow
     string agentId = "";
     bool changingAgentSelection;
     bool agentSending;
+    MarkdownReportView? agentStream;
+    Grid? agentStreamPrompt, agentStreamReply;
+    string agentStreamId = "";
+
+    void ReceiveAgentChatPartial(JsonElement ev)
+    {
+        if (agentStream == null || agentStreamId != agentId || agentStreamId != JsonText(ev, "agent_chat_id")) return;
+        agentStream.Show(JsonText(ev, "agent_chat_partial"), true);
+        agentScroll.UpdateLayout();
+        agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
+    }
 
     Task<JsonElement> AgentCall(string op, params (string key, object? value)[] args)
     {
@@ -253,6 +264,16 @@ sealed partial class MainWindow
             var id = agentId;
             var files = agentFiles.ToArray();
             agentStatus.Text = AT("正在等待 AI 回复…", "Waiting for AI…", "Esperando respuesta de la IA…");
+            var prompt = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+            prompt.Show(question, true);
+            var promptContent = Stack(Heading(AT("你", "You", "Tú")), prompt);
+            if (files.Length > 0) promptContent.Children.Add(Note(string.Join(" · ", files.Select(Path.GetFileName))));
+            agentStreamId = id;
+            agentStream = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+            agentStreamPrompt = ConversationBubble(promptContent, true);
+            agentStreamReply = ConversationBubble(Stack(Heading(AgentLabel), agentStream), false);
+            agentTranscript.Children.Add(agentStreamPrompt); agentTranscript.Children.Add(agentStreamReply);
+            agentScroll.UpdateLayout(); agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
             var result = await AgentCall("send", ("id", id), ("text", question), ("files", files),
                 ("mailboxes", selectedAgentMailboxes.ToArray()),
                 ("reports", selectedAgentReports.ToArray()), ("web_search", agentWebSearch.IsChecked == true), ("web_read", agentWebRead.IsChecked == true));
@@ -261,6 +282,9 @@ sealed partial class MainWindow
             if (id == agentId) RenderAgentConversation(result, id);
         }
         finally {
+            if (agentStreamPrompt != null) agentTranscript.Children.Remove(agentStreamPrompt);
+            if (agentStreamReply != null) agentTranscript.Children.Remove(agentStreamReply);
+            agentStream = null; agentStreamPrompt = agentStreamReply = null; agentStreamId = "";
             agentSending = false;
             agentStatus.Text = "";
         }

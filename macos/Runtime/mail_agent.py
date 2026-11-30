@@ -310,7 +310,18 @@ def _proposal(root, config, response, mailbox, report):
     return answer, proposal
 
 
-def _send(root, config, directory, state, request):
+def _answer_preview(raw):
+    import re
+    start = re.match(r'^\s*(?:```(?:json)?\s*)?\{\s*"answer"\s*:\s*"', raw)
+    if not start:
+        return ''
+    # Match complete JSON string units only; retain partial escape sequences for the next update.
+    fragment = re.match(r'[^"\\]*(?:\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})[^"\\]*)*', raw[start.end():])[0]
+    decoded = json.loads('"' + fragment + '"')
+    return decoded.encode('utf-8', errors='ignore').decode('utf-8')
+
+
+def _send(root, config, directory, state, request, on_progress=None):
     text = request.get('text', '')
     files = request.get('files', [])
     if not isinstance(text, str) or len(text) > chat.MAX_INPUT or not (text.strip() or files):
@@ -401,14 +412,28 @@ The user must confirm separately before actions take effect. Keep actions separa
     if chat.context_budget.advertised_input_budget(root, config) is None:
         budget = max(budget, size(fixed + [latest]) + min(2048, budget // 8))
     messages, pending = chat._fit_chat(root, config, state, fixed, latest, budget, size)
+    def complete(messages):
+        raw = ''
+        last = ''
+        def delta(chunk):
+            nonlocal raw, last
+            raw += chunk
+            preview = _answer_preview(raw)
+            if preview != last and (preview or last):
+                on_progress(preview)
+                last = preview
+        return chat._complete(root, config, messages, on_delta=delta) if on_progress else chat._complete(root, config, messages)
+
     try:
-        result = chat._complete(root, config, messages)
+        result = complete(messages)
     except chat.context_budget.ContextLengthError as error:
         if not error.safe_to_retry or not state['messages']:
             raise
+        if on_progress:
+            on_progress('')
         messages, pending = chat._fit_chat(root, config, pending, fixed, latest,
                                            min(budget, size(messages)) * 3 // 4, size)
-        result = chat._complete(root, config, messages)
+        result = complete(messages)
     answer, proposal = _proposal(root, config, result, mailbox, report)
     # An attachment alone cannot authorize an operation, even as a proposal.
     if not text.strip() or (web and (web.get('pages') or web.get('search_results'))):
@@ -576,7 +601,7 @@ def _conversation_markdown(state, config):
     return '\n'.join(lines)
 
 
-def dispatch(root, request, controller=None):
+def dispatch(root, request, controller=None, on_progress=None):
     root = Path(root)
     config = chat._config(root)
     directory = root / 'mail_agent' / 'conversations'
@@ -632,7 +657,7 @@ def dispatch(root, request, controller=None):
             location.unlink()
             return {'id': identifier}
         if operation == 'send':
-            return _send(root, config, directory, state, request)
+            return _send(root, config, directory, state, request, on_progress)
         if operation == 'confirm':
             return _confirm(root, config, location, state, request, controller)
     raise ValueError('Unknown MailAgent operation.')
