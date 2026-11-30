@@ -2,32 +2,32 @@
   "schema_version": 1,
   "platforms": {
     "windows-x64": {
-      "version": "202611271351",
-      "sha256": "335bbeb54f94ed631b46ca6cd695b63d4bd9f3e4003accb394c27d51ba1362d6",
-      "size": 24840261,
+      "version": "202611301949",
+      "sha256": "17d1a4b6dd7080599a564bd2a6437217cd3ac3a9885dc68d9a7b4d8d6b28b77f",
+      "size": 22396207,
       "notes": {
-        "zh": "新增 Gmail、Outlook 浏览器授权及自动续期，优化添加和移除邮箱、登录状态弹窗、高级连接设置及四语言指南。Google 权限验证待完成，仍可能有未验证提示与 OAuth 用户上限。",
-        "en": "Gmail and Outlook browser authorization with automatic renewal; simpler mailbox creation/removal, authorization dialogs and advanced settings. Updated four-language UI and guides. Google permission review is pending; OAuth warnings and user cap may apply.",
-        "es": "Autorización de Gmail y Outlook en el navegador con renovación automática; buzones, diálogos y opciones avanzadas mejorados. Cuatro idiomas y guías actualizados. La verificación de Google está pendiente y pueden aplicarse avisos y límites OAuth."
+        "zh": "新增小秘书：邮箱检索、工作区、附件和操作审批。",
+        "en": "Added MailAgent with mailbox search, workspace files, attachments, and action approvals.",
+        "es": "Nuevo asistente con búsqueda en buzones, espacio de trabajo, adjuntos y aprobación de acciones."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Windows-x64-Setup-202611271351.exe"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261130/BensonMail-Windows-x64-Setup-202611301949.exe"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Windows-x64-Setup-202611271351.exe"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261130/BensonMail-Windows-x64-Setup-202611301949.exe"
     },
     "macos-arm64": {
-      "version": "202611271353",
-      "sha256": "7ae38d336b38c596794b7fe883a12c0e3847368af0e1ffd1c62332b679dcfc76",
-      "size": 21492461,
+      "version": "202611301950",
+      "sha256": "0150f977c8d139759e5d1eab442d8d0a58d4503dc876076cc9f28738d1bd22dd",
+      "size": 22816329,
       "notes": {
-        "zh": "新增 Gmail、Outlook 浏览器授权及自动续期，优化添加和移除邮箱、登录状态弹窗、高级连接设置及四语言指南。Google 权限验证待完成，仍可能有未验证提示与 OAuth 用户上限。",
-        "en": "Gmail and Outlook browser authorization with automatic renewal; simpler mailbox creation/removal, authorization dialogs and advanced settings. Updated four-language UI and guides. Google permission review is pending; OAuth warnings and user cap may apply.",
-        "es": "Autorización de Gmail y Outlook en el navegador con renovación automática; buzones, diálogos y opciones avanzadas mejorados. Cuatro idiomas y guías actualizados. La verificación de Google está pendiente y pueden aplicarse avisos y límites OAuth."
+        "zh": "新增小秘书：邮箱检索、工作区、附件和操作审批。",
+        "en": "Added MailAgent with mailbox search, workspace files, attachments, and action approvals.",
+        "es": "Nuevo asistente con búsqueda en buzones, espacio de trabajo, adjuntos y aprobación de acciones."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Mac-AppleSilicon-202611271353.dmg"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261130/BensonMail-Mac-AppleSilicon-202611301950.dmg"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Mac-AppleSilicon-202611271353.dmg"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261130/BensonMail-Mac-AppleSilicon-202611301950.dmg"
     },
     "macos-x86_64": {
       "version": "202611271357",
