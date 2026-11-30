@@ -17,6 +17,26 @@ def require_windows():
 def app_dir():
     require_windows(); path=Path(os.environ['LOCALAPPDATA'])/APP_NAME; path.mkdir(parents=True,exist_ok=True); return path
 
+def installer_storage_locations():
+    """Read optional first-install defaults registered by the Windows setup."""
+    if sys.platform != "win32":
+        return {}
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\BensonMail\InstallLocations') as key:
+            directories = {}
+            for name, field in (('ReportDirectory', 'output_dir'), ('WorkspaceDirectory', 'mail_agent_workspace_dir')):
+                try:
+                    value, kind = winreg.QueryValueEx(key, name)
+                except FileNotFoundError:
+                    continue
+                if kind == winreg.REG_SZ and Path(value).is_absolute():
+                    directories[field] = value
+            return directories
+    except OSError:
+        return {}
+
+
 def documents_dir():
     require_windows()
     class GUID(ctypes.Structure): _fields_=[('Data1',wintypes.DWORD),('Data2',wintypes.WORD),('Data3',wintypes.WORD),('Data4',ctypes.c_ubyte*8)]

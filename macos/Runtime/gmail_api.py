@@ -1,4 +1,4 @@
-"""Read-only Gmail API mailbox adapter for the app's IMAP-shaped consumers."""
+"""Gmail API mailbox adapter for the app's IMAP-shaped consumers."""
 import base64
 import datetime
 import email
@@ -88,7 +88,7 @@ class _BytesSocket:
 
 
 class GmailMailbox:
-    """Expose a constrained subset of IMAP calls; all Gmail operations stay read-only."""
+    """Read-only IMAP-shaped monitoring and explicitly confirmed mailbox actions."""
     def __init__(self, token, folder='INBOX', proxy=None, context=None):
         self.token = token
         self.proxy = proxy
@@ -190,6 +190,18 @@ class GmailMailbox:
                     rows.append((meta, b''))
             return 'OK', rows
         return 'BAD', [b'Unsupported read-only Gmail operation']
+
+    def trash(self, uid):
+        """Move one user-confirmed message to Trash if the saved token permits it."""
+        if not str(uid).isdigit() or int(uid) <= 0:
+            raise ValueError('Invalid original Gmail message identity.')
+        path = '/messages/' + format(int(uid), 'x') + '/trash'
+        try:
+            _request(self.token, path, method='POST', proxy=self.proxy, context=self.context)
+        except RuntimeError as error:
+            if getattr(error, 'status', None) == 403 or '(HTTP 403)' in str(error):
+                raise ValueError('This Gmail connection lacks permission to move messages to Trash.') from None
+            raise
 
     def logout(self):
         return 'OK', [b'LOGOUT completed']

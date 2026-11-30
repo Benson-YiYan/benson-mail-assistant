@@ -1036,6 +1036,9 @@ def consume_history(root, identifier, validity, persist):
 def _dispatch(root, request, controller=None):
     action = request.get('action') or request.get('op')
     if action == 'reports_migrate': return migrate_reports(root, _chat()._config(root), windows=WINDOWS)
+    if action == 'mail_agent':
+        from .mail_agent import dispatch as dispatch_mail_agent
+        return dispatch_mail_agent(root, request, controller)
     if action == 'multi_summary': return multi_summary(root, request)
     if action in ('reply_draft', 'draft_reply'): return reply_draft(root, request)
     if action in ('draft_save', 'reply_draft_save'): return draft_save(root, request)

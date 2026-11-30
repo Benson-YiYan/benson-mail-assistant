@@ -1,6 +1,7 @@
 """JSON-lines transport for the native desktop UI. Never returns credentials."""
 import hashlib
 import json
+import os
 import re
 import sys
 import threading
@@ -23,6 +24,8 @@ class Controller:
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / 'config.json'
         self.config = json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists() else {}
+        if self.root == Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'BensonMail':
+            self.config = {**platform.installer_storage_locations(), **self.config}
         self.config.setdefault('ai_provider', 'codex' if self.config.get('codex_command') else 'api')
         self.config.setdefault('interval', 60)
         if not self.config.get('account') and self.config.get('mailboxes'):
@@ -150,6 +153,7 @@ class Controller:
             self.emit({'event': value})
         service = Service(config, secret, self.root / 'state', event, api_key=key,
                           secret_provider=secret_provider)
+        service.rule_controller = self
         self.services[identifier] = service
         self.service = service
         service.start()
@@ -195,7 +199,12 @@ class Controller:
                     if not isinstance(data['report_tree'], bool): raise ValueError('Invalid report tree preference.')
                     preferences['report_tree'] = data['report_tree']
                     save_json(path, preferences)
-                return {'report_tree': bool(preferences.get('report_tree', False))}
+                try:
+                    grouping = json.loads((self.root / 'mail_agent_report_tree.json').read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    grouping = {}
+                levels = grouping.get('levels', []) if isinstance(grouping, dict) else []
+                return {'report_tree': bool(preferences.get('report_tree', False)), 'levels': levels}
         if name == 'prepare_exit':
             services = self.all_services()
             acquired = []

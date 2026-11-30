@@ -25,6 +25,8 @@ sealed partial class MainWindow
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 220
     };
     Button summaryPromptReset = null!;
+    readonly TextBox cliModel = new() { Header = L.T("CLI 模型名"), PlaceholderText = L.T("留空使用工具默认设置") };
+    readonly TextBox cliReasoning = new() { Header = L.T("思考等级"), PlaceholderText = "low / medium / high / xhigh" };
     readonly TextBox codexPath = new() { Header = L.T("Codex 启动器"), PlaceholderText = L.T("留空使用已保存的 Codex 启动器") };
     bool loadingSettingsDrafts;
     bool navigatingSettings;
@@ -47,7 +49,7 @@ sealed partial class MainWindow
         if (page == "ai") return new() {
             ["ai_provider"] = provider.SelectedIndex == 1 ? "codex" : provider.SelectedIndex == 2 ? "deepseek_harness" : "api",
             ["api_base"] = apiBase.Text, ["api_model"] = model.Text, ["key"] = apiKey.Password, ["harness_path"] = harnessPath.Text,
-            ["codex_path"] = codexPath.Text,
+            ["codex_path"] = codexPath.Text, ["cli_model"] = cliModel.Text.Trim(), ["cli_reasoning_effort"] = cliReasoning.Text.Trim(),
             ["summary_prompt"] = summaryPrompt.Text,
             ["rates"] = new { input_per_million = inputRate.Text, output_per_million = outputRate.Text, currency = rateCurrency.Text },
             ["chat_enter_to_send"] = chatEnterToSendSetting.IsOn
@@ -84,7 +86,7 @@ sealed partial class MainWindow
         }
 
         foreach (var field in new[] { account, mailHost, mailPort, mailUsername, mailFolder, folder, interval, mailProxy.Host, mailProxy.Port,
-            oauthClientId, oauthTenant, apiBase, model, summaryPrompt, harnessPath, codexPath,
+            oauthClientId, oauthTenant, apiBase, model, summaryPrompt, harnessPath, codexPath, cliModel, cliReasoning,
             inputRate, outputRate, rateCurrency, quietStart, quietEnd }) field.TextChanged += (_, _) => RefreshSettingsDirty();
         mailSecret.PasswordChanged += (_, _) => RefreshSettingsDirty(); apiKey.PasswordChanged += (_, _) => RefreshSettingsDirty();
         foreach (var combo in new[] { mailProvider, mailSecurity, mailAuth, oauthModeChoice, mailProxy.Mode, provider, senderPolicyMode, languageChoice })
@@ -105,6 +107,7 @@ sealed partial class MainWindow
                 apiBase.Text = JsonText(config, "api_base"); model.Text = JsonText(config, "api_model"); harnessPath.Text = JsonText(config, "harness_path");
                 summaryPrompt.Text = JsonText(config, "summary_prompt");
                 codexPath.Text = ""; apiKey.Password = "";
+                cliModel.Text = JsonText(config, "cli_model"); cliReasoning.Text = JsonText(config, "cli_reasoning_effort");
                 chatEnterToSendSetting.IsOn = config.TryGetProperty("chat_enter_to_send", out var enterToSend) && enterToSend.ValueKind == JsonValueKind.True;
                 var usage = await Assistant("usage");
                 if (usage.TryGetProperty("rates", out var rates)) { inputRate.Text = JsonText(rates, "input_per_million", "0"); outputRate.Text = JsonText(rates, "output_per_million", "0"); rateCurrency.Text = JsonText(rates, "currency", "USD"); }
@@ -158,6 +161,7 @@ sealed partial class MainWindow
         try {
             if (!await ConfirmLeaveSettings(PageKey(currentPageIndex))) { navigation.SelectedIndex = currentPageIndex; return; }
             currentPageIndex = target; ShowPage(target);
+            if (target == 4) await RefreshAgent();
         }
         finally { navigatingSettings = false; }
     }

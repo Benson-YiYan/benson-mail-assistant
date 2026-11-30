@@ -186,6 +186,13 @@ def _validate(controller, page, data):
             command=platform.resolve_cli(cli_path) if cli_path else config.get('codex_command') or platform.discover_codex()
             if not platform.verify_codex(command):raise ValueError('未找到可用的 Codex 命令行程序，请选择 resources 下的 codex.exe。')
             config['codex_command']=command
+        cli_model = data.get('cli_model', config.get('cli_model', ''))
+        effort = data.get('cli_reasoning_effort', config.get('cli_reasoning_effort', ''))
+        if not isinstance(cli_model, str) or len(cli_model) > 160 or any(ord(c) < 32 for c in cli_model):
+            raise ValueError('Invalid CLI model name.')
+        if effort not in ('', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
+            raise ValueError('Invalid CLI reasoning effort.')
+        config.update(cli_model=cli_model.strip(), cli_reasoning_effort=effort)
         config.update(ai_provider=provider, api_base=base, api_model=model, harness_path=harness,
             chat_enter_to_send=chat_enter_to_send, summary_prompt=summary_prompt)
         if 'rates' in data:

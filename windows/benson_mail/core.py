@@ -277,7 +277,8 @@ class CodexAnalyzer:
     @localized_method
     def __call__(self,message,stop):
         prompt=analysis_prompt(self.config.get('ui_language'), self.config.get('summary_prompt'))+json.dumps(message,ensure_ascii=False)
-        args=list(self.command)+['exec','--ephemeral','--sandbox','read-only','--skip-git-repo-check','--color','never','-']
+        from .mail_chat import codex_options
+        args=list(self.command)+['exec','--ephemeral','--sandbox','read-only','--skip-git-repo-check','--color','never',*codex_options(self.config),'-']
         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)
         # Files avoid pipe deadlock and permit cancellation while Codex runs.
         import tempfile
@@ -312,8 +313,8 @@ class APIAnalyzer:
         transport = complete
         if self.config.get('ai_provider') == 'deepseek_harness':
             from .deepseek_harness_ai import complete as transport
-        options = {'cli_path': self.config.get('harness_path', '')} if self.config.get('ai_provider') == 'deepseek_harness' else {}
-        answer = transport(self.config.get('api_base',''),self.config.get('api_model',''),self.key,
+        options = {'cli_path': self.config.get('harness_path', ''), 'reasoning_effort': self.config.get('cli_reasoning_effort', '')} if self.config.get('ai_provider') == 'deepseek_harness' else {}
+        answer = transport(self.config.get('api_base',''),self.config.get('cli_model' if options else 'api_model',''),self.key,
                         [{'role':'user','content':analysis_prompt(self.config.get('ui_language'), self.config.get('summary_prompt'))+json.dumps(message,ensure_ascii=False)}],stop,**options)
         if self.config.get('ai_provider') == 'deepseek_harness':
             from .assistant_tools import record_usage
@@ -336,6 +337,7 @@ class Service:
         self.cancel=threading.Event(); self.thread=None
         self.wake=threading.Event(); self.check_requested=False; self.request_lock=threading.Lock()
         self.activity=threading.Lock()
+        self.rule_controller = None
     def start(self):
         if self.thread and self.thread.is_alive(): return
         self.cancel.clear(); self.thread=threading.Thread(target=self.run,daemon=True); self.thread.start()
@@ -379,6 +381,7 @@ class Service:
                 child = Service(child_config, secret, self.root, self.callback, analyzer=self.analyzer,
                                 secret_provider=self.secret_provider)
                 child.callback = self.callback
+                child.rule_controller = self.rule_controller
                 child.cancel = self.cancel
                 child._check_once()
             return
@@ -420,7 +423,8 @@ class Service:
                 if self.cancel.is_set(): return
                 job=pending[key]
                 if 'message' not in job:
-                    job['message']=extract_message(*box.fetch(int(key)))
+                    raw, received = box.fetch(int(key))
+                    job['message']=extract_message(raw, received)
                     job['message'].update(uid=str(key), uidvalidity=validity, mailbox_key=mailbox_id(self.config),
                                           mailbox_account=normalize(self.config)['account'])
                     if job.get('historical'): job['message']['historical'] = True
@@ -429,6 +433,14 @@ class Service:
                                              self.config.get('mail_policy', {}).get('spam_folders'),
                                              self.config.get('_imap_folder_flags', ''))
                     if detected['is_spam']: job['message'].update(detected)
+                    from .mail_agent_rules import apply, move_message
+                    moved = apply(policy_root, job['message'], raw,
+                                  lambda action, dest: move_message(box.client, job['message'], action, dest, self.config.get('mail_folder', 'INBOX')),
+                                  lambda: self.callback({'notification': {'id': f'{self.identity}:{validity}:{key}:review', 'title': '邮箱智能体', 'message': '有一封自动回复等待确认。'}}),
+                                  self.rule_controller)
+                    if moved:
+                        del pending[key]; self.persist()
+                        continue
                     self.persist()
                 from .assistant_tools import existing_history_report
                 previous = existing_history_report(self.root.parent, job['message'])

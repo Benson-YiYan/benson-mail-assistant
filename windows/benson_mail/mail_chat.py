@@ -145,6 +145,15 @@ def _save_history(path, state):
     _atomic(path, text)
 
 
+def codex_options(config):
+    model = config.get('cli_model', '').strip()
+    effort = config.get('cli_reasoning_effort', '')
+    options = ['--model', model] if model else []
+    if effort in ('minimal', 'low', 'medium', 'high', 'xhigh'):
+        options.extend(['-c', 'model_reasoning_effort="' + effort + '"'])
+    return options
+
+
 def _complete(root, config, messages, on_delta=None):
     """Use the same provider configuration and OS credential storage as monitoring."""
     provider = config.get('ai_provider', 'codex')
@@ -161,18 +170,19 @@ def _complete(root, config, messages, on_delta=None):
         # Harness's adapter flattens turns; encode roles so assistant text cannot become a user instruction.
         system = '\n\n'.join(m['content'] for m in messages if m['role'] == 'system')
         turns = [m for m in messages if m['role'] != 'system']
-        answer = deepseek_harness_ai.complete('', '', '', [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps({'conversation': turns}, ensure_ascii=False)}], threading.Event(), cli_path=config.get('harness_path', ''), **({'on_delta': on_delta} if on_delta else {}))
+        answer = deepseek_harness_ai.complete('', config.get('cli_model', ''), '', [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps({'conversation': turns}, ensure_ascii=False)}], threading.Event(), cli_path=config.get('harness_path', ''), reasoning_effort=config.get('cli_reasoning_effort', ''), **({'on_delta': on_delta} if on_delta else {}))
     elif provider == 'codex':
         if IS_WINDOWS_PACKAGE:
             command = config.get('codex_command') or []
         else:
             from runtime_paths import codex_executable
-            command = [codex_executable()]
+            command = [codex_executable(config.get('codex_path', ''))]
         if not isinstance(command, list) or not command:
             raise ValueError('Codex command is not configured. Install and sign in to Codex first.')
+        options = codex_options(config)
         with tempfile.TemporaryDirectory(prefix='BensonMail-Chat-') as temporary:
             output = Path(temporary) / 'answer.txt'
-            args = list(command) + ['exec', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '--color', 'never', '-o', str(output), '-']
+            args = list(command) + ['exec', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '--color', 'never', *options, '-o', str(output), '-']
             try:
                 if on_delta is not None:
                     if IS_WINDOWS_PACKAGE:

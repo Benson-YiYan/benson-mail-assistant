@@ -112,13 +112,21 @@ try:
             from mail_policy import spam_metadata
             metadata = spam_metadata(msg, fetched[0].decode('utf-8', errors='replace'),
                                      connection.get('mail_folder', 'INBOX'), connection.get('spam_folders'))
-            messages.append({**metadata, 'uidvalidity': validity, 'uid': uid, 'mailbox_key': identity, 'mailbox_account': connection['account'],
+            message = {**metadata, 'uidvalidity': validity, 'uid': uid, 'mailbox_key': identity, 'mailbox_account': connection['account'],
                 'mail_provider': connection.get('mail_provider', ''),
                 'read_all_mail': bool(connection.get('read_all_mail')), 'historical': uid in set(state.get('historical_pending', [])),
                 'apply_mail_policy': bool(state.get('historical_apply_policy', {}).get(str(uid), False)),
                 'message_id': str(msg.get('Message-ID', '') or '').strip()[:1000],
                 'from': str(msg.get('From', '')), 'subject': str(msg.get('Subject', '')), 'date': str(msg.get('Date', '')),
-                'received_at': received_at, 'reply_to': str(msg.get('Reply-To', '')), 'bodies': bodies, 'attachments': attachments})
+                'received_at': received_at, 'reply_to': str(msg.get('Reply-To', '')), 'bodies': bodies, 'attachments': attachments}
+            from mail_agent_rules import apply, move_message, notify_review
+            from assistant_tools import _root
+            moved = apply(_root(), message, raw,
+                          lambda action, dest: move_message(client, message, action, dest, connection['mail_folder']),
+                          lambda: notify_review(_root()))
+            if moved:
+                message['unavailable'] = True
+            messages.append(message)
         report = ROOT / 'pending.json'
         report.write_text(json.dumps(messages, ensure_ascii=False, indent=2))
         report.chmod(0o600)

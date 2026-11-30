@@ -53,6 +53,11 @@ DialogFontSize=10
 
 [CustomMessages]
 english.AppName=Email Assistant
+english.StorageTitle=Storage locations
+english.ReportDirectory=Mail report location:
+english.WorkspaceDirectory=MailAgent workspace location:
+english.StorageHint=If you do not know what these are, or this is your first time using Email Assistant, leave these fields blank.
+english.StorageInvalid=Select locations outside the application and its configuration directories.
 english.UninstallName=Uninstall Email Assistant
 english.ShortcutChoices=Choose shortcuts (each option is independent):
 english.DesktopApp=Create a desktop shortcut for Email Assistant
@@ -63,6 +68,11 @@ english.RunApp=Open Email Assistant
 english.DeleteInstaller=Delete this installer after closing Setup
 english.DedicatedFolder=Please use a dedicated folder named BensonMail. Browse can select its parent folder.
 chinesesimp.AppName=邮件小秘书
+chinesesimp.StorageTitle=资料保存位置
+chinesesimp.ReportDirectory=邮件报告保存位置：
+chinesesimp.WorkspaceDirectory=邮箱智能体工作区位置：
+chinesesimp.StorageHint=如果你不知道它们是什么，或者第一次使用邮件小秘书，请忽略。
+chinesesimp.StorageInvalid=请选择程序目录和配置目录之外的位置。
 chinesesimp.UninstallName=卸载邮件小秘书
 chinesesimp.ShortcutChoices=选择快捷方式（四项可分别勾选）：
 chinesesimp.DesktopApp=创建桌面快捷方式
@@ -99,6 +109,11 @@ english.RuntimeProgressText=Please wait. This may take several minutes. Approve 
 chinesesimp.RuntimeProgressText=请稍候，这可能需要几分钟。如果出现 Windows 管理员授权提示，请确认。
 
 spanish.AppName=Asistente de correo electrónico
+spanish.StorageTitle=Ubicaciones de almacenamiento
+spanish.ReportDirectory=Ubicación de los informes:
+spanish.WorkspaceDirectory=Ubicación del espacio de trabajo:
+spanish.StorageHint=Si no sabes qué son o es tu primera vez usando Asistente de correo electrónico, deja estos campos en blanco.
+spanish.StorageInvalid=Selecciona ubicaciones fuera de las carpetas de la aplicación y de su configuración.
 spanish.UninstallName=Desinstalar Asistente de correo electrónico
 spanish.ShortcutChoices=Elige los accesos directos (cada opción es independiente):
 spanish.DesktopApp=Crear un acceso directo al Asistente de correo electrónico en el escritorio
@@ -203,6 +218,51 @@ var
   HadLegacyPayload: Boolean;
   DependenciesReady: Boolean;
   DependenciesRestart: Boolean;
+  StoragePage: TInputDirWizardPage;
+
+procedure InitializeWizard;
+begin
+  StoragePage := CreateInputDirPage(wpSelectDir, CustomMessage('StorageTitle'),
+    '', CustomMessage('StorageHint'), False, '');
+  StoragePage.Add(CustomMessage('ReportDirectory'));
+  StoragePage.Add(CustomMessage('WorkspaceDirectory'));
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = StoragePage.ID) and
+    ((ExpandConstant('{param:UPDATE|0}') = '1') or FileExists(ExpandConstant('{localappdata}\BensonMail\config.json')));
+end;
+
+function InsideDirectory(const Candidate, Parent: String): Boolean;
+begin
+  Result := Pos(Lowercase(AddBackslash(ExpandFileName(Candidate))),
+    Lowercase(AddBackslash(ExpandFileName(Parent)))) = 1;
+end;
+
+function StoragePathValid(const Value: String): Boolean;
+begin
+  Result := Trim(Value) = '';
+  if Result then Exit;
+  Result := ((Copy(Value, 2, 2) = ':\') or (Copy(Value, 1, 2) = '\\')) and
+    not InsideDirectory(WizardDirValue, Value) and
+    not InsideDirectory(Value, WizardDirValue) and
+    not InsideDirectory(Value, ExpandConstant('{localappdata}\BensonMail')) and
+    not InsideDirectory(ExpandConstant('{localappdata}\BensonMail'), Value) and
+    not FileExists(Value);
+end;
+
+procedure SaveStorageChoices;
+var
+  Key: String;
+begin
+  if ShouldSkipPage(StoragePage.ID) then Exit;
+  Key := 'Software\BensonMail\InstallLocations';
+  if Trim(StoragePage.Values[0]) <> '' then
+    RegWriteStringValue(HKCU, Key, 'ReportDirectory', ExpandFileName(Trim(StoragePage.Values[0])));
+  if Trim(StoragePage.Values[1]) <> '' then
+    RegWriteStringValue(HKCU, Key, 'WorkspaceDirectory', ExpandFileName(Trim(StoragePage.Values[1])));
+end;
 
 function GetCurrentProcessId: LongWord;
   external 'GetCurrentProcessId@kernel32.dll stdcall';
@@ -743,6 +803,7 @@ begin
   end;
   if CurStep = ssPostInstall then
   begin
+    SaveStorageChoices;
     RemoveObsoletePayload;
     if ActiveLanguage = 'chinesesimp' then
       SaveStringToFile(ExpandConstant('{app}\installed-language.txt'), 'zh', False)
@@ -807,6 +868,15 @@ var
   ErrorText: String;
 begin
   Result := True;
+  if (CurPageID = StoragePage.ID) and
+    ((not StoragePathValid(StoragePage.Values[0])) or (not StoragePathValid(StoragePage.Values[1])) or
+     ((Trim(StoragePage.Values[0]) <> '') and (Trim(StoragePage.Values[1]) <> '') and
+      (InsideDirectory(StoragePage.Values[0], StoragePage.Values[1]) or InsideDirectory(StoragePage.Values[1], StoragePage.Values[0])))) then
+  begin
+    MsgBox(CustomMessage('StorageInvalid'), mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
   if CurPageID = wpSelectDir then
   begin
     ErrorText := InstallDirectoryErrorFor(WizardDirValue);

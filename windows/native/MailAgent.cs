@@ -1,0 +1,377 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace BensonMail;
+
+sealed partial class MainWindow
+{
+    static string AgentLabel => AT("邮箱智能体", "MailAgent", "Agente de correo");
+    static string AT(string zh, string en, string es) => L.Bootstrap(zh, en, es);
+    readonly Grid mailAgentPage = new() { RowSpacing = 10 };
+    readonly ComboBox agentConversation = new() { MinWidth = 185 };
+    readonly ComboBox agentMailbox = new() { MinWidth = 185 };
+    readonly ComboBox agentReport = new() { MinWidth = 185, MaxWidth = 330 };
+    readonly TextBox agentQuestion = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72 };
+    readonly StackPanel agentTranscript = new() { Spacing = 10 };
+    readonly ScrollViewer agentScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    readonly TextBlock agentStatus = new() { TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock agentFileLabel = new() { TextWrapping = TextWrapping.Wrap };
+    readonly List<string> agentFiles = new();
+    JsonElement agentCatalog;
+    JsonElement[] agentAvailableReports = Array.Empty<JsonElement>();
+    string agentId = "";
+    bool changingAgentSelection;
+    bool agentSending;
+
+    Task<JsonElement> AgentCall(string op, params (string key, object? value)[] args)
+    {
+        var request = args.ToDictionary(arg => arg.key, arg => arg.value);
+        request.Add("action", "mail_agent");
+        request.Add("op", op);
+        return bridge.Call("assistant_features", request);
+    }
+
+    static IEnumerable<JsonElement> AgentItems(JsonElement value, string key) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(key, out var items)
+            && items.ValueKind == JsonValueKind.Array ? items.EnumerateArray().ToArray() : Array.Empty<JsonElement>();
+
+    Button AgentButton(string label, Func<Task> action)
+    {
+        var button = new Button { Content = label, FontFamily = MailTypography.Font };
+        button.Click += async (_, _) => {
+            button.IsEnabled = false;
+            agentStatus.Text = "";
+            try { await AgentUi(action); }
+            finally { button.IsEnabled = true; }
+        };
+        return button;
+    }
+
+    async Task AgentUi(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception error) { agentStatus.Text = L.T(error.Message); }
+    }
+
+    void BuildMailAgent()
+    {
+        agentConversation.Header = AT("对话", "Conversation", "Conversación");
+        agentMailbox.Header = AT("邮箱", "Mailbox", "Buzón");
+        agentReport.Header = AT("邮件", "Email", "Correo");
+        agentMailbox.SelectionChanged += (_, _) => { if (!changingAgentSelection) RefreshAgentReports(""); };
+        agentQuestion.PlaceholderText = AT("询问邮件、起草回复或整理工作区", "Ask about mail, draft a reply, or organize the workspace", "Pregunta sobre correos, redacta una respuesta u organiza el espacio");
+        agentConversation.SelectionChanged += async (_, _) => {
+            if (changingAgentSelection) return;
+            await AgentUi(async () => {
+                var item = agentConversation.SelectedIndex;
+                if (item < 0) return;
+                agentId = JsonText(AgentItems(agentCatalog, "conversations").ElementAt(item), "id");
+                await LoadAgentConversation();
+            });
+        };
+        var top = new Grid { ColumnSpacing = 8 };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.Children.Add(Row(agentConversation,
+            AgentButton(AT("新建", "New", "Nueva"), async () => {
+                agentId = JsonText(await AgentCall("create"), "id");
+                await RefreshAgent();
+            }),
+            AgentButton(AT("重命名", "Rename", "Renombrar"), async () => {
+                if (agentId.Length == 0) return;
+                var name = await AgentInput(AT("重命名对话", "Rename conversation", "Renombrar conversación"));
+                if (name is null) return;
+                await AgentCall("rename", ("id", agentId), ("title", name));
+                await RefreshAgent();
+            }),
+            AgentButton(AT("删除", "Delete", "Eliminar"), async () => {
+                if (agentId.Length == 0 || !await AgentConfirm(AT("删除对话", "Delete conversation", "Eliminar conversación"),
+                    agentConversation.SelectedItem?.ToString() ?? "")) return;
+                await AgentCall("delete", ("id", agentId));
+                agentId = "";
+                await RefreshAgent();
+            })));
+        var management = Row(AgentButton(AT("自动规则", "Automation rules", "Reglas automáticas"), ShowAgentRules),
+            AgentButton(AT("工作区", "Workspace", "Espacio de trabajo"), ShowAgentWorkspace));
+        management.VerticalAlignment = VerticalAlignment.Bottom;
+        Grid.SetColumn(management, 1);
+        top.Children.Add(management);
+        agentScroll.Content = agentTranscript;
+        var send = AgentButton(AT("发送", "Send", "Enviar"), SendAgentMessage);
+        var actions = Row(AgentButton(AT("添加文件", "Attach files", "Adjuntar archivos"), async () => {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add("*");
+            foreach (var file in await picker.PickMultipleFilesAsync())
+                if (!agentFiles.Contains(file.Path)) agentFiles.Add(file.Path);
+            AgentUpdateFiles();
+        }), AgentButton(AT("清除附件", "Clear attachments", "Quitar adjuntos"), () => {
+            agentFiles.Clear(); AgentUpdateFiles(); return Task.CompletedTask;
+        }), send);
+        for (var row = 0; row < 5; row++)
+            mailAgentPage.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        var content = new UIElement[] { top, Row(agentMailbox, agentReport),
+            agentScroll, Stack(agentFileLabel, agentQuestion, actions), agentStatus };
+        for (var row = 0; row < content.Length; row++) {
+            Grid.SetRow(content[row], row); mailAgentPage.Children.Add(content[row]);
+        }
+        agentQuestion.KeyDown += async (_, e) => {
+            if (!chatEnterToSendSetting.IsOn || e.Key != Windows.System.VirtualKey.Enter
+                || Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
+                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            e.Handled = true;
+            await AgentUi(SendAgentMessage);
+        };
+    }
+
+    void AgentUpdateFiles() => agentFileLabel.Text = string.Join(" · ", agentFiles.Select(path => Path.GetFileName(path)));
+    async Task RefreshAgent()
+    {
+        var previousMailbox = agentMailbox.SelectedItem?.ToString();
+        var previousReport = SelectedAgentReport();
+        agentCatalog = await AgentCall("list");
+        var conversations = AgentItems(agentCatalog, "conversations").ToArray();
+        changingAgentSelection = true;
+        try {
+            agentConversation.Items.Clear();
+            foreach (var conversation in conversations) agentConversation.Items.Add(JsonText(conversation, "title"));
+            var index = Array.FindIndex(conversations, conversation => JsonText(conversation, "id") == agentId);
+            agentConversation.SelectedIndex = index >= 0 ? index : conversations.Length > 0 ? 0 : -1;
+            agentId = agentConversation.SelectedIndex >= 0 ? JsonText(conversations[agentConversation.SelectedIndex], "id") : "";
+            agentMailbox.Items.Clear(); agentReport.Items.Clear();
+            var any = AT("全部邮箱", "All mailboxes", "Todos los buzones");
+            agentMailbox.Items.Add(any);
+            foreach (var mailbox in AgentItems(agentCatalog, "mailboxes")) agentMailbox.Items.Add(mailbox.ToString());
+            agentMailbox.SelectedItem = previousMailbox ?? any;
+            if (agentMailbox.SelectedIndex < 0) agentMailbox.SelectedIndex = 0;
+            RefreshAgentReports(previousReport);
+        }
+        finally { changingAgentSelection = false; }
+        await LoadAgentConversation();
+    }
+
+    void RefreshAgentReports(string? previousReport)
+    {
+        var mailbox = agentMailbox.SelectedIndex > 0 ? agentMailbox.SelectedItem?.ToString() : null;
+        agentAvailableReports = AgentItems(agentCatalog, "reports").Where(report =>
+            mailbox == null || string.Equals(JsonText(report, "mailbox"), mailbox, StringComparison.OrdinalIgnoreCase)).ToArray();
+        agentReport.Items.Clear();
+        var none = AT("不指定邮件", "No specific email", "Sin correo específico");
+        agentReport.Items.Add(none);
+        foreach (var report in agentAvailableReports)
+            agentReport.Items.Add(JsonText(report, "title") + " · " + JsonText(report, "mailbox"));
+        agentReport.SelectedIndex = Array.FindIndex(agentAvailableReports, report => JsonText(report, "path") == previousReport) + 1;
+    }
+
+    async Task LoadAgentConversation()
+    {
+        var id = agentId;
+        if (id.Length == 0) { agentTranscript.Children.Clear(); return; }
+        var result = await AgentCall("history", ("id", id));
+        if (id == agentId) RenderAgentConversation(result, id);
+    }
+
+    string SelectedAgentReport() => agentReport.SelectedIndex > 0
+        ? JsonText(agentAvailableReports[agentReport.SelectedIndex - 1], "path") : "";
+
+    async Task SendAgentMessage()
+    {
+        var question = agentQuestion.Text.Trim();
+        if (agentSending || (question.Length == 0 && agentFiles.Count == 0)) return;
+        agentSending = true;
+        try {
+            if (agentId.Length == 0) {
+                agentId = JsonText(await AgentCall("create"), "id");
+                await RefreshAgent();
+            }
+            var id = agentId;
+            var files = agentFiles.ToArray();
+            agentStatus.Text = AT("正在等待 AI 回复…", "Waiting for AI…", "Esperando respuesta de la IA…");
+            var result = await AgentCall("send", ("id", id), ("text", question), ("files", files),
+                ("mailbox", agentMailbox.SelectedIndex > 0 ? agentMailbox.SelectedItem?.ToString() : ""),
+                ("report", SelectedAgentReport()));
+            if (agentQuestion.Text.Trim() == question) agentQuestion.Text = "";
+            agentFiles.RemoveAll(path => files.Contains(path)); AgentUpdateFiles();
+            if (id == agentId) RenderAgentConversation(result, id);
+        }
+        finally {
+            agentSending = false;
+            agentStatus.Text = "";
+        }
+    }
+
+    void RenderAgentConversation(JsonElement result, string id)
+    {
+        agentTranscript.Children.Clear();
+        if (result.TryGetProperty("compressed", out var compressed) && compressed.ValueKind == JsonValueKind.True)
+            agentTranscript.Children.Add(Note(AT("较早的上下文已压缩。完整聊天记录仍保存在本机。", "Earlier context was compacted. Full history remains on this device.", "Se resumió el contexto anterior. El historial completo sigue en este dispositivo.")));
+        foreach (var message in AgentItems(result, "messages")) {
+            var isUser = JsonText(message, "role") == "user";
+            var role = isUser ? AT("你", "You", "Tú") : AgentLabel;
+            var body = JsonText(message, "content");
+            if (body.Length == 0) body = JsonText(message, "text");
+            var fileNames = AgentItems(message, "files").Select(file => JsonText(file, "name")).ToArray();
+            var content = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+            content.Show(body, !isUser);
+            var card = Stack(Heading(role), content);
+            if (fileNames.Length > 0) card.Children.Add(Note(string.Join(" · ", fileNames)));
+            agentTranscript.Children.Add(Card(card));
+        }
+        if (result.TryGetProperty("proposal", out var proposal) && proposal.ValueKind == JsonValueKind.Object) {
+            var header = JsonText(proposal, "kind") switch {
+                "send" => AT("发送邮件", "Send email", "Enviar correo"),
+                "trash" => AT("移至垃圾箱", "Move to Trash", "Mover a la papelera"),
+                "workspace_create" => AT("新建文件夹", "Create folder", "Crear carpeta"),
+                "workspace_rename" => AT("移动或重命名", "Move or rename", "Mover o renombrar"),
+                "workspace_delete" => AT("删除工作区项目", "Delete workspace item", "Eliminar elemento"),
+                "report_grouping" => AT("调整报告树", "Reorganize report tree", "Reorganizar informes"),
+                _ => ""
+            };
+            var details = new[] {
+                (AT("邮箱", "Mailbox", "Buzón"), "mailbox"),
+                (AT("发件人", "Sender", "Remitente"), "sender"),
+                (AT("收件人", "Recipient", "Destinatario"), "recipient"),
+                (AT("主题", "Subject", "Asunto"), "subject"),
+                (AT("原位置", "Source", "Origen"), "path"),
+                (AT("新位置", "Destination", "Destino"), "destination"),
+                (AT("正文", "Body", "Mensaje"), "body"),
+                (AT("分组", "Grouping", "Agrupación"), "grouping")
+            };
+            var lines = details.Select(pair => (pair.Item1, JsonText(proposal, pair.Item2)))
+                .Where(pair => pair.Item2.Length > 0).Select(pair => $"{pair.Item1}: {pair.Item2}");
+            var preview = string.Join("\n\n", lines);
+            if (header.Length > 0) {
+                var accept = AgentButton(AT("确认执行", "Confirm action", "Confirmar acción"), async () => {
+                    if (!await AgentConfirm(header, preview)) return;
+                    var applied = await AgentCall("confirm", ("id", id), ("proposal_id", JsonText(proposal, "id")), ("confirmed", true));
+                    if (id == agentId) RenderAgentConversation(applied, id);
+                    if (JsonText(proposal, "kind") == "report_grouping") {
+                        SetReportGrouping(applied);
+                        reportTree.IsChecked = AgentItems(applied, "levels").Any();
+                        await bridge.Call("report_view", new { report_tree = reportTree.IsChecked == true });
+                        await Refresh();
+                    }
+                });
+                agentTranscript.Children.Add(Card(Stack(Heading(header), new TextBlock {
+                    Text = preview, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
+                }, accept)));
+            }
+        }
+        agentScroll.UpdateLayout();
+        agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
+    }
+
+    void SetReportGrouping(JsonElement view)
+    {
+        var levels = AgentItems(view, "levels").Select(level => level.GetString())
+            .Where(level => level is "mailbox" or "date" or "sender").Distinct().ToArray();
+        reportGrouping = levels.Length == 0 ? DefaultReportGrouping : levels.Cast<string>().ToArray();
+        reportTreePath.Clear();
+    }
+
+    async Task<string?> AgentInput(string title, string initial = "")
+    {
+        var field = new TextBox { Text = initial };
+        var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Title = title, Content = field,
+            PrimaryButtonText = AT("保存", "Save", "Guardar"), CloseButtonText = AT("取消", "Cancel", "Cancelar") };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary && field.Text.Trim().Length > 0 ? field.Text.Trim() : null;
+    }
+
+    async Task<bool> AgentConfirm(string title, string message)
+    {
+        var content = new ScrollViewer { MaxHeight = 410, Content = new TextBlock {
+            Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
+        } };
+        var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Title = title, Content = content,
+            PrimaryButtonText = AT("确认", "Confirm", "Confirmar"), CloseButtonText = AT("取消", "Cancel", "Cancelar"),
+            DefaultButton = ContentDialogButton.Close };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    async Task ShowAgentWorkspace()
+    {
+        var folderPath = "";
+        while (true) {
+            var result = await AgentCall("workspace");
+            var basePath = JsonText(result, "path");
+            var entries = AgentItems(result, "entries").Where(item =>
+                string.Equals(Path.GetDirectoryName(JsonText(item, "path").Replace('/', Path.DirectorySeparatorChar)) ?? "",
+                    folderPath.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)).ToArray();
+            var choices = new ListView { MinHeight = 90, MaxHeight = 320 };
+            foreach (var item in entries) choices.Items.Add((item.GetProperty("is_dir").GetBoolean() ? "▸ " : "    ") + JsonText(item, "name"));
+            if (entries.Length > 0) choices.SelectedIndex = 0;
+            var operations = new ComboBox { Header = AT("操作", "Action", "Acción"), SelectedIndex = 0 };
+            foreach (var name in new[] {
+                AT("打开所选文件夹或文件所在目录", "Open selected folder or file location", "Abrir carpeta seleccionada o ubicación del archivo"),
+                AT("上一级", "Parent folder", "Carpeta superior"),
+                AT("新建文件夹", "New folder", "Nueva carpeta"),
+                AT("重命名", "Rename", "Renombrar"),
+                AT("删除", "Delete", "Eliminar"),
+                AT("导入文件", "Import files", "Importar archivos"),
+                AT("保存所选报告", "Save selected report", "Guardar informe"),
+                AT("保存所选邮件原文", "Save selected original email", "Guardar correo original"),
+                AT("更改工作区位置", "Move workspace", "Mover espacio de trabajo"),
+                AT("在资源管理器中打开", "Show in File Explorer", "Mostrar en el Explorador")
+            }) operations.Items.Add(name);
+            operations.SelectedIndex = 0;
+            var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
+                Title = AT("工作区", "Workspace", "Espacio de trabajo"),
+                Content = Stack(Note(Path.Combine(basePath, folderPath)), choices, operations),
+                PrimaryButtonText = AT("执行", "Run", "Ejecutar"), CloseButtonText = AT("关闭", "Close", "Cerrar") };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var selection = choices.SelectedIndex >= 0 ? entries[choices.SelectedIndex] : default;
+            var itemPath = selection.ValueKind != JsonValueKind.Undefined ? JsonText(selection, "path") : "";
+            string Inside(string name) => folderPath.Length == 0 ? name : folderPath + "/" + name;
+            switch (operations.SelectedIndex) {
+                case 0:
+                    if (itemPath.Length == 0) break;
+                    if (selection.GetProperty("is_dir").GetBoolean()) folderPath = itemPath;
+                    else Open(Path.Combine(basePath, folderPath));
+                    break;
+                case 1: folderPath = Path.GetDirectoryName(folderPath)?.Replace('\\', '/') ?? ""; break;
+                case 2:
+                    var newName = await AgentInput(AT("新建文件夹", "New folder", "Nueva carpeta"));
+                    if (newName != null) await AgentCall("workspace_create", ("path", Inside(newName)));
+                    break;
+                case 3:
+                    if (itemPath.Length == 0) break;
+                    var rename = await AgentInput(AT("重命名", "Rename", "Renombrar"), Path.GetFileName(itemPath));
+                    if (rename != null) await AgentCall("workspace_rename", ("path", itemPath), ("destination", Inside(rename)));
+                    break;
+                case 4:
+                    if (itemPath.Length > 0 && await AgentConfirm(AT("删除工作区项目", "Delete workspace item", "Eliminar elemento"), itemPath))
+                        await AgentCall("workspace_delete", ("path", itemPath), ("confirmed", true));
+                    break;
+                case 5:
+                    var files = new Windows.Storage.Pickers.FileOpenPicker();
+                    WinRT.Interop.InitializeWithWindow.Initialize(files, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                    files.FileTypeFilter.Add("*");
+                    var picked = await files.PickMultipleFilesAsync();
+                    if (picked.Count > 0) await AgentCall("workspace_import", ("path", folderPath), ("files", picked.Select(item => item.Path).ToArray()));
+                    break;
+                case 6:
+                case 7:
+                    var report = SelectedAgentReport();
+                    if (report.Length > 0) await AgentCall("workspace_store", ("path", folderPath), ("report", report),
+                        ("kind", operations.SelectedIndex == 6 ? "report" : "original"));
+                    else agentStatus.Text = AT("请先在聊天页选择一封邮件。", "Select an email in the chat first.", "Elige un correo en el chat.");
+                    break;
+                case 8:
+                    var picker = new Windows.Storage.Pickers.FolderPicker();
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                    picker.FileTypeFilter.Add("*");
+                    var destination = await picker.PickSingleFolderAsync();
+                    if (destination != null) await AgentCall("workspace_migrate", ("destination", destination.Path));
+                    folderPath = "";
+                    break;
+                case 9: Open(Path.Combine(basePath, folderPath)); break;
+            }
+        }
+    }
+}

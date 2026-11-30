@@ -47,8 +47,8 @@ def command(path, args):
 
 
 @localized
-def complete(base='', model='', key='', messages=(), stop=None, *, cli_path='', on_delta=None):
-    # base/model/key are intentionally unused: configuration and credentials belong to dsh.
+def complete(base='', model='', key='', messages=(), stop=None, *, cli_path='', reasoning_effort='', on_delta=None):
+    # Credentials remain in the installed Harness.
     if stop is not None and stop.is_set():
         raise RuntimeError(_t('分析已停止，邮件将在下次重试。'))
     system = '\n\n'.join(m['content'] for m in messages if m['role'] == 'system')
@@ -69,6 +69,13 @@ def complete(base='', model='', key='', messages=(), stop=None, *, cli_path='', 
         rows.append({'id': 'system-prompt', 'config': {
             'includeHarnessIdentity': False, 'includeRuntimeContext': False,
             'personaPrefix': system}})
+        if model or reasoning_effort:
+            selection = {'id': 'main'}
+            if model:
+                selection['model'] = model
+            if reasoning_effort in ('off', 'low', 'high', 'max'):
+                selection['reasoningEffort'] = reasoning_effort
+            rows.append({'id': 'agent-loop', 'config': {'agents': [selection]}})
         patch.write_text(json.dumps(rows, ensure_ascii=False), encoding='utf-8')
         argv = command(cli_path, ['--profile', 'headless', '--patch', str(patch), '--json'])
         if on_delta is not None:

@@ -174,7 +174,47 @@ def remove_shortcuts(folder, places=None):
         pythoncom.CoUninitialize()
 
 
-def clear_user_data(data, keep_configuration=False, keep_report_metadata=False):
+def workspace_manifest(data):
+    manifest = Path(data) / 'mail_agent_workspace.json'
+    if manifest.is_symlink() or getattr(manifest, 'is_junction', lambda: False)():
+        return {}
+    try:
+        state = json.loads(manifest.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def remove_workspace_entries(state, excluded_roots):
+    """Apply the manifest only to entries inside the recorded external workspace."""
+    raw = state.get('path')
+    names = state.get('owned_entries', [])
+    if not isinstance(raw, str) or not isinstance(names, list):
+        return
+    root = Path(raw)
+    def linked(path):
+        return path.is_symlink() or getattr(path, 'is_junction', lambda: False)()
+    if not root.is_absolute() or root.parent == root or any(linked(path) for path in (root, *root.parents)):
+        raise OSError('The MailAgent workspace path cannot be safely removed.')
+    root = root.resolve()
+    if any(root.is_relative_to(path) or path.is_relative_to(root) for path in excluded_roots):
+        raise OSError('The MailAgent workspace overlaps another application or data directory.')
+    entries = []
+    for name in names:
+        if not isinstance(name, str) or not name or Path(name).name != name or name in ('.', '..') or ':' in name or '\\' in name:
+            raise ValueError('The MailAgent workspace manifest contains an invalid name.')
+        entry = root / name
+        if linked(entry) or (entry.is_dir() and any(linked(item) for item in entry.rglob('*'))):
+            raise OSError('The MailAgent workspace contains a linked item. Remove the link and retry.')
+        entries.append(entry)
+    for entry in entries:
+        if entry.is_dir():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink(missing_ok=True)
+
+
+def clear_user_data(data, keep_configuration=False, keep_report_metadata=False, keep_workspace=False):
     """Retain selected settings and originals belonging to preserved reports."""
     data = Path(data)
     if data.is_symlink():
@@ -185,6 +225,8 @@ def clear_user_data(data, keep_configuration=False, keep_report_metadata=False):
     keep = {'config.json', 'secret.bin', 'mail-secrets', 'api-keys'} if keep_configuration else set()
     if keep_report_metadata:
         keep.add('report_metadata')
+    if keep_workspace:
+        keep.add('mail_agent_workspace.json')
     for path in data.iterdir():
         junction = hasattr(path, 'is_junction') and path.is_junction()
         if path.name in keep and not path.is_symlink() and not junction:
@@ -213,7 +255,7 @@ def clear_user_data(data, keep_configuration=False, keep_report_metadata=False):
             path.rmdir()
         else:
             path.unlink()
-    if not keep_configuration and not keep_report_metadata:
+    if not keep_configuration and not keep_report_metadata and not keep_workspace:
         data.rmdir()
     else:
         try:
@@ -223,7 +265,7 @@ def clear_user_data(data, keep_configuration=False, keep_report_metadata=False):
 
 
 def cleanup_installation(folder, data, delete_saved_reports, progress, registry_name='BensonMail', shortcut_places=None,
-                         keep_configuration=False):
+                         keep_configuration=False, delete_workspace=False):
     from . import platform_windows as platform
     folder = installation(folder)
     if Path(sys.executable).resolve().is_relative_to(folder):
@@ -233,6 +275,14 @@ def cleanup_installation(folder, data, delete_saved_reports, progress, registry_
         config = json.loads((data / 'config.json').read_text(encoding='utf-8'))
     except (OSError, ValueError):
         config = {}
+    workspace = workspace_manifest(data)
+    raw_workspace = workspace.get('path') or config.get('mail_agent_workspace_dir')
+    if isinstance(raw_workspace, str) and raw_workspace:
+        workspace_root = Path(raw_workspace).resolve()
+        if workspace_root.is_relative_to(folder) or workspace_root.is_relative_to(data.resolve()):
+            raise OSError('Move the MailAgent workspace outside the application and data directories before uninstalling.')
+    if delete_workspace and workspace.get('owned_entries'):
+        remove_workspace_entries(workspace, (folder, data.resolve()))
     if delete_saved_reports and config.get('output_dir'):
         progress('正在删除选中的邮件报告…')
         remove_reports(config['output_dir'], data)
@@ -273,11 +323,12 @@ def cleanup_installation(folder, data, delete_saved_reports, progress, registry_
     remove_shortcuts(folder, shortcut_places)
     progress('正在保留邮箱及 AI 配置、清理缓存…' if keep_configuration else '正在清理配置、加密密钥和缓存…')
     keep_report_metadata = not delete_saved_reports and (data / 'report_metadata').is_dir()
-    clear_user_data(data, keep_configuration, keep_report_metadata)
+    keep_workspace = bool(workspace) and not delete_workspace
+    clear_user_data(data, keep_configuration, keep_report_metadata, keep_workspace)
     progress('正在删除程序目录…')
     shutil.rmtree(folder)
     remove_empty_archive_wrapper(folder)
-    if folder.exists() or (data.exists() and not keep_configuration and not keep_report_metadata):
+    if folder.exists() or (data.exists() and not keep_configuration and not keep_report_metadata and not keep_workspace):
         raise OSError('部分目录仍然存在，请关闭占用它们的程序后重试。')
 
 
@@ -568,6 +619,7 @@ def native_cli():
     parser.add_argument('--parent-pid', type=int, default=0)
     parser.add_argument('--fixture-result')
     parser.add_argument('--delete-reports', action='store_true')
+    parser.add_argument('--delete-workspace', action='store_true')
     parser.add_argument('--keep-configuration', action='store_true')
     args = parser.parse_args()
     def emit(kind, value):
@@ -584,7 +636,8 @@ def native_cli():
                 config = json.loads((data / 'config.json').read_text(encoding='utf-8'))
             except (ValueError, OSError):
                 config = {}
-            emit('result', {'data': str(data), 'reports': config.get('output_dir', ''), 'target': str(folder)})
+            emit('result', {'data': str(data), 'reports': config.get('output_dir', ''), 'target': str(folder),
+                            'workspace': workspace_manifest(data).get('path') or config.get('mail_agent_workspace_dir', '')})
             return 0
         if args.uninstall_native == 'cleanup':
             emit('progress', '正在准备…')
@@ -612,7 +665,7 @@ def native_cli():
             cleanup_installation(folder, data, args.delete_reports, lambda text: emit('progress', text),
                                  registry_name='BensonMail-UninstallFixture' if args.fixture_result else 'BensonMail',
                                  shortcut_places=[folder.parent / 'shortcuts'] if args.fixture_result else None,
-                                 keep_configuration=args.keep_configuration)
+                                 keep_configuration=args.keep_configuration, delete_workspace=args.delete_workspace)
             emit('result', {'ok': True})
         return 0
     except Exception as error:

@@ -529,7 +529,8 @@ sealed partial class MainWindow : Window
         mailPage.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
         aiPage.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         generalPage.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
-        pageTitle.Text = index == 0 ? L.T("邮件报告") : index == 1 ? L.T("邮箱与检查") : index == 2 ? L.T("AI 服务") : L.T("通用设置");
+        mailAgentPage.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
+        pageTitle.Text = index == 0 ? L.T("邮件报告") : index == 1 ? L.T("邮箱与检查") : index == 2 ? L.T("AI 服务") : index == 4 ? AgentLabel : L.T("通用设置");
     }
     void BuildLeft()
     {
@@ -550,12 +551,12 @@ sealed partial class MainWindow : Window
         var brand = Row(new SymbolIcon(Symbol.Mail) { Margin = new Thickness(4, 0, 0, 0) },
             new TextBlock { FontFamily = MailTypography.Font, Text = L.T("邮件小秘书"), FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center });
-        foreach (var (source, symbol) in new[] { ("邮件报告", Symbol.Mail), ("邮箱与检查", Symbol.Setting), ("AI 服务", Symbol.Message), ("通用设置", Symbol.Setting) })
+        foreach (var (source, symbol) in new[] { ("邮件报告", Symbol.Mail), ("邮箱与检查", Symbol.Setting), ("AI 服务", Symbol.Message), ("通用设置", Symbol.Setting), ("邮箱智能体", Symbol.Message) })
         {
             var indicator = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2),
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 95, 184)),
                 Opacity = 0, VerticalAlignment = VerticalAlignment.Center };
-            var label = new TextBlock { FontFamily = MailTypography.Font, Text = L.T(source), VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { FontFamily = MailTypography.Font, Text = source == "邮箱智能体" ? AgentLabel : L.T(source), VerticalAlignment = VerticalAlignment.Center };
             navigationLabels.Add((source, label));
             var item = new ListViewItem { Content = Row(indicator, new SymbolIcon(symbol) { Width = 20 }, label),
                 Padding = new Thickness(8, 10, 10, 10), CornerRadius = new CornerRadius(4),
@@ -593,7 +594,8 @@ sealed partial class MainWindow : Window
         var serviceCard = Card(service, 16); Grid.SetRow(serviceCard, 1); shell.Children.Add(serviceCard);
         Grid.SetRow(pages, 2); shell.Children.Add(pages);
         pages.Padding = new Thickness(0);
-        pages.Children.Add(reportPage); pages.Children.Add(mailPage); pages.Children.Add(aiPage); pages.Children.Add(generalPage);
+        pages.Children.Add(reportPage); pages.Children.Add(mailPage); pages.Children.Add(aiPage); pages.Children.Add(generalPage); pages.Children.Add(mailAgentPage);
+        BuildMailAgent();
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         layout.Children.Add(sidebar);
@@ -603,6 +605,7 @@ sealed partial class MainWindow : Window
         provider.SelectionChanged += (_, _) => {
             var api = provider.SelectedIndex == 0;
             apiBase.Visibility = model.Visibility = apiKey.Visibility = api ? Visibility.Visible : Visibility.Collapsed;
+            cliModel.Visibility = cliReasoning.Visibility = api ? Visibility.Collapsed : Visibility.Visible;
             harnessPath.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         };
         mailSecurity.Items.Add("SSL/TLS"); mailSecurity.Items.Add("STARTTLS"); mailSecurity.SelectedIndex = 0;
@@ -673,9 +676,10 @@ sealed partial class MainWindow : Window
                 Note(L.T("Gmail 浏览器登录无需开启 IMAP；Outlook／Microsoft 365 浏览器登录需要开启 IMAP。其他邮箱按服务商要求使用密码或客户端授权码。")))),
             Card(Stack(Heading(L.T("检查频率")), interval, Action(L.T("打开运行记录"), ShowRuntimeLog)))),
             SettingsSaveBar("mail", mailSaveButton, Action(L.T("测试邮箱连接"), () => TestSavedSettings("mail")))));
-        aiPage.Children.Add(SettingsPage(Stack(Card(Stack(Heading(L.T("选择您喜欢的 AI")), provider, apiBase, model, apiKey, harnessPath,
+        aiPage.Children.Add(SettingsPage(Stack(Card(Stack(Heading(L.T("选择您喜欢的 AI")), provider, apiBase, model, apiKey, cliModel, cliReasoning, harnessPath,
             Row(Action(L.T("检测 Harness"), async () => { var found = await Call("harness_detect", new { path = harnessPath.Text }); harnessPath.Text = found.GetString() ?? ""; }), Action(L.T("浏览 Harness……"), PickHarness)),
             codexPath, Row(Action(L.T("查找 Codex"), async () => { var found = await Call("codex_detect", new { }); codexPath.Text = found.GetString() ?? ""; }), Action(L.T("浏览 Codex……"), PickCodex)),
+            Note(AT("留空使用工具默认设置。", "Leave blank to use the tool defaults.", "Deja estos campos en blanco para usar la configuración predeterminada.")),
             summaryPrompt, Row(summaryPromptReset = Action(L.Bootstrap("恢复默认", "Restore default", "Restablecer valor predeterminado"), ResetSummaryPrompt)),
             summaryPromptDescription = Note(L.Bootstrap("留空使用内置默认提示词；自定义内容会作为补充要求，并与六项报告格式一起发送给 AI。",
                 "Leave blank to use the built-in prompt. Custom text is added as extra instructions and sent with the six-section report format.",
@@ -1441,17 +1445,23 @@ sealed partial class MainWindow : Window
         RenderReportRows(selected);
         reportCount.Text = L.T($"{reportRows.Count} 封邮件");
     }
+    static readonly string[] DefaultReportGrouping = { "mailbox", "date", "sender" };
+    string[] reportGrouping = DefaultReportGrouping;
     string ReportAccount(Report report) => string.IsNullOrEmpty(report.account) ? "unknown-account" : report.account;
     string ReportSender(Report report) => "From " + (string.IsNullOrEmpty(report.sender_email) ? "unknown-sender" : report.sender_email);
     string ReportTreeLabel(int level, string name) =>
         name == MultiSummaryTreeKey ? L.Bootstrap("多选总结", "Multi-summary", "Resumen múltiple") :
         name == "unknown-account" ? L.T("未知邮箱") :
-        level == 2 && name.StartsWith("From ", StringComparison.Ordinal)
+        name.StartsWith("From ", StringComparison.Ordinal)
             ? L.T("From ") + (name == "From unknown-sender" ? L.T("未知发件人") : name[5..]) : name;
     IReadOnlyList<string> ReportTreeSegments(Report report)
     {
         if (report.is_multi_summary) return new[] { MultiSummaryTreeKey, report.day };
-        return new[] { ReportAccount(report), report.day, ReportSender(report) };
+        return reportGrouping.Select(level => level switch {
+            "mailbox" => ReportAccount(report),
+            "date" => report.day,
+            _ => ReportSender(report)
+        }).ToArray();
     }
     static bool IsReportDateFolder(string name) =>
         DateOnly.TryParseExact(name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
@@ -1460,7 +1470,7 @@ sealed partial class MainWindow : Window
     {
         var tree = reportTree.IsChecked == true;
         var multiSummaryBranch = reportTreePath.Count > 0 && reportTreePath[0] == MultiSummaryTreeKey;
-        var folderDepth = multiSummaryBranch ? 2 : 3;
+        var folderDepth = multiSummaryBranch ? 2 : reportGrouping.Length;
         var showingFolders = tree && reportTreePath.Count < folderDepth;
         reports.Items.Clear();
         reportFolderRows.Children.Clear();
@@ -1622,6 +1632,7 @@ sealed partial class MainWindow : Window
             LoadNotificationPreferences(config);
             await LoadPageDraft("mail"); await LoadPageDraft("ai"); await LoadPageDraft("general");
             var viewPreferences = await bridge.Call("report_view");
+            SetReportGrouping(viewPreferences);
             reportTree.IsChecked = viewPreferences.GetProperty("report_tree").GetBoolean();
             initialized = true;
             detail.Text = L.T("无新邮件不调用 AI。关闭窗口后会继续在托盘运行。");
@@ -1984,13 +1995,14 @@ sealed partial class MainWindow : Window
         }
         changingLanguage = true;
         try {
-            L.Apply(Content as UIElement, reports, savedMailboxes, detail, chatMessages, questionFiles, conversationStatus, senderPolicyAddresses, senderPolicyRecords, senderPolicyStatus);
-            // Keep the four persistent navigation controls tied to their source
+            L.Apply(Content as UIElement, reports, savedMailboxes, detail, agentTranscript, chatMessages, questionFiles, conversationStatus, senderPolicyAddresses, senderPolicyRecords, senderPolicyStatus);
+            // Keep the persistent navigation controls tied to their source
             // identities instead of relying on reverse lookup of translated text.
             foreach (var (source, label) in navigationLabels) {
-                label.Text = L.T(source);
+                label.Text = source == "邮箱智能体" ? AgentLabel : L.T(source);
                 label.Language = L.Locale;
             }
+            if (currentPageIndex == 4) pageTitle.Text = AgentLabel;
             ApplyFeatureLabels();
             RenderMigrationWarning();
             savedMailboxes.Header = savedMailboxes.Header is string mailboxHeader ? L.T(mailboxHeader) : savedMailboxes.Header;

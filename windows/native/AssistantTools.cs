@@ -80,7 +80,7 @@ sealed partial class MainWindow
     static object HistoryPreviewRequest(string start, string end, string mailboxId, bool applyMailPolicy) =>
         new { start, end, mailbox_id = mailboxId, apply_mail_policy = applyMailPolicy };
     static string JsonText(JsonElement item, string key, string fallback = "") =>
-        item.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null ? value.ValueKind == JsonValueKind.String ? value.GetString() ?? fallback : value.ToString() : fallback;
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null ? value.ValueKind == JsonValueKind.String ? value.GetString() ?? fallback : value.ToString() : fallback;
     void LoadNotificationPreferences(JsonElement config)
     {
         notificationsEnabled = !config.TryGetProperty("notifications_enabled", out var enabled) || enabled.GetBoolean();
