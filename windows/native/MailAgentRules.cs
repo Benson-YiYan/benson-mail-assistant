@@ -149,8 +149,9 @@ sealed partial class MainWindow
             var attachmentEditor = MailAttachmentPicker(attachments);
             var status = Note("");
             var save = new Button { Content = AT("保存草稿", "Save draft", "Guardar borrador") };
-            var editor = Stack(Note(AT("发件邮箱", "Sending mailbox", "Buzón remitente") + ": " + JsonText(draft, "mailbox")),
+            var editorContent = Stack(Note(AT("发件邮箱", "Sending mailbox", "Buzón remitente") + ": " + JsonText(draft, "mailbox")),
                 recipient, subject, body, attachmentEditor, Row(save, status));
+            var editor = new ContentControl { Content = editorContent, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             var review = new ContentDialog { XamlRoot = layout.XamlRoot,
                 Title = AT("审核邮件草稿", "Review email draft", "Revisar borrador"),
                 Content = new ScrollViewer { MaxHeight = 410, Content = editor },

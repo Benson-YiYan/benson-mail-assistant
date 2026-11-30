@@ -12,7 +12,7 @@ namespace BensonMail;
 
 sealed partial class MainWindow
 {
-    StackPanel MailAttachmentPicker(List<string> paths)
+    ContentControl MailAttachmentPicker(List<string> paths)
     {
         var files = Stack();
         var add = new Button { Content = AT("添加附件", "Add attachments", "Añadir adjuntos") };
@@ -34,7 +34,7 @@ sealed partial class MainWindow
             RefreshFiles();
         };
         RefreshFiles();
-        return Stack(add, files);
+        return new ContentControl { Content = Stack(add, files), HorizontalContentAlignment = HorizontalAlignment.Stretch };
     }
 
     async Task ReplyDraft()
