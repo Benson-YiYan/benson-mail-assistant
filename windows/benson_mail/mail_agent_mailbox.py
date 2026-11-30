@@ -2,6 +2,7 @@
 from datetime import date
 from email import policy
 from email.parser import BytesParser
+from imaplib import IMAP4
 import json
 import re
 from urllib.parse import quote
@@ -188,7 +189,7 @@ class MailboxReader:
                 folder, *pending_folders = sorted(names, key=lambda name: (name.upper() != 'INBOX', name.casefold()))
             try:
                 validity = self.select(account, client, folder)
-            except (OSError, RuntimeError, ValueError):
+            except (IMAP4.error, OSError, RuntimeError, ValueError):
                 return self.search_result(account, folder, query, since, before, pending_folders, None, [],
                                           status='folder_read_failed')
             if cursor:
@@ -210,7 +211,7 @@ class MailboxReader:
                 args = (('CHARSET', charset) if charset else ()) + tuple(criteria or ['ALL'])
                 try:
                     rows = require_ok(client.uid('search', *args), 'SEARCH')
-                except (OSError, RuntimeError, ValueError):
+                except (IMAP4.error, OSError, RuntimeError, ValueError):
                     return self.search_result(account, folder, query, since, before, pending_folders, None, [],
                                               status='folder_search_failed')
                 remaining = sorted(set((rows[0] or b'').split()), key=lambda token: int(token) if token.isdigit() else -1, reverse=True)
