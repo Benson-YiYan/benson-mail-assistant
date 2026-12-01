@@ -30,6 +30,7 @@ struct MailMenu: View {
                 openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true)
             }
         }
+        Button(T("使用指南")) { MailHelp.openQuickStart() }
         Button(T("退出邮件小秘书")) { NSApp.terminate(nil) }
     }
 }
