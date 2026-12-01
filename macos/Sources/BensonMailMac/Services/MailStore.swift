@@ -216,8 +216,10 @@ final class MailStore: ObservableObject {
                     try process.run()
                     let bytes = output.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()
-                    return String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "AI 连接测试失败。"
-                } catch { return "无法启动连接测试，请检查后台组件。" }
+                    let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if process.terminationStatus != 0 { return (text.isEmpty ? T("AI 连接测试失败。") : text) + " " + WorkerDiagnostics.processExit(process) }
+                    return text
+                } catch { return T("无法启动连接测试，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error) }
             }.value
             testingAPI = false
             apiTestResult = result.isEmpty ? "AI 连接测试失败，请检查后台组件。" : result
@@ -239,8 +241,10 @@ final class MailStore: ObservableObject {
                     try process.run()
                     let bytes = output.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()
-                    return String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "无法读取测试结果。"
-                } catch { return "无法启动邮箱连接测试，请重新安装完整应用。" }
+                    let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if process.terminationStatus != 0 { return (text.isEmpty ? T("无法读取测试结果。") : text) + " " + WorkerDiagnostics.processExit(process) }
+                    return text
+                } catch { return T("无法启动邮箱连接测试，请重新安装完整应用。") + "\n" + WorkerDiagnostics.nativeError(error) }
             }.value
             testingMailbox = false; mailboxTestResult = result.isEmpty ? "无法读取测试结果。" : result
         }
@@ -427,9 +431,12 @@ final class MailStore: ObservableObject {
                         let reply = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any]
                         let errors = reply?["errors"] as? [[String: Any]] ?? []
                         if process.terminationStatus != 0 || reply?["ok"] as? Bool != true || !errors.isEmpty {
-                            migrationError = reply?["error"] as? String ?? T("报告目录整理失败，原报告仍保留；请检查运行记录。")
+                            let message = WorkerDiagnostics.message(reply ?? [:], fallback: T("报告目录整理失败，原报告仍保留；请检查运行记录。"))
+                            migrationError = message + " " + WorkerDiagnostics.processExit(process)
                         }
-                    } catch { migrationError = T("报告目录整理失败，原报告仍保留；请检查运行记录。") }
+                    } catch {
+                        migrationError = T("报告目录整理失败，原报告仍保留；请检查运行记录。") + "\n" + WorkerDiagnostics.nativeError(error)
+                    }
                 }
                 do { try ServiceInstaller.launch(base: home); return (migrationError, nil) }
                 catch { return (migrationError, error.localizedDescription) }

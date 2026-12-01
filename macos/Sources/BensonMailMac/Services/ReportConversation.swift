@@ -170,11 +170,11 @@ final class ReportConversationStore: ObservableObject {
     private static func decode<Value: Decodable>(_ type: Value.Type, from data: Data) throws -> Value {
         guard data.count <= 40 * 1024 * 1024 else { throw Failure(message: "后台返回的数据过大，请重试。") }
         if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["ok"] as? Bool == false {
-            let message = (object["detail"] as? String) ?? (object["error"] as? String) ?? "邮件操作失败，请检查 AI 设置后重试。"
+            let message = WorkerDiagnostics.message(object, fallback: T("邮件操作失败，请检查 AI 设置后重试。"))
             throw Failure(message: message)
         }
         do { return try JSONDecoder().decode(type, from: data) }
-        catch { throw Failure(message: "无法读取后台返回的结果，请更新软件后重试。") }
+        catch { throw Failure(message: T("无法读取后台返回的结果，请更新软件后重试。") + " [WORKER_INVALID_RESPONSE]") }
     }
     private static func runWorker(base: URL, arguments: [String]) async throws -> Data {
         let executable = ServiceInstaller.worker
@@ -184,13 +184,13 @@ final class ReportConversationStore: ObservableObject {
             process.arguments = ["--home", base.path] + arguments
             process.standardOutput = output; process.standardError = FileHandle.nullDevice
             do { try process.run() }
-            catch { throw Failure(message: "无法启动邮件操作，请检查后台组件。") }
+            catch { throw Failure(message: T("无法启动邮件操作，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error)) }
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             if process.terminationStatus != 0 {
-                if let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
-                   let message = (object["detail"] as? String) ?? (object["error"] as? String) { throw Failure(message: message) }
-                throw Failure(message: "邮件操作失败，请检查 AI 设置后重试。")
+                let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] ?? [:]
+                let message = WorkerDiagnostics.message(object, fallback: T("邮件操作失败，请检查 AI 设置后重试。"))
+                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process))
             }
             return bytes
         }.value

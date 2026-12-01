@@ -19,6 +19,28 @@ import ai_api
 from mail_prompt import ANALYSIS_PROMPT
 
 class APIMailTests(unittest.TestCase):
+    def test_provider_identifiers_are_preserved_without_response_or_credentials(self):
+        import io
+        from contextlib import nullcontext
+
+        code = 'Provider-Quota.v2:FullSuffix_' + 'x' * 80
+        secret = 'DONT-PUBLISH-THIS-KEY'
+        details = {'error': {'code': code, 'type': secret, 'status': 71234,
+                             'message': 'DO-NOT-LEAK-FREE-FORM-TEXT'}}
+        for status in (429, 200):
+            with self.subTest(status=status):
+                raw = io.BytesIO(json.dumps(details).encode())
+                failure = urllib.error.HTTPError('https://example.invalid', status, 'Rejected', {}, raw)
+                outcome = {'side_effect': failure} if status != 200 else {'return_value': nullcontext(raw)}
+                with patch('urllib.request.OpenerDirector.open', **outcome), self.assertRaises(RuntimeError) as error:
+                    ai_api.complete('https://example.invalid/v1', 'model', secret, [])
+                text = str(error.exception)
+                self.assertIn(f'HTTP={status}', text)
+                self.assertIn('provider.code=' + code + ';', text)
+                self.assertIn('provider.status=71234', text)
+                self.assertNotIn(secret, text)
+                self.assertNotIn('DO-NOT-LEAK', text)
+
     def test_connection_failures_explain_the_cause_without_credentials(self):
         secret = 'synthetic-key/with+symbols'
         cases = [
@@ -55,7 +77,7 @@ class APIMailTests(unittest.TestCase):
         self.assertIn('OSError', text)
         self.assertLessEqual(len(text.split('OSError: ', 1)[1]), 500)
 
-    def test_http_failures_do_not_read_or_expose_response_bodies(self):
+    def test_http_failures_do_not_expose_unstructured_response_bodies(self):
         body = io.BytesIO(b'PRIVATE_RESPONSE_BODY Authorization: Bearer private')
         failure = urllib.error.HTTPError('https://example.invalid', 401, 'Denied', {}, body)
         with patch('urllib.request.OpenerDirector.open', side_effect=failure):

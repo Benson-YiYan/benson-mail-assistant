@@ -177,9 +177,9 @@ sealed class Bridge : IDisposable
                 lock (gate) { pending.Remove(key, out source); }
                 if (root.GetProperty("ok").GetBoolean())
                     source?.TrySetResult(root.GetProperty("result").Clone());
-                else source?.TrySetException(new InvalidOperationException(root.GetProperty("error").GetString()));
+                else source?.TrySetException(new InvalidOperationException(WorkerDiagnostics.Message(root, L.T("操作失败，请重试。"))));
             }
-            throw new IOException(L.T("邮件后台已退出，请重新打开程序。"));
+            throw new IOException(L.T("邮件后台已退出，请重新打开程序。") + " " + WorkerDiagnostics.Exit(process));
         }
         catch (Exception e)
         {
@@ -1019,27 +1019,30 @@ sealed partial class MainWindow : Window
             await process.WaitForExitAsync(cancellationToken);
             _ = await stderr;
             var output = await stdout;
-            if (output.Length > 65536) throw new InvalidOperationException(L.T("OAuth 登录工具返回的数据过大。"));
+            if (output.Length > 65536 && process.ExitCode == 0)
+                throw new InvalidOperationException(L.T("OAuth 登录工具返回的数据过大。") + " [OAUTH_RESPONSE_TOO_LARGE]");
             using var document = JsonDocument.Parse(output);
             var response = document.RootElement;
-            if (process.ExitCode != 0) {
-                var message = JsonText(response, "error");
-                throw new InvalidOperationException(message.Length > 0 ? message : L.T("OAuth 登录失败。"));
+            if (process.ExitCode != 0 || (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)) {
+                var message = WorkerDiagnostics.Message(response, L.T("OAuth 登录失败。"));
+                throw new InvalidOperationException(message + " " + WorkerDiagnostics.Exit(process));
             }
             if (!IsManagedOAuthBundle(response, binding))
-                throw new InvalidOperationException(L.T("OAuth 登录返回的邮箱与所填地址不一致；没有保存凭据。"));
+                throw new InvalidOperationException(L.T("OAuth 登录返回的邮箱与所填地址不一致；没有保存凭据。") + " [OAUTH_BINDING_MISMATCH]");
             return response.GetRawText();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
             throw;
         }
-        catch (JsonException) {
-            throw new InvalidOperationException(L.T("OAuth 登录工具返回了无法识别的结果。"));
+        catch (JsonException error) {
+            throw new InvalidOperationException(L.T("OAuth 登录工具返回了无法识别的结果。") +
+                " " + WorkerDiagnostics.Exit(process) + " " + WorkerDiagnostics.NativeCode(error), error);
         }
         catch (InvalidOperationException) { throw; }
-        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) {
-            throw new InvalidOperationException(L.T("无法启动或读取 OAuth 登录工具，请重新安装完整应用。"));
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception) {
+            throw new InvalidOperationException(L.T("无法启动或读取 OAuth 登录工具，请重新安装完整应用。") +
+                " " + WorkerDiagnostics.NativeCode(error), error);
         }
     }
     void CancelMainOAuthLogin()
@@ -1049,7 +1052,7 @@ sealed partial class MainWindow : Window
     void EnsureManagedOAuthBinding(string credential, OAuthMailboxBinding binding)
     {
         if (!IsManagedOAuthBundle(credential, binding))
-            throw new InvalidOperationException(L.T("OAuth 登录返回的邮箱与所填地址不一致；没有保存凭据。"));
+            throw new InvalidOperationException(L.T("OAuth 登录返回的邮箱与所填地址不一致；没有保存凭据。") + " [OAUTH_BINDING_MISMATCH]");
     }
     static bool IsManagedOAuthBundle(JsonElement root, OAuthMailboxBinding binding) =>
         root.ValueKind == JsonValueKind.Object && SupportsManagedOAuth(binding.Provider) &&

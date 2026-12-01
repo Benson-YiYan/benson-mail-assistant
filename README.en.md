@@ -167,6 +167,8 @@ After an update downloads and passes SHA256 verification, the app asks whether t
 
 Email questions: AI replies are rendered as Markdown, including headings, paragraphs, nested lists, block quotes, tables, code blocks, links and common inline formatting.
 
+When troubleshooting, copy the full error. Where available, error messages and runtime logs retain the failing stage, HTTP status, provider error codes, and system error codes. Credentials are excluded.
+
 ## Windows features
 
 Historical-mail summaries include mailbox and date selection, subject/sender search, individual selection, Select all, Select none and Select all current search results. Mail rules are enabled by default. Candidates scroll separately while counts remain visible.

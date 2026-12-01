@@ -12,6 +12,10 @@ from benson_mail.mailbox_config import connect, MailConnectionError, redact_mail
 from benson_mail.core import Service
 from benson_mail.bridge import Controller
 
+from benson_mail.gmail_api import GmailAPIError
+from benson_mail.mailbox_config import gmail_connection_error
+from benson_mail.oauth_client import _network_detail, _safe_error
+
 CONFIG = {'account':'demo@example.invalid', 'host':'imap.example.invalid'}
 SECRET = 'SYNTHETIC-pA\\ss"密钥'
 
@@ -25,6 +29,27 @@ def client():
 
 
 class MailDiagnosticTests(unittest.TestCase):
+    def test_gmail_preserves_all_codes_without_server_text(self):
+        error = GmailAPIError(403, json.dumps({'error': {
+            'status': 'PERMISSION_DENIED', 'message': SECRET,
+            'details': [{'reason': 'SERVICE_DISABLED'}, {'reason': 'New.Provider_Code-42'}],
+            'errors': [{'reason': 'accessNotConfigured'}, {'reason': 'should not leak'}],
+        }}))
+        message = str(gmail_connection_error('messages.list', error))
+        for code in ('403', 'PERMISSION_DENIED', 'SERVICE_DISABLED', 'New.Provider_Code-42', 'accessNotConfigured'):
+            self.assertIn(code, message)
+        self.assertNotIn(SECRET, message)
+        self.assertNotIn('should not leak', message)
+        self.assertIn('messages.list', message)
+
+    def test_codes_survive_network_and_imap_diagnostics(self):
+        from urllib.error import URLError
+        error = OSError(12345, SECRET)
+        error.winerror = 10060
+        self.assertEqual(_network_detail(URLError(error)), '[OSError; errno=12345; winerror=10060]')
+        self.assertEqual(_safe_error('provider.New_Code-42'), 'provider.New_Code-42')
+        self.assertIn('[AUTHENTICATIONFAILED]', redact_mail_error('x' * 1250 + ' [AUTHENTICATIONFAILED]', SECRET))
+
     def failing(self, error, method='login', config=None):
         remote = client(); getattr(remote, method).side_effect = error
         with patch('benson_mail.mailbox_config.imaplib.IMAP4_SSL', return_value=remote):

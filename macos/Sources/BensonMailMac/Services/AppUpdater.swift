@@ -123,7 +123,7 @@ struct MailUpdate: Equatable {
             if manual {
                 status = "检查更新失败，请检查网络后重试。"
                 if let network = error as? URLError { detail = "网络错误代码：" + String(network.errorCode) + " · " + network.localizedDescription }
-                else { detail = error.localizedDescription }
+                else { detail = WorkerDiagnostics.nativeError(error) }
             }
         }
     }
@@ -152,7 +152,7 @@ struct MailUpdate: Equatable {
                 // Retain only package-scoped resume data for an explicit retry/relaunch.
                 workspace = nil; downloaded = nil
                 if (error as? URLError)?.code == .cancelled { status = "下载已取消。" }
-                else { status = "下载失败，可重试。"; detail = error.localizedDescription }
+                else { status = "下载失败，可重试。"; detail = WorkerDiagnostics.nativeError(error) }
             }
             downloading = false; transfer = nil
             if downloaded != nil { confirmInstall() }
@@ -237,7 +237,7 @@ struct MailUpdate: Equatable {
                     }.value
                 }
                 if paused { try? store.restoreAfterUpdate(wasEnabled); store.startWorker() }
-                installing = false; status = "更新安装失败，原应用已保留。"; detail = error.localizedDescription
+                installing = false; status = "更新安装失败，原应用已保留。"; detail = WorkerDiagnostics.nativeError(error)
             }
         }
     }

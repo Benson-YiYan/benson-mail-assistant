@@ -519,11 +519,13 @@ class Service:
                 self.callback({'status':'运行中','detail':_t('检查完成；等待新邮件，空检查不调用 AI', self.config.get('ui_language', 'zh')),'check_done':True})
             except Exception as error:
                 from .assistant_tools import record_diagnostic
+                from .ai_api import AIDiagnosticError, AIConfigurationError, ContextLengthError
+                safe_detail = isinstance(error, (MailConnectionError, AIDiagnosticError, AIConfigurationError, ContextLengthError))
                 try: record_diagnostic(self.root.parent, 'mail_check', error)
                 except Exception: pass
                 # Connection errors are sanitized at the credential boundary; other errors retain the safe fallback.
-                detail = str(error) if isinstance(error, MailConnectionError) else _t('连接或分析失败。请测试连接；未完成邮件会自动重试。', self.config.get('ui_language', 'zh'))
-                self.callback({'status':'需要检查','detail':detail,'check_done':True})
+                detail = str(error) if safe_detail else _t('连接或分析失败。请测试连接；未完成邮件会自动重试。', self.config.get('ui_language', 'zh')) + f' [MAIL_CHECK_FAILED; {type(error).__name__}]'
+                self.callback({'status':'需要检查','detail':detail,'check_done':True, '_diagnostic': detail if safe_detail else ''})
             if self.cancel.is_set(): break
             self.wake.wait(self.config.get('interval',60))
         self.callback({'status':'已暂停','detail':_t('下次开始时会补查暂停期间的新邮件', self.config.get('ui_language', 'zh'))})

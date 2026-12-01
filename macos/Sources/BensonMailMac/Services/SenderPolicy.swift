@@ -221,10 +221,9 @@ final class SenderPolicyStore: ObservableObject {
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             guard process.terminationStatus == 0 else {
-                if let value = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] {
-                    throw Failure(message: (value["detail"] as? String) ?? (value["error"] as? String) ?? "邮件规则操作失败，请重试。")
-                }
-                throw Failure(message: "邮件规则操作失败，请重试。")
+                let value = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] ?? [:]
+                let message = WorkerDiagnostics.message(value, fallback: T("邮件规则操作失败，请重试。"))
+                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process))
             }
             return bytes
         }.value

@@ -15,14 +15,43 @@ import urllib.request
 from .runtime_i18n import _LANGUAGE
 from .context_budget import ContextLengthError, is_context_error
 
+class AIDiagnosticError(RuntimeError):
+    """User-facing AI failure with sanitized diagnostics."""
+
+
+class AIConfigurationError(ValueError):
+    """User-facing AI configuration failure."""
+
+
 MAX_RESPONSE = 4 * 1024 * 1024
 
 
-def _context_length_error(safe_to_retry=True):
+def _context_length_error(safe_to_retry=True, diagnostic=""):
     message = {'en': 'The AI provider rejected the request because it exceeds the model context window.',
                'es': 'El proveedor de IA rechazó la solicitud porque supera la ventana de contexto del modelo.'
                }.get(_LANGUAGE.get(), '请求超过模型的上下文窗口，AI 服务商拒绝了请求。')
-    return ContextLengthError(message + ' [AI_CONTEXT_LENGTH]', safe_to_retry=safe_to_retry)
+    return ContextLengthError(message + ' [AI_CONTEXT_LENGTH]' + diagnostic, safe_to_retry=safe_to_retry)
+
+
+def _provider_diagnostic(payload, key='', http_status=None):
+    """Report structured identifiers, never the provider's free-form error text."""
+    details = [f'HTTP={http_status}'] if http_status is not None else []
+    error = payload.get('error') if isinstance(payload, dict) else None
+    if isinstance(error, dict):
+        secret = key.strip()
+        for field in ('code', 'type', 'status'):
+            value = error.get(field)
+            if type(value) is int:
+                value = str(value)
+            if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}', value):
+                continue
+            if (secret and any(candidate.lower() in value.lower() for candidate in
+                               (secret, urllib.parse.quote(secret, safe='')))) or re.match(
+                                   r'(?i)(?:sk-|rk-|pk-|gh[pousr]_|github_pat_|AIza|eyJ)', value):
+                continue
+            details.append(f'provider.{field}={value}')
+    return ' [' + '; '.join(details) + ']' if details else ''
+
 
 def tls_context():
     """Use native Windows chain building plus bundled public trust roots."""
@@ -66,22 +95,33 @@ def connection_error(error, key):
         for secret in (key.strip(), urllib.parse.quote(key.strip(), safe=''), urllib.parse.quote_plus(key.strip()), json.dumps(key.strip())[1:-1]):
             detail = detail.replace(secret, _t('[已隐藏密钥]'))
     detail = re.sub(r'https?://\S+', _t('[地址已隐藏]'), detail)
-    detail = re.sub(r'(?i)(bearer\s+|(?:api[_-]?key|token|authorization)\s*[=:]\s*)\S+',
+    detail = re.sub(r'(?i)authorization\s*["\']?\s*[=:][^\r\n]*', _t('[授权头已隐藏]'), detail)
+    detail = re.sub(r'(?i)(bearer\s+|(?:api[_-]?key|token|authorization)\s*["\']?\s*[=:]\s*["\']?)\S+',
                     _t(r'\1[已隐藏]'), detail)
     detail = ' '.join(detail.split())[:500]
-    native = getattr(reason, 'errno', None)
-    suffix = f' [{code}' + (f'; OS={native}' if native is not None else '') + ']'
+    fields = [code]
+    for name, label in (('errno', 'OS'), ('winerror', 'Win32'), ('verify_code', 'TLS')):
+        native = getattr(reason, name, None)
+        if type(native) is int:
+            fields.append(f'{label}={native}')
+    suffix = ' [' + '; '.join(fields) + ']'
+
     return (_t('AI 接口%s。\n具体原因：%s: %s') % (hint, type(reason).__name__, detail)) + suffix
 
 @localized
 def endpoint(base):
     base = base.strip().rstrip('/')
-    parts = urllib.parse.urlsplit(base)
+    try:
+        parts = urllib.parse.urlsplit(base)
+        _ = parts.port  # Access validates malformed and out-of-range ports.
+    except ValueError:
+        raise AIConfigurationError(_t('基础地址无效；请填写服务商提供的 API 地址，不含密钥或查询参数。') +
+                         ' [AI_BASE_INVALID]') from None
     local = parts.hostname in ('localhost', '127.0.0.1', '::1')
     if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
-        raise ValueError(_t('基础地址无效；请填写服务商提供的 API 地址，不含密钥或查询参数。'))
+        raise AIConfigurationError(_t('基础地址无效；请填写服务商提供的 API 地址，不含密钥或查询参数。') + ' [AI_BASE_INVALID]')
     if parts.scheme != 'https' and not (parts.scheme == 'http' and local):
-        raise ValueError(_t('请使用 HTTPS 地址；本机 localhost 服务可使用 HTTP。'))
+        raise AIConfigurationError(_t('请使用 HTTPS 地址；本机 localhost 服务可使用 HTTP。') + ' [AI_BASE_SCHEME]')
     return base if parts.path.endswith('/chat/completions') else base + '/chat/completions'
 
 def identity(base, model=''):
@@ -104,15 +144,15 @@ def saved_api_key(root, config):
 def complete(base, model, key, messages, stop=None, on_delta=None):
     url = endpoint(base)
     if not model.strip() or not key.strip():
-        raise ValueError(_t('请填写模型名和 API Key。'))
+        raise AIConfigurationError(_t('请填写模型名和 API Key。') + ' [AI_CONFIG_MISSING]')
     if stop is not None and stop.is_set():
-        raise RuntimeError(_t('分析已停止，邮件将在下次重试。'))
+        raise AIDiagnosticError(_t('分析已停止，邮件将在下次重试。') + ' [AI_CANCELLED]')
     parameters = {'model': model.strip(), 'messages': messages, 'stream': on_delta is not None}
     if on_delta is not None:
         parameters['stream_options'] = {'include_usage': True}
     payload = json.dumps(parameters, ensure_ascii=False).encode()
     if len(payload) > 2 * 1024 * 1024:
-        raise RuntimeError(_t('本封邮件及附件文字过大，尚未发送给 AI，请缩小附件后重试。'))
+        raise AIDiagnosticError(_t('本封邮件及附件文字过大，尚未发送给 AI，请缩小附件后重试。') + ' [AI_REQUEST_LIMIT]')
     request = urllib.request.Request(url, data=payload, headers={
         'Authorization': 'Bearer ' + key.strip(), 'Content-Type': 'application/json',
         'Accept': 'text/event-stream' if on_delta is not None else 'application/json', 'User-Agent': 'BensonMail/1.1'}, method='POST')
@@ -122,46 +162,53 @@ def complete(base, model, key, messages, stop=None, on_delta=None):
             handlers.append(urllib.request.HTTPSHandler(context=tls_context()))
         with urllib.request.build_opener(*handlers).open(request, timeout=120) as response:
             if on_delta is not None and 'text/event-stream' in response.headers.get('Content-Type', '').lower():
-                value = read_stream(response, on_delta, stop)
+                value = read_stream(response, on_delta, stop, key=key)
                 raw = None
             else:
                 raw = response.read(MAX_RESPONSE + 1)
         if raw is not None and len(raw) > MAX_RESPONSE:
-            raise RuntimeError(_t('AI 返回内容过大，邮件保留待重试。'))
+            raise AIDiagnosticError(_t('AI 返回内容过大，邮件保留待重试。') + ' [AI_RESPONSE_LIMIT]')
         if raw is not None:
             value = json.loads(raw)
             if is_context_error(value):
-                raise _context_length_error()
+                raise _context_length_error(diagnostic=_provider_diagnostic(value, key))
+            if isinstance(value, dict) and isinstance(value.get('error'), dict) and not value.get('choices'):
+                raise AIDiagnosticError(_t('AI 接口错误（HTTP %s）：%s。') %
+                                   (200, _t('请检查服务商状态和接口配置')) +
+                                   ' [AI_PROVIDER_RESPONSE]' + _provider_diagnostic(value, key, 200))
     except urllib.error.HTTPError as error:
         code = error.code
+        payload = None
         try:
-            if code in (400, 413, 422):
-                try:
-                    body = error.read(16385)
-                    if len(body) <= 16384 and is_context_error(json.loads(body)):
-                        raise _context_length_error() from None
-                except (OSError, ValueError):
-                    pass
+            try:
+                body = error.read(16385)
+                if len(body) <= 16384:
+                    payload = json.loads(body)
+            except (OSError, ValueError):
+                pass
         finally:
             error.close()
+        diagnostic = _provider_diagnostic(payload, key, code)
+        if code in (400, 413, 422) and is_context_error(payload):
+            raise _context_length_error(diagnostic=f' [AI_HTTP_{code}]' + diagnostic) from None
         hints = {401: _t('API Key 无效或已过期'), 403: _t('API Key 没有权限'),
                  404: _t('基础地址或模型名不正确'), 429: _t('额度不足或请求过于频繁')}
-        raise RuntimeError((_t('AI 接口错误（HTTP %s）：%s。') % (code, hints.get(code, _t('请检查服务商状态和接口配置')))) + f' [AI_HTTP_{code}]') from None
+        raise AIDiagnosticError((_t('AI 接口错误（HTTP %s）：%s。') % (code, hints.get(code, _t('请检查服务商状态和接口配置')))) + f' [AI_HTTP_{code}]' + diagnostic) from None
     except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise RuntimeError(connection_error(error, key)) from None
+        raise AIDiagnosticError(connection_error(error, key)) from None
     except (ValueError, UnicodeError):
-        raise RuntimeError(_t('AI 接口返回的不是有效 JSON，请检查基础地址。')) from None
+        raise AIDiagnosticError(_t('AI 接口返回的不是有效 JSON，请检查基础地址。') + ' [AI_RESPONSE_JSON_INVALID]') from None
     try:
         from .assistant_tools import record_usage
         record_usage('api', model, value.get('usage') if isinstance(value, dict) else None, base=base)
     except Exception:
         pass  # Storage errors must not invalidate an otherwise successful paid response.
     if stop is not None and stop.is_set():
-        raise RuntimeError(_t('分析已停止，邮件将在下次重试。'))
+        raise AIDiagnosticError(_t('分析已停止，邮件将在下次重试。') + ' [AI_CANCELLED]')
     try:
         choice = value['choices'][0]
         if choice.get('finish_reason') == 'length':
-            raise RuntimeError(_t('AI 返回内容被截断，邮件保留待重试；请检查模型输出限制。'))
+            raise AIDiagnosticError(_t('AI 返回内容被截断，邮件保留待重试；请检查模型输出限制。') + ' [AI_OUTPUT_TRUNCATED; finish_reason=length]')
         content = choice['message']['content']
         if isinstance(content, list):
             content = '\n'.join(part.get('text', '') for part in content if isinstance(part, dict))
@@ -169,10 +216,10 @@ def complete(base, model, key, messages, stop=None, on_delta=None):
             raise ValueError()
         return content.strip()
     except (KeyError, IndexError, TypeError, ValueError):
-        raise RuntimeError(_t('AI 没有返回报告，请检查模型是否支持 Chat Completions。')) from None
+        raise AIDiagnosticError(_t('AI 没有返回报告，请检查模型是否支持 Chat Completions。') + ' [AI_RESPONSE_EMPTY]') from None
 
 
-def read_stream(response, on_delta, stop=None):
+def read_stream(response, on_delta, stop=None, *, key=''):
     """Consume bounded SSE events; only public answer deltas leave this adapter."""
     chunks, usage, finish, total, ended = [], None, None, 0, False
     data_lines = []
@@ -190,8 +237,8 @@ def read_stream(response, on_delta, stop=None):
                 raise ValueError()
             if event.get('error'):
                 if is_context_error(event):
-                    raise _context_length_error(not chunks)
-                raise RuntimeError('AI 服务商返回流式错误 [AI_STREAM_PROVIDER]')
+                    raise _context_length_error(not chunks, _provider_diagnostic(event, key))
+                raise AIDiagnosticError('AI 服务商返回流式错误 [AI_STREAM_PROVIDER]' + _provider_diagnostic(event, key))
             if isinstance(event.get('usage'), dict):
                 usage = event['usage']
             choices = event.get('choices', [])
@@ -216,11 +263,11 @@ def read_stream(response, on_delta, stop=None):
                     finish = choice['finish_reason']
                 break
         except (ValueError, UnicodeError, TypeError):
-            raise RuntimeError('AI 返回无效的流式数据 [AI_STREAM_INVALID]') from None
+            raise AIDiagnosticError('AI 返回无效的流式数据 [AI_STREAM_INVALID]') from None
 
     while not ended:
         if stop is not None and stop.is_set():
-            raise RuntimeError('AI 请求已停止 [AI_CANCELLED]')
+            raise AIDiagnosticError('AI 请求已停止 [AI_CANCELLED]')
         # Bound the allocation itself, including a provider sending no newline.
         line = response.readline(MAX_RESPONSE - total + 1)
         if not line:
@@ -229,7 +276,7 @@ def read_stream(response, on_delta, stop=None):
             break
         total += len(line)
         if total > MAX_RESPONSE:
-            raise RuntimeError('AI 返回流式内容过大 [AI_STREAM_LIMIT]')
+            raise AIDiagnosticError('AI 返回流式内容过大 [AI_STREAM_LIMIT]')
         line = line.rstrip(b'\r\n')
         if not line:
             if data_lines:
@@ -239,5 +286,5 @@ def read_stream(response, on_delta, stop=None):
             value = line[5:]
             data_lines.append(value[1:] if value.startswith(b' ') else value)
     if not ended and finish is None:
-        raise RuntimeError('AI 流式连接在回答完成前断开 [AI_STREAM_INCOMPLETE]')
+        raise AIDiagnosticError('AI 流式连接在回答完成前断开 [AI_STREAM_INCOMPLETE]')
     return {'choices': [{'message': {'content': ''.join(chunks)}, 'finish_reason': finish}], 'usage': usage}

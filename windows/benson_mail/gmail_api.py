@@ -13,26 +13,40 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .oauth_client import _network_detail
+
 API = 'https://gmail.googleapis.com/gmail/v1/users/me'
+
+
+class GmailNetworkError(RuntimeError):
+    """A network diagnostic containing no request or response data."""
 
 
 class GmailAPIError(RuntimeError):
     def __init__(self, status, body=b''):
         self.status = self.code = int(status)
-        self.reason = ''
-        allowed = {'insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'SERVICE_DISABLED',
-                   'accessNotConfigured', 'domainPolicy', 'dailyLimitExceeded', 'rateLimitExceeded',
-                   'userRateLimitExceeded', 'authError', 'backendError', 'CREDENTIALS_MISSING'}
+        self.reasons = ()
+        self.api_status = ''
         try:
             error = json.loads(body)['error']
-            for entry in error.get('details', []) + error.get('errors', []):
-                reason = entry.get('reason')
-                if isinstance(reason, str) and reason in allowed:
-                    self.reason = reason
-                    break
+            def code(value):
+                return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_\-.]{0,255}', value) else ''
+            self.api_status = code(error.get('status'))
+            reasons = []
+            for name in ('details', 'errors'):
+                entries = error.get(name)
+                for entry in entries if isinstance(entries, list) else ():
+                    reason = code(entry.get('reason')) if isinstance(entry, dict) else ''
+                    if reason and reason not in reasons:
+                        reasons.append(reason)
+            self.reasons = tuple(reasons)
         except (ValueError, TypeError, KeyError, AttributeError):
             pass
-        super().__init__(f'Gmail API HTTP {self.status}' + (f' ({self.reason})' if self.reason else ''))
+        known = {'SERVICE_DISABLED', 'accessNotConfigured', 'insufficientPermissions',
+                 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'}
+        self.reason = next((r for r in self.reasons if r in known), next(iter(self.reasons), ''))
+        codes = tuple(dict.fromkeys(filter(None, (self.api_status, *self.reasons))))
+        super().__init__(f'Gmail API HTTP {self.status}' + (f' ({", ".join(codes)})' if codes else ''))
 
 
 class _ProxyHTTPSConnection(http.client.HTTPSConnection):
@@ -76,7 +90,7 @@ def _request(token, path, params=None, *, method='GET', body=None, proxy=None, c
     except (http.client.HTTPException, ValueError, UnicodeDecodeError):
         raise RuntimeError('Gmail API returned an invalid response.') from None
     except (TimeoutError, OSError):
-        raise RuntimeError('Gmail API network request failed.') from None
+        raise GmailNetworkError('Gmail API network request failed.') from None
     finally:
         connection.close()
 

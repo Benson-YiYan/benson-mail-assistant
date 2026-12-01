@@ -47,16 +47,26 @@ CALLBACK_TIMEOUT = 300
 REFRESH_SKEW_SECONDS = 120
 
 
-_SAFE_ERRORS = {
-    "access_denied", "authorization_declined", "invalid_client",
-    "invalid_grant", "invalid_request", "invalid_scope", "login_required",
-    "interaction_required", "temporarily_unavailable", "server_error",
-    "unauthorized_client", "unsupported_response_type",
-}
+class OAuthDiagnosticError(RuntimeError):
+    """A diagnostic built from structured codes only."""
 
 
 def _safe_error(value):
-    return value if value in _SAFE_ERRORS else "authorization_failed"
+    # Only structured code fields may enter the diagnostics, never descriptions.
+    return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_.-]{0,255}', value) else 'authorization_failed'
+
+
+def _network_detail(error):
+    cause = error.reason if isinstance(error, urllib.error.URLError) and isinstance(error.reason, BaseException) else error
+    fields = [type(cause).__name__]
+    for name in ('errno', 'winerror', 'verify_code'):
+        value = getattr(cause, name, None)
+        if type(value) is int:
+            fields.append(f'{name}={value}')
+    reason = getattr(cause, 'reason', None)
+    if isinstance(reason, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,255}', reason):
+        fields.append(reason)
+    return '[' + '; '.join(fields) + ']'
 
 
 def _validate_email(email):
@@ -189,18 +199,18 @@ def _post_json(url, values, timeout=30, proxy=None):
             code = "authorization_failed"
         if (url == GOOGLE_TOKEN and "client_secret" not in values and isinstance(body, dict)
                 and re.search(r"client_secret\s+is\s+missing", str(body.get("error_description", "")), re.I)):
-            raise RuntimeError(
-                "Google requires this desktop app's OAuth client secret. Enter it and sign in again."
+            raise OAuthDiagnosticError(
+                f"Google requires this desktop app's OAuth client secret. Enter it and sign in again. (HTTP {status}, {code})"
             ) from None
-        raise RuntimeError(f"OAuth token request failed (HTTP {status}, {code}).") from None
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise RuntimeError("OAuth token request failed due to a network error.") from None
+        raise OAuthDiagnosticError(f"OAuth token request failed (HTTP {status}, {code}).") from None
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as error:
+        raise OAuthDiagnosticError("OAuth token request failed due to a network error " + _network_detail(error)) from None
     except ValueError:
-        raise RuntimeError("OAuth token endpoint returned an invalid response.") from None
+        raise OAuthDiagnosticError("OAuth token endpoint returned an invalid response.") from None
     if not isinstance(value, dict):
-        raise RuntimeError("OAuth token endpoint returned an invalid response.")
+        raise OAuthDiagnosticError("OAuth token endpoint returned an invalid response.")
     if value.get("error"):
-        raise RuntimeError("OAuth token request failed (" + _safe_error(str(value["error"])) + ").")
+        raise OAuthDiagnosticError("OAuth token request failed (" + _safe_error(str(value["error"])) + ").")
     return value
 
 
@@ -212,13 +222,13 @@ def _get_json(url, access_token, timeout=30, proxy=None):
         with _open_credentials_request(request, timeout, proxy=proxy) as response:
             value = json.load(response)
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"OAuth identity verification failed (HTTP {error.code}).") from None
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise RuntimeError("OAuth identity verification failed due to a network error.") from None
+        raise OAuthDiagnosticError(f"OAuth identity verification failed (HTTP {error.code}).") from None
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as error:
+        raise OAuthDiagnosticError("OAuth identity verification failed due to a network error " + _network_detail(error)) from None
     except ValueError:
-        raise RuntimeError("OAuth identity endpoint returned an invalid response.") from None
+        raise OAuthDiagnosticError("OAuth identity endpoint returned an invalid response.") from None
     if not isinstance(value, dict):
-        raise RuntimeError("OAuth identity endpoint returned an invalid response.")
+        raise OAuthDiagnosticError("OAuth identity endpoint returned an invalid response.")
     return value
 
 

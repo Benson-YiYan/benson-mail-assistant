@@ -188,14 +188,14 @@ def run_reader(*args):
     try:
         value = json.loads(result.stdout)
     except ValueError:
-        raise RuntimeError('Mailbox reader returned no valid result')
+        raise MailConnectionError(f'Mailbox reader returned no valid result [MAIL_READER_RESPONSE_INVALID; exit={result.returncode}]') from None
     if result.returncode:
         if value.get('error') == 'MailConnectionError':
-            error = MailConnectionError(value.get('detail', '')[:2000])
+            error = MailConnectionError(value.get('detail', ''))
             code = value.get('http_code')
             error.code = code if type(code) is int and 100 <= code <= 599 else None
             raise error
-        raise RuntimeError(value.get('error', 'MailboxError') + ': ' + value.get('detail', '')[:1200])
+        raise RuntimeError(value.get('error', 'MailboxError') + ': ' + value.get('detail', ''))
     return value
 
 def export_report(folder):
@@ -412,13 +412,16 @@ def check_profiles():
                 pending.extend(json.loads(state.read_text()).get('pending', []))
         except Exception as error:
             from assistant_tools import record_diagnostic
+            from ai_api import AIDiagnosticError, AIConfigurationError, ContextLengthError
+            safe_detail = isinstance(error, (MailConnectionError, AIDiagnosticError, AIConfigurationError, ContextLengthError))
             try: record_diagnostic(BASE, 'mail_check', error)
             except Exception: pass
             label = profile['connection']['account'] if profile else runtime_text('邮箱', 'Mailbox', 'Buzón')
-            detail = str(error) if isinstance(error, MailConnectionError) else type(error).__name__ + runtime_text('，请测试邮箱和 AI 连接；未完成邮件会重试。', ': test the mailbox and AI connections; unfinished messages will be retried.', ': prueba las conexiones del buzón y de la IA; se reintentará el procesamiento de los mensajes pendientes.')
+            detail = str(error) if safe_detail else f'[MAIL_CHECK_FAILED; {type(error).__name__}] ' + runtime_text('，请测试邮箱和 AI 连接；未完成邮件会重试。', ': test the mailbox and AI connections; unfinished messages will be retried.', ': prueba las conexiones del buzón y de la IA; se reintentará el procesamiento de los mensajes pendientes.')
             failures.append(label + '：' + detail)
-            if isinstance(error, MailConnectionError) and str(error).startswith('Gmail check failed [stage='):
-                log(str(error))
+            if safe_detail:
+                for line in detail.splitlines():
+                    log('mail check failed: ' + line)
     DATA, ACTIVE_HOME, ACTIVE_ID = CONTROL, BASE, None
     return failures, pending, len(profiles)
 

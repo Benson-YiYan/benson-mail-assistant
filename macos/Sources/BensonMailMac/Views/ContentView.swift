@@ -40,7 +40,7 @@ struct ContentView: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(T(updater.completionNotice)).font(.headline)
-                        Text(T(updater.detail)).font(.caption).lineLimit(3)
+                        ScrollView { Text(T(updater.detail)).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 85)
                     }
                     Spacer()
                     Button(T("知道了")) { updater.dismissCompletionNotice() }

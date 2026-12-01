@@ -15,6 +15,28 @@ from benson_mail.ai_api import complete, endpoint
 from benson_mail.core import APIAnalyzer, ANALYSIS_PROMPT, Service
 
 class APITests(unittest.TestCase):
+    def test_provider_identifiers_are_preserved_without_response_or_credentials(self):
+        import io
+        from contextlib import nullcontext
+
+        code = 'Provider-Quota.v2:FullSuffix_' + 'x' * 80
+        secret = 'DONT-PUBLISH-THIS-KEY'
+        details = {'error': {'code': code, 'type': secret, 'status': 71234,
+                             'message': 'DO-NOT-LEAK-FREE-FORM-TEXT'}}
+        for status in (429, 200):
+            with self.subTest(status=status):
+                raw = io.BytesIO(json.dumps(details).encode())
+                failure = urllib.error.HTTPError('https://example.invalid', status, 'Rejected', {}, raw)
+                outcome = {'side_effect': failure} if status != 200 else {'return_value': nullcontext(raw)}
+                with patch('urllib.request.OpenerDirector.open', **outcome), self.assertRaises(RuntimeError) as error:
+                    complete('https://example.invalid/v1', 'model', secret, [])
+                text = str(error.exception)
+                self.assertIn(f'HTTP={status}', text)
+                self.assertIn('provider.code=' + code + ';', text)
+                self.assertIn('provider.status=71234', text)
+                self.assertNotIn(secret, text)
+                self.assertNotIn('DO-NOT-LEAK', text)
+
     def test_connection_errors_are_specific_and_redacted(self):
         cases = [
             (socket.gaierror(11001, 'getaddrinfo failed'), 'DNS'),

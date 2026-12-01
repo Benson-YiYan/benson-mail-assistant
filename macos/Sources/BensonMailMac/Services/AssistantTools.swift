@@ -51,7 +51,7 @@ import SwiftUI
                 try? FileManager.default.removeItem(at: file)
                 try? FileManager.default.removeItem(at: progress)
             }
-            let bytes = try await Task.detached(priority: .userInitiated) { () throws -> Data in
+            let (bytes, exit) = try await Task.detached(priority: .userInitiated) { () throws -> (Data, String?) in
                 try data.write(to: file, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
                 let process = Process(), output = Pipe()
@@ -62,13 +62,14 @@ import SwiftUI
                 let result = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 guard result.count <= 32 * 1024 * 1024 else { throw ReportConversationStore.Failure(message: T("后台返回的数据过大，请重试。")) }
-                return result
+                return (result, process.terminationStatus == 0 ? nil : WorkerDiagnostics.processExit(process))
             }.value
-            guard let result = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
-                throw ReportConversationStore.Failure(message: T("无法读取后台返回的结果，请更新软件后重试。"))
+            guard let result = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else {
+                throw ReportConversationStore.Failure(message: T("无法读取后台返回的结果，请更新软件后重试。") + (exit.map { " " + $0 } ?? " [WORKER_INVALID_RESPONSE]"))
             }
-            guard result["ok"] as? Bool != false else {
-                throw ReportConversationStore.Failure(message: (result["detail"] as? String) ?? (result["error"] as? String) ?? T("操作失败，请重试。"))
+            guard result["ok"] as? Bool != false, exit == nil else {
+                let message = WorkerDiagnostics.message(result, fallback: T("操作失败，请重试。"))
+                throw ReportConversationStore.Failure(message: message + (exit.map { " " + $0 } ?? ""))
             }
             return result
         } catch { self.error = error.localizedDescription; return nil }

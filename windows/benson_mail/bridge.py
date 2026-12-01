@@ -51,8 +51,8 @@ class Controller:
         self.report_entry_cache = {}
 
     def record_runtime_event(self, message):
-        # Keep finite status labels only: subjects, addresses and server error text
-        # may contain private data and must never enter the runtime log.
+        # Log status plus diagnostics already sanitized at the service boundary.
+        # Do not log arbitrary event details such as subjects or paths.
         event = message.get('event', {})
         state = event.get('status')
         if state not in ('已暂停', '运行中', '正在检查', '正在分析', '需要检查'):
@@ -62,7 +62,9 @@ class Controller:
             with self.runtime_log_lock:
                 path = self.root / 'runtime.log'
                 lines = path.read_text(encoding='utf-8').splitlines()[-499:] if path.exists() else []
-                lines.append(datetime.now().astimezone().isoformat(timespec='seconds') + '  ' + state)
+                diagnostic = event.get('_diagnostic', '')
+                suffix = '  ' + ' | '.join(diagnostic.splitlines()) if isinstance(diagnostic, str) and diagnostic else ''
+                lines.append(datetime.now().astimezone().isoformat(timespec='seconds') + '  ' + state + suffix)
                 path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         except OSError:
             pass  # A logging failure must never interrupt mail processing.

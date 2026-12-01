@@ -57,13 +57,14 @@ enum MailOAuthLogin {
                 let bytes = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 guard let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else {
-                    throw MailCredentials.Failure("OAuth 登录工具返回了无法识别的结果。")
+                    throw MailCredentials.Failure(T("OAuth 登录工具返回了无法识别的结果。") + " " + WorkerDiagnostics.processExit(process))
                 }
-                if let message = object["error"] as? String {
-                    throw MailCredentials.Failure(message)
+                if process.terminationStatus != 0 || object["ok"] as? Bool == false || object["error"] is String {
+                    let message = WorkerDiagnostics.message(object, fallback: T("OAuth 登录失败。"))
+                    throw MailCredentials.Failure(message + " " + WorkerDiagnostics.processExit(process))
                 }
-                guard process.terminationStatus == 0, matches(object, connection: connection) else {
-                    throw MailCredentials.Failure("OAuth 登录未完成或登录的邮箱与填写地址不一致。")
+                guard matches(object, connection: connection) else {
+                    throw MailCredentials.Failure(T("OAuth 登录未完成或登录的邮箱与填写地址不一致。") + " [OAUTH_BINDING_MISMATCH]")
                 }
                 let compact = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
                 guard let result = String(data: compact, encoding: .utf8) else {
@@ -75,7 +76,7 @@ enum MailOAuthLogin {
             } catch {
                 try? input.fileHandleForWriting.close()
                 if process.isRunning { process.terminate() }
-                throw MailCredentials.Failure("无法启动 OAuth 登录工具：\(error.localizedDescription)")
+                throw MailCredentials.Failure("无法启动 OAuth 登录工具：\(WorkerDiagnostics.nativeError(error))")
             }
         }.value
     }

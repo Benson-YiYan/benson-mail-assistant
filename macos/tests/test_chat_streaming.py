@@ -31,7 +31,8 @@ class StreamTests(unittest.TestCase):
 
     def test_stream_provider_error_never_exposes_response_body(self):
         with self.assertRaisesRegex(RuntimeError, 'AI_STREAM_PROVIDER') as failure:
-            read_stream(self.events({'error': {'message': 'secret-provider-body'}}), lambda _: None)
+            read_stream(self.events({'error': {'code': 'upstream_stream.error-X9', 'message': 'secret-provider-body'}}), lambda _: None)
+        self.assertIn('provider.code=upstream_stream.error-X9', str(failure.exception))
         self.assertNotIn('secret-provider-body', str(failure.exception))
 
     def test_callback_runs_while_response_still_has_unread_events(self):

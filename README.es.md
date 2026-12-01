@@ -164,6 +164,8 @@ Tras descargar y verificar la actualización con SHA256, la aplicación pregunta
 
 Preguntas sobre el correo: las respuestas de IA se muestran con formato Markdown, incluidos títulos, párrafos, listas anidadas, citas, tablas, bloques de código, enlaces y formatos en línea habituales.
 
+Para diagnosticar un fallo, copia el error completo. Cuando están disponibles, los avisos y el registro conservan la etapa del fallo, el estado HTTP, los códigos del proveedor y los del sistema. Las credenciales se excluyen.
+
 ## Funciones de Windows
 
 El resumen histórico permite elegir buzón y fechas, buscar por asunto o remitente y seleccionar mensajes individualmente, todos, ninguno o los resultados actuales. Las reglas se aplican de forma predeterminada. La lista se desplaza por separado y los contadores permanecen visibles.

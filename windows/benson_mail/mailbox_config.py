@@ -408,7 +408,7 @@ def redact_mail_error(error, secret, username=''):
             if variant: text = text.replace(variant, '[已隐藏凭据]')
     text = re.sub(r'(?i)(bearer\s+|(?:password|passwd|secret|token|authorization|authcode)\s*[=:]\s*)[^\s,;]+',
                   r'\1[已隐藏凭据]', text)
-    return ' '.join(text.split())[:1200]
+    return ' '.join(text.split())
 
 
 def mail_error(error, value, secret, stage, language='zh'):
@@ -500,10 +500,14 @@ def require_ok(result, operation):
 
 def gmail_connection_error(stage, error):
     if __package__:
-        from .gmail_api import GmailAPIError
+        from .gmail_api import GmailAPIError, GmailNetworkError
     else:
-        from gmail_api import GmailAPIError
-    detail = type(error).__name__
+        from gmail_api import GmailAPIError, GmailNetworkError
+    if __package__:
+        from .oauth_client import OAuthDiagnosticError, _network_detail
+    else:
+        from oauth_client import OAuthDiagnosticError, _network_detail
+    detail = _network_detail(error)
     if isinstance(error, GmailAPIError):
         detail = str(error)
         if error.reason in ('SERVICE_DISABLED', 'accessNotConfigured'):
@@ -512,12 +516,14 @@ def gmail_connection_error(stage, error):
             detail += ' — The OAuth token lacks the Gmail permission required for this operation.'
     elif stage == 'label' and isinstance(error, MailConnectionError):
         detail = 'Gmail label unavailable. Check the selected folder.'
+    elif isinstance(error, (GmailNetworkError, OAuthDiagnosticError)):
+        detail = str(error)
     elif stage == 'proxy':
         detail += ' — Check proxy configuration.'
     elif stage == 'oauth':
         detail += ' — Check saved authorization and token refresh.'
     result = MailConnectionError(f'Gmail check failed [stage={stage}]: {detail}')
-    result.code = error.code if isinstance(error, GmailAPIError) else None
+    result.code = error.code if isinstance(error, GmailAPIError) else 'GMAIL_' + re.sub(r'[^A-Z0-9]+', '_', stage.upper()).strip('_')
     return result
 
 
