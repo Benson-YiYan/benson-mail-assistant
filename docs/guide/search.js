@@ -8,7 +8,7 @@ function render() {
   const q = input.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   results.replaceChildren();
   const hits = sections.filter(s => q.every(word => s.textContent.toLocaleLowerCase().includes(word)));
-  if (!hits.length) { results.textContent = '没有找到相关文章，试试「授权」「审批」或错误码。'; return; }
+  if (!hits.length) { results.textContent = dialog.dataset.empty; return; }
   for (const s of hits) {
     const a = document.createElement('a');
     a.href = '#' + s.id;
@@ -29,3 +29,9 @@ document.addEventListener('keydown', e => {
 });
 function current() { for(const a of document.querySelectorAll('.side a')) { if(a.hash === location.hash) a.setAttribute('aria-current','location'); else a.removeAttribute('aria-current'); } }
 window.addEventListener('hashchange', current); current();
+
+for (const link of document.querySelectorAll('.switcher a')) {
+  link.addEventListener('click', () => {
+    if (sections.some(section => '#' + section.id === location.hash)) link.hash = location.hash;
+  });
+}
