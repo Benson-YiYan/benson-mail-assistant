@@ -96,7 +96,8 @@ def api_config():
     result = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'BensonMail-AI-API', '-a', address, '-w'],
                             capture_output=True, text=True, timeout=30)
     if result.returncode or not result.stdout.strip():
-        raise RuntimeError(_t('未找到此基础地址的 API Key，请在设置中保存。', config.get('ui_language', 'zh')))
+        from mail_check_diagnostics import MailCheckError
+        raise MailCheckError('ai_analysis', 'AI_CREDENTIALS_MISSING', exit_code=result.returncode)
     return config, result.stdout.strip()
 
 @localized

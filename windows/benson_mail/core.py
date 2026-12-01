@@ -19,6 +19,7 @@ from xml.etree import ElementTree
 from .mailbox_config import connect, state_identity, MailConnectionError, mail_error, normalize, IMAP_ERROR, require_ok
 from .report_layout import report_folder
 from .report_metadata import metadata_path, write_metadata
+from .mail_check_diagnostics import MailCheckError, check_stage, check_facts, check_marker, check_message
 
 BEIJING = timezone(timedelta(hours=8))
 MAX_ATTACHMENT = 20 * 1024 * 1024
@@ -239,30 +240,35 @@ class IMAPMailbox:
             response = self.client.response('UIDVALIDITY')
             if (not isinstance(response, tuple) or len(response) != 2 or response[0] != 'UIDVALIDITY'
                     or not response[1] or not response[1][0]):
-                raise IMAP_ERROR(f'UIDVALIDITY missing or invalid: {response!r}')
+                raise IMAP_ERROR('UIDVALIDITY missing response')
             raw = response[1][0]
             validity = raw.decode('ascii') if isinstance(raw, bytes) else str(raw)
             if not validity.isascii() or not validity.isdigit():
-                raise IMAP_ERROR(f'UIDVALIDITY invalid: {response!r}')
+                raise IMAP_ERROR('UIDVALIDITY invalid response')
             stage = _t('UID SEARCH 检查邮件编号')
             data = require_ok(self.client.uid('search', None, 'ALL'), 'UID SEARCH')
             if not data or data[0] is None:
                 raise IMAP_ERROR(f'UID SEARCH missing response: {data!r}')
             return validity, [int(uid) for uid in data[0].split()]
+        except MailCheckError:
+            raise
         except Exception as error:
-            raise mail_error(error, self.connection, self.secret, stage, self.config.get('ui_language', 'zh')) from None
+            raise mail_error(error, self.connection, self.secret, stage, self.config.get('ui_language', 'zh')) from error
     @localized_method
     def fetch(self,uid):
-        status,data=self.client.uid('fetch',str(uid),'(BODY.PEEK[] INTERNALDATE FLAGS)')
-        if status!='OK': raise RuntimeError(_t('无法读取邮件'))
+        try:
+            status,data=self.client.uid('fetch',str(uid),'(BODY.PEEK[] INTERNALDATE FLAGS)')
+        except IMAP_ERROR as error:
+            raise mail_error(error, self.connection, self.secret, 'UID FETCH', self.config.get('ui_language', 'zh')) from error
+        if status!='OK': raise MailCheckError('fetch', 'MAIL_FETCH_REJECTED')
         for item in data:
             if isinstance(item,tuple):
                 match=re.search(rb'INTERNALDATE "([^"]+)"',item[0])
-                if not match: raise RuntimeError(_t('服务器未提供收件时间'))
+                if not match: raise MailCheckError('fetch', 'MAIL_FETCH_DATE_MISSING')
                 received=datetime.strptime(match[1].decode('ascii'),'%d-%b-%Y %H:%M:%S %z')
                 self.last_flags = item[0].decode('utf-8', errors='replace')
                 return item[1],received
-        raise RuntimeError(_t('邮件已被移动或删除，请稍后重试'))
+        raise MailCheckError('fetch', 'MAIL_FETCH_EMPTY')
     def close(self):
         try: self.client.logout()
         except Exception: pass
@@ -292,10 +298,12 @@ class CodexAnalyzer:
                         self.terminate()
                         try: self.process.wait(5)
                         except subprocess.TimeoutExpired: self.terminate(force=True); self.process.wait()
-                        raise RuntimeError(_t('分析已停止或超时，邮件将在下次重试'))
-                if self.process.returncode: raise RuntimeError(_t('Codex 分析失败，请打开 Codex 检查登录后重试'))
+                        reason = 'CANCELLED' if stop.is_set() else 'TIMEOUT'
+                        raise MailCheckError('ai_analysis', reason)
+                if self.process.returncode:
+                    raise MailCheckError('ai_analysis', 'AI_CLI_EXIT', exit_code=self.process.returncode)
                 output.seek(0); answer=clean_internal_source_tags(output.read().decode('utf-8',errors='replace'))
-                if not answer: raise RuntimeError(_t('Codex 没有返回报告'))
+                if not answer: raise MailCheckError('ai_analysis', 'AI_NO_REPORT')
                 from .assistant_tools import record_usage
                 try: record_usage('codex', '', root=self.workdir.parent)
                 except Exception: pass
@@ -352,12 +360,15 @@ class Service:
         self.wake.set()
     def join(self,timeout=None):
         if self.thread: self.thread.join(timeout)
-    def persist(self): save_json(self.state_path,self.state)
+    def persist(self):
+        with check_stage('queue'):
+            save_json(self.state_path,self.state)
     def current_secret(self):
         """Load the newest protected mailbox credential when a provider exists."""
-        secret=self.secret_provider() if callable(self.secret_provider) else self.secret
-        if not isinstance(secret,str) or not secret:
-            raise ValueError('请先保存该邮箱的登录凭据。')
+        with check_stage('credentials'):
+            secret=self.secret_provider() if callable(self.secret_provider) else self.secret
+            if not isinstance(secret,str) or not secret:
+                raise MailCheckError('credentials', 'MAIL_CREDENTIALS_MISSING')
         self.secret=secret
         return secret
     def check_once(self):
@@ -369,17 +380,19 @@ class Service:
         if self.config.get('read_all_mail') and not self.config.get('_all_folders_child'):
             from .mailbox_config import list_folders
             secret = self.current_secret()
-            folders = list_folders(self.config, secret)
-            if not folders:
-                raise RuntimeError(_t('IMAP 服务器没有返回可读取的邮件文件夹'))
+            with check_stage('folder_list'):
+                folders = list_folders(self.config, secret)
+                if not folders:
+                    raise MailCheckError('folder_list', 'MAIL_NO_FOLDERS')
             seen_message_ids = set()
             for folder in folders:
                 if self.cancel.is_set(): return
                 child_config = {**self.config, 'mail_folder': folder['name'], 'read_all_mail': False,
                                 '_all_folders_child': True, '_imap_folder_flags': folder['flags'],
                                 '_all_folders_seen_message_ids': seen_message_ids}
-                child = Service(child_config, secret, self.root, self.callback, analyzer=self.analyzer,
-                                secret_provider=self.secret_provider)
+                with check_stage('queue'):
+                    child = Service(child_config, secret, self.root, self.callback, analyzer=self.analyzer,
+                                    secret_provider=self.secret_provider)
                 child.callback = self.callback
                 child.rule_controller = self.rule_controller
                 child.cancel = self.cancel
@@ -387,20 +400,29 @@ class Service:
             return
         from .mail_policy import queued_records, update_record
         policy_root = self.root.parent
-        for record in queued_records(policy_root, self.identity):
+        with check_stage('queue'):
+            records = queued_records(policy_root, self.identity)
+        for record in records:
             if self.cancel.is_set(): return
-            update_record(policy_root, record['id'], 'processing')
+            with check_stage('queue'):
+                update_record(policy_root, record['id'], 'processing')
             try:
                 self._finish_job(record['uid'], record, record['uidvalidity'], manual=True)
                 if self.cancel.is_set(): return
-                update_record(policy_root, record['id'], 'summarized', report=record.get('target'))
+                with check_stage('queue'):
+                    update_record(policy_root, record['id'], 'summarized', report=record.get('target'))
             except Exception as error:
-                update_record(policy_root, record['id'], 'error', error)
+                try:
+                    update_record(policy_root, record['id'], 'error', error)
+                except Exception:
+                    pass  # Preserve the original failure if saving the error also fails.
                 raise
         owned=self.mailbox is None
-        box=self.mailbox or IMAPMailbox(self.config,self.current_secret())
+        with check_stage('connect'):
+            box=self.mailbox or IMAPMailbox(self.config,self.current_secret())
         try:
-            validity,uids=box.snapshot()
+            with check_stage('scan'):
+                validity,uids=box.snapshot()
             if self.state.get('validity')!=validity:
                 self.state={'validity':validity,'high':max(uids,default=0),'pending':{}}; self.persist()
                 self.callback({'status':'运行中','detail':_t('已记录当前邮件位置，等待新来信')}); return
@@ -414,7 +436,8 @@ class Service:
                         job['apply_mail_policy'] = bool(policies.get(str(uid), False))
                 self.persist()
             available_uids = set(uids)
-            consume_history(self.root.parent, mailbox_id(self.config), validity, queue_history)
+            with check_stage('queue'):
+                consume_history(self.root.parent, mailbox_id(self.config), validity, queue_history)
             pending=self.state['pending']
             for uid in uids:
                 if uid>self.state['high']: pending.setdefault(str(uid),{})
@@ -423,8 +446,10 @@ class Service:
                 if self.cancel.is_set(): return
                 job=pending[key]
                 if 'message' not in job:
-                    raw, received = box.fetch(int(key))
-                    job['message']=extract_message(raw, received)
+                    with check_stage('fetch'):
+                        raw, received = box.fetch(int(key))
+                    with check_stage('message_read'):
+                        job['message']=extract_message(raw, received)
                     job['message'].update(uid=str(key), uidvalidity=validity, mailbox_key=mailbox_id(self.config),
                                           mailbox_account=normalize(self.config)['account'])
                     if job.get('historical'): job['message']['historical'] = True
@@ -434,16 +459,18 @@ class Service:
                                              self.config.get('_imap_folder_flags', ''))
                     if detected['is_spam']: job['message'].update(detected)
                     from .mail_agent_rules import apply, move_message
-                    moved = apply(policy_root, job['message'], raw,
-                                  lambda action, dest: move_message(box.client, job['message'], action, dest, self.config.get('mail_folder', 'INBOX')),
-                                  lambda: self.callback({'notification': {'id': f'{self.identity}:{validity}:{key}:review', 'title': '小秘书', 'message': '有一封自动回复等待确认。'}}),
-                                  self.rule_controller)
+                    with check_stage('rules'):
+                        moved = apply(policy_root, job['message'], raw,
+                                      lambda action, dest: move_message(box.client, job['message'], action, dest, self.config.get('mail_folder', 'INBOX')),
+                                      lambda: self.callback({'notification': {'id': f'{self.identity}:{validity}:{key}:review', 'title': '小秘书', 'message': '有一封自动回复等待确认。'}}),
+                                      self.rule_controller)
                     if moved:
                         del pending[key]; self.persist()
                         continue
                     self.persist()
                 from .assistant_tools import existing_history_report
-                previous = existing_history_report(self.root.parent, job['message'])
+                with check_stage('report_save'):
+                    previous = existing_history_report(self.root.parent, job['message'])
                 if previous:
                     del pending[key]; self.persist()
                     self.callback({'status':'运行中', 'report':previous, 'detail':_t('新邮件报告已保存')})
@@ -458,21 +485,26 @@ class Service:
                             continue
                         seen.add(message_id)
                 from .mail_policy import intercept
-                if intercept(self.root.parent, job['message'], self.identity, validity, key,
-                             bypass_sender_rules=bool(job.get('historical')) and not bool(job.get('apply_mail_policy', False))):
+                with check_stage('rules'):
+                    skipped = intercept(self.root.parent, job['message'], self.identity, validity, key,
+                                        bypass_sender_rules=bool(job.get('historical')) and not bool(job.get('apply_mail_policy', False)))
+                if skipped:
                     del pending[key]; self.persist()
                     self.callback({'policy_changed': True})
                     continue
                 self._finish_job(key, job, validity)
                 if self.cancel.is_set(): return
-                del pending[key]; self.persist()
+                with check_stage('ack'):
+                    del pending[key]
+                    self.persist()
         finally:
             if owned: box.close()
 
     def _persist_job(self, job, manual):
         if manual:
             from .mail_policy import cache_record
-            cache_record(self.root.parent, job['id'], job)
+            with check_stage('queue'):
+                cache_record(self.root.parent, job['id'], job)
         else: self.persist()
     @localized_method
     def _finish_job(self, key, job, validity, manual=False):
@@ -486,13 +518,21 @@ class Service:
             self.callback({'notification':{'id':f'{self.identity}:{validity}:{key}:new','title':_t('收到新邮件'),'message':job['message']['subject']+_t('\n正在整理中文报告。')}})
         if 'answer' not in job:
             from .gmail_policy import require_gmail_ai_consent
-            require_gmail_ai_consent(self.config, job['message'])
+            try:
+                require_gmail_ai_consent(self.config, job['message'])
+            except PermissionError as error:
+                error.mail_check_phase = 'ai_consent'
+                error.mail_check_reason = 'GMAIL_AI_CONSENT_REQUIRED'
+                raise
             self.callback({'status':'正在分析','detail':job['message']['subject']})
-            answer=self.analyzer(job['message'],self.cancel)
-            if self.cancel.is_set(): return
+            with check_stage('ai_analysis'):
+                answer=self.analyzer(job['message'],self.cancel)
+                if self.cancel.is_set(): return
+                if not isinstance(answer, str) or not answer.strip():
+                    raise MailCheckError('ai_analysis', 'AI_NO_REPORT')
             job['answer']=answer; self._persist_job(job, manual)
         if self.cancel.is_set(): return
-        with EXPORT_LOCK:
+        with check_stage('report_save'), EXPORT_LOCK:
             if 'target' not in job:
                 job['target']=str(export_report(self.config['output_dir'],job['message'],None,key,metadata_home=self.root.parent)); self._persist_job(job, manual)
             path=export_report(self.config['output_dir'],job['message'],job['answer'],key,target=job['target'])
@@ -518,16 +558,14 @@ class Service:
                 self.check_once()
                 self.callback({'status':'运行中','detail':_t('检查完成；等待新邮件，空检查不调用 AI', self.config.get('ui_language', 'zh')),'check_done':True})
             except Exception as error:
-                from .assistant_tools import diagnostic_http_status, record_diagnostic
-                from .ai_api import AIDiagnosticError, AIConfigurationError, ContextLengthError
-                safe_detail = isinstance(error, (MailConnectionError, AIDiagnosticError, AIConfigurationError, ContextLengthError))
-                try: record_diagnostic(self.root.parent, 'mail_check', error)
-                except Exception: pass
-                # Connection errors are sanitized at the credential boundary; other errors retain the safe fallback.
-                http = diagnostic_http_status(error)
-                marker = f'[MAIL_CHECK_FAILED; {type(error).__name__}; HTTP={http if http is not None else "none"}]'
-                detail = str(error) + '\n' + marker if safe_detail else _t('连接或分析失败。请测试连接；未完成邮件会自动重试。', self.config.get('ui_language', 'zh')) + ' ' + marker
-                self.callback({'status':'需要检查','detail':detail,'check_done':True, '_diagnostic': detail if safe_detail else marker})
+                try:
+                    from .assistant_tools import record_diagnostic
+                    record_diagnostic(self.root.parent, 'mail_check', error)
+                except Exception:
+                    pass
+                facts = check_facts(error)
+                detail = check_message(error, facts, self.config.get('ui_language', 'zh'))
+                self.callback({'status':'需要检查','detail':detail,'check_done':True, '_diagnostic': check_marker(facts)})
             if self.cancel.is_set(): break
             self.wake.wait(self.config.get('interval',60))
         self.callback({'status':'已暂停','detail':_t('下次开始时会补查暂停期间的新邮件', self.config.get('ui_language', 'zh'))})

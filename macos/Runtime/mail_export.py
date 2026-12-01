@@ -8,6 +8,7 @@ import sys
 import unicodedata
 from zoneinfo import ZoneInfo
 from runtime_paths import data_home
+from mail_check_diagnostics import check_facts, check_stage
 from report_layout import report_folder, account_for, migrate_reports
 from report_metadata import read_metadata, write_metadata
 os.umask(0o077)
@@ -69,6 +70,11 @@ def export(message, answer):
     return target
 
 if __name__ == '__main__':
-    message = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
-    answer = pathlib.Path(sys.argv[2]).read_text(encoding='utf-8')
-    print(json.dumps({'saved': str(export(message, answer))}, ensure_ascii=False))
+    try:
+        with check_stage('queue'):
+            message = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+            answer = pathlib.Path(sys.argv[2]).read_text(encoding='utf-8')
+        print(json.dumps({'saved': str(export(message, answer))}, ensure_ascii=False))
+    except Exception as error:
+        print(json.dumps({'diagnostic': check_facts(error, 'report_save')}), flush=True)
+        raise SystemExit(1) from None

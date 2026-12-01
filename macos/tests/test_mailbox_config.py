@@ -120,7 +120,7 @@ class MailConnectionTests(unittest.TestCase):
             '_oauth_secret_provider': lambda: 'LATEST_BUNDLE',
             '_oauth_secret_update': persisted.append,
         }
-        with patch('mailbox_config.imaplib.IMAP4_SSL', return_value=client), \
+        with patch('gmail_api._request', side_effect=[{}, {'labels': [{'id': 'INBOX', 'name': 'INBOX'}]}]) as api, \
              patch('oauth_client.access_token', return_value=('NEW_ACCESS', {
                  'schema': 1, 'provider': 'google', 'email': 'demo@gmail.com',
                  'client_id': 'demo.apps.googleusercontent.com',
@@ -130,6 +130,4 @@ class MailConnectionTests(unittest.TestCase):
             connect(config, 'STALE_BUNDLE', Mock())
         self.assertEqual(token.call_args.args[0], 'LATEST_BUNDLE')
         self.assertEqual(json.loads(persisted[0])['refresh_token'], 'ROTATED_REFRESH')
-        mechanism, callback = client.authenticate.call_args.args
-        self.assertEqual(mechanism, 'XOAUTH2')
-        self.assertIn(b'Bearer NEW_ACCESS', callback(b''))
+        self.assertEqual(api.call_args_list[0].args[:2], ('NEW_ACCESS', '/profile'))

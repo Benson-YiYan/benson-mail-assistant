@@ -36,7 +36,8 @@ sealed partial class MainWindow
         var list = new StackPanel();
         foreach (var (key, label) in new[] {
             ("send", AT("发送邮件", "Send email", "Enviar correo")),
-            ("trash", AT("移邮件到废纸篓", "Move email to Trash", "Mover correo a la papelera")),
+            ("trash", AT("将邮箱原件移到垃圾箱", "Move mailbox originals to Trash", "Mover mensajes originales a la papelera")),
+            ("report_trash", AT("将本地邮件报告移到回收站", "Move local reports to Recycle Bin", "Mover informes locales a la papelera de reciclaje")),
             ("report_grouping", AT("修改报告树", "Update report tree", "Actualizar árbol de informes")),
             ("workspace_save", AT("保存文件到工作区", "Save files to workspace", "Guardar archivos en el espacio de trabajo")),
             ("workspace_generate", AT("生成文件", "Generate file", "Generar archivo")),

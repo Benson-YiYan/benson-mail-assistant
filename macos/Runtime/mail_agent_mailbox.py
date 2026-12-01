@@ -235,7 +235,7 @@ class MailboxReader:
                 'other_folders_pending': len(pending_folders), 'next_page': next_page}
 
 
-def gather(question, accounts, history, open_account, plan):
+def gather(question, accounts, history, open_account, plan, mail_targets=None):
     """Expose only small pages as reference, with explicit incomplete coverage."""
     reader = MailboxReader(open_account)
     results = []
@@ -256,6 +256,14 @@ def gather(question, accounts, history, open_account, plan):
                 # Raw connection/IMAP exceptions can contain sensitive fields.
                 result = {'status': 'provider_read_failed'}
             results.append({'op': step.get('op'), 'result': result})
+            if mail_targets is not None:
+                for match in result.get('matches', []):
+                    ident = match['message']
+                    account, folder, uid, validity = reader.messages[ident]
+                    mail_targets[ident] = {'mailbox': account, 'folder': folder or '',
+                                           'uid': uid if validity else str(int(uid, 16)),
+                                           'validity': validity or '',
+                                           'subject': match.get('subject', ''), 'sender': match.get('from', '')}
             if sum(len(json.dumps(item, ensure_ascii=False)) for item in results) >= 14000:
                 exhausted = True
                 break

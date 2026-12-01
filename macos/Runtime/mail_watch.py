@@ -9,7 +9,8 @@ import subprocess
 import sys
 from runtime_paths import data_home
 from mail_connection_io import load
-from mailbox_config import connect, mailbox_id, MailConnectionError, mail_error, redact_mail_error, require_ok
+from mailbox_config import connect, mailbox_id, MailConnectionError, mail_error, require_ok
+from mail_check_diagnostics import MailCheckError, check_facts
 
 ROOT = data_home() / 'mail_watch'
 STATE = ROOT / 'state.json'
@@ -21,26 +22,35 @@ def save(value):
     temp.chmod(0o600)
     temp.replace(STATE)
 
-if len(sys.argv) > 1 and sys.argv[1] == 'ack':
-    state = json.loads(STATE.read_text())
-    ids = set(sys.argv[2:])
-    state['pending'] = [u for u in state['pending'] if str(u) not in ids]
-    state['historical_pending'] = [u for u in state.get('historical_pending', []) if str(u) not in ids]
-    state['historical_apply_policy'] = {str(uid): value for uid, value in state.get('historical_apply_policy', {}).items()
-                                        if str(uid) not in ids}
-    save(state)
-    print(json.dumps({'acknowledged': list(ids)}))
-    sys.exit(0)
 
 secret = ''
 connection = None
 stage = '连接邮箱'
+phase = 'queue'
 try:
+    if len(sys.argv) > 1 and sys.argv[1] == 'ack':
+        phase = 'ack'
+        state = json.loads(STATE.read_text())
+        ids = set(sys.argv[2:])
+        state['pending'] = [u for u in state['pending'] if str(u) not in ids]
+        state['historical_pending'] = [u for u in state.get('historical_pending', []) if str(u) not in ids]
+        state['historical_apply_policy'] = {str(uid): value for uid, value in state.get('historical_apply_policy', {}).items()
+                                            if str(uid) not in ids}
+        save(state)
+        print(json.dumps({'acknowledged': list(ids)}))
+        sys.exit(0)
+    phase = 'credentials'
     connection, secret = load()
+    phase = 'connect'
     client = connect(connection, secret)
     identity = mailbox_id(connection)
+    phase = 'scan'
     stage = 'UIDVALIDITY 读取邮件文件夹标识'
-    validity = client.response('UIDVALIDITY')[1][0].decode()
+    response = client.response('UIDVALIDITY')
+    raw = response[1][0] if isinstance(response, tuple) and len(response) == 2 and response[1] else None
+    validity = raw.decode('ascii', 'replace') if isinstance(raw, bytes) else str(raw or '')
+    if not validity.isascii() or not validity.isdigit():
+        raise MailCheckError('scan', 'MAIL_UIDVALIDITY_INVALID')
     stage = 'UID SEARCH 检查邮件编号'
     try:
         uid_data = require_ok(client.uid('search', None, 'ALL'), 'UID SEARCH')
@@ -50,6 +60,7 @@ try:
             raise gmail_connection_error('messages.list', error) from None
         raise
     current_uids = {int(u) for u in uid_data[0].split()}
+    phase = 'queue'
     stage = 'IMAP read-only retrieval or synchronization' if connection.get('ui_language') in ('en', 'chinglish') else 'IMAP 只读读取或同步'
     next_uid = max(current_uids, default=0) + 1
     if not STATE.exists():
@@ -58,10 +69,10 @@ try:
     else:
         state = json.loads(STATE.read_text())
         if state.get('mailbox_key', identity) != identity:
-            raise ValueError('邮箱连接与本地进度不匹配，请在应用内切换邮箱，避免混用邮件。')
+            raise MailCheckError('queue', 'MAIL_PROFILE_STATE_MISMATCH')
         state['mailbox_key'] = identity
         if state['uidvalidity'] != validity:
-            raise RuntimeError('Mailbox UIDVALIDITY changed; resynchronization required. State preserved.')
+            raise MailCheckError('scan', 'MAIL_UIDVALIDITY_CHANGED')
         available = current_uids
         fresh = sorted(u for u in available if u >= state['next_uid'])
         state['pending'] = sorted(set(state['pending']) | set(fresh))
@@ -82,10 +93,15 @@ try:
                 messages.append({'uid': uid, 'uidvalidity': validity, 'unavailable': True, 'mailbox_key': identity,
                                  'mailbox_account': connection['account']})
                 continue
+            phase = 'fetch'
+            stage = 'UID FETCH'
             status, data = client.uid('fetch', str(uid), '(INTERNALDATE BODY.PEEK[] FLAGS)')
             if status != 'OK':
-                raise RuntimeError('Message fetch failed')
-            fetched = next(item for item in data if isinstance(item, tuple))
+                raise MailCheckError('fetch', 'MAIL_FETCH_REJECTED')
+            fetched = next((item for item in data or () if isinstance(item, tuple)), None)
+            if not fetched:
+                raise MailCheckError('fetch', 'MAIL_FETCH_EMPTY')
+            phase = 'message_read'
             raw = fetched[1]
             internaldate = re.search(rb'INTERNALDATE "([^"]+)"', fetched[0])
             received_at = datetime.datetime.strptime(internaldate.group(1).decode(), '%d-%b-%Y %H:%M:%S %z').isoformat() if internaldate else datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -125,6 +141,7 @@ try:
                 'message_id': str(msg.get('Message-ID', '') or '').strip()[:1000],
                 'from': str(msg.get('From', '')), 'subject': str(msg.get('Subject', '')), 'date': str(msg.get('Date', '')),
                 'received_at': received_at, 'reply_to': str(msg.get('Reply-To', '')), 'bodies': bodies, 'attachments': attachments}
+            phase = 'rules'
             from mail_agent_rules import apply, move_message, notify_review
             from assistant_tools import _root
             moved = apply(_root(), message, raw,
@@ -133,13 +150,30 @@ try:
             if moved:
                 message['unavailable'] = True
             messages.append(message)
+        phase = 'queue'
         report = ROOT / 'pending.json'
         report.write_text(json.dumps(messages, ensure_ascii=False, indent=2))
         report.chmod(0o600)
         print(json.dumps({'new_messages': len(fresh), 'pending_messages': len(messages), 'report': str(report)}, ensure_ascii=False))
-    client.logout()
+    try:
+        client.logout()
+    except Exception:
+        pass  # Do not invalidate a result already written to stdout.
 except Exception as error:
-    if connection and isinstance(error, (imaplib.IMAP4.error, OSError)):
-        error = mail_error(error, connection, secret, stage, connection.get('ui_language', 'zh'))
-    print(json.dumps({'error': type(error).__name__, 'http_code': getattr(error, 'code', None), 'detail': str(error) if isinstance(error, MailConnectionError) else redact_mail_error(error, secret)}, ensure_ascii=False))
+    facts = check_facts(error, phase)
+    if connection and (isinstance(error, imaplib.IMAP4.error) or
+                       phase in ('connect', 'scan', 'fetch') and isinstance(error, OSError)):
+        wrapped = mail_error(error, connection, secret, stage, connection.get('ui_language', 'zh'))
+        wrapped.mail_check_phase = phase
+        if isinstance(error, imaplib.IMAP4.error):
+            wrapped.mail_check_reason = 'MAIL_IMAP_REJECTED'
+        facts = {**facts, **check_facts(wrapped, phase)}
+        error = wrapped
+    diagnostic = {'error': type(error).__name__, 'diagnostic': facts, 'http_code': facts.get('http_code')}
+    if isinstance(error, MailConnectionError):
+        diagnostic['detail'] = str(error)
+    else:
+        # Keep generic exception text out of the subprocess protocol.
+        diagnostic['detail'] = facts['reason']
+    print(json.dumps(diagnostic, ensure_ascii=False))
     sys.exit(1)

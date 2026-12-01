@@ -16,7 +16,7 @@ enum MailOAuthApplicationCredentials {
 
 enum MailOAuthLogin {
     static func credentialBundle(worker: URL = ServiceInstaller.worker, home: URL,
-                                 connection: MailConnection) async throws -> String {
+                                 connection: MailConnection, gmailTrash: Bool = false) async throws -> String {
         var connection = connection
         let providerName = connection.mail_provider == "gmail" ? "google" : "microsoft"
         connection.mail_auth = "oauth2"
@@ -46,6 +46,7 @@ enum MailOAuthLogin {
             process.executableURL = URL(fileURLWithPath: workerPath)
             process.arguments = ["--home", homePath, "--oauth-login", providerName, connection.account,
                                  connection.oauth_client_id, "--tenant", connection.oauth_tenant, "--private-input"]
+            if gmailTrash { process.arguments?.append("--gmail-trash") }
             let input = Pipe(), output = Pipe()
             process.standardInput = input
             process.standardOutput = output

@@ -209,7 +209,8 @@ class MailDiagnosticTests(unittest.TestCase):
             def fail():
                 service.cancel.set(); raise diagnostic
             with patch.object(service,'check_once',side_effect=fail): service.run()
-            self.assertEqual(events[1]['detail'],'safe connection diagnostic')
+            self.assertIn('safe connection diagnostic', events[1]['detail'])
+            self.assertIn('stage=check; reason=MAIL_CONNECTION_FAILED; HTTP=none; OS=none', events[1]['_diagnostic'])
             service.cancel.clear(); events.clear()
             def ai_fail():
                 service.cancel.set(); raise RuntimeError('unsanitized synthetic upstream text')

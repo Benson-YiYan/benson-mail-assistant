@@ -550,7 +550,10 @@ def connect(config, secret, context=None, select_folder=True):
             client.verify()
             return client
         except Exception as error:
-            raise gmail_connection_error(stage, error) from None
+            wrapped = gmail_connection_error(stage, error)
+            from .mail_check_diagnostics import check_facts
+            wrapped.mail_check_worker = check_facts(error, 'connect')
+            raise wrapped from None
     context = context or ssl.create_default_context()
     client = None
     stage = 'SSL/TLS 连接' if value['security'] == 'ssl' else 'TCP 连接'

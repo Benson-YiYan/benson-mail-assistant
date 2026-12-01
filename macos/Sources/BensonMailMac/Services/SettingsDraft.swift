@@ -102,7 +102,7 @@ import CryptoKit
         if panel.runModal() == .OK, let url = panel.url { value.output_dir = url.path }
     }
     func addAccount() { let row = Account(MailConnection(), existing: false); accounts.append(row); selected = row.id }
-    func signInMailbox(id: String) async throws {
+    func signInMailbox(id: String, gmailTrash: Bool = false) async throws {
         guard !store.isTest, let row = accounts.first(where: { $0.id == id }) else {
             throw MailCredentials.Failure("模拟测试不会访问邮箱。")
         }
@@ -117,7 +117,7 @@ import CryptoKit
         connection.oauth_tenant = "common"
         connection.port = try parsedPort(row.port)
         if ["http", "socks5"].contains(connection.proxy_mode) { connection.proxy_port = try parsedPort(row.proxyPort) }
-        let bundle = try await MailOAuthLogin.credentialBundle(home: store.base, connection: connection)
+        let bundle = try await MailOAuthLogin.credentialBundle(home: store.base, connection: connection, gmailTrash: gmailTrash)
         guard generation == initial, let index = accounts.firstIndex(where: { $0.id == id }),
               accounts[index].connection == originalConnection, accounts[index].port == row.port,
               accounts[index].proxyPort == row.proxyPort, accounts[index].secret == row.secret else {

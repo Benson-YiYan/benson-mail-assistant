@@ -232,7 +232,7 @@ class GmailMailbox:
             _request(self.token, path, method='POST', proxy=self.proxy, context=self.context)
         except RuntimeError as error:
             if getattr(error, 'status', None) == 403 or '(HTTP 403)' in str(error):
-                raise ValueError('This Gmail connection lacks permission to move messages to Trash.') from None
+                raise ValueError('This Gmail connection lacks permission to move messages to Trash.') from error
             raise
 
     def logout(self):

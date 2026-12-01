@@ -373,6 +373,8 @@ sealed partial class MainWindow
                 _ = AgentUi(RefreshAgent);
             }
             var result = await send;
+            if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("reports_changed", out var changed)
+                && changed.ValueKind == JsonValueKind.True) await Refresh();
             agentPending.Remove(id);
             var title = JsonText(result, "title");
             if (title.Length > 0) {
@@ -444,6 +446,7 @@ sealed partial class MainWindow
         if (result.TryGetProperty("proposal", out var proposal) && proposal.ValueKind == JsonValueKind.Object) {
             var header = JsonText(proposal, "kind") switch {
                 "trash" => AT("移至垃圾箱", "Move to Trash", "Mover a la papelera"),
+                "report_trash" => AT("将本地报告移到回收站", "Move local reports to Recycle Bin", "Mover los informes locales a la papelera"),
                 "workspace_save" => AT("保存到工作区", "Save to workspace", "Guardar en el espacio de trabajo"),
                 "workspace_generate" => AT("生成文件", "Generate file", "Generar archivo"),
                 "workspace_edit" => AT("编辑文件", "Edit file", "Editar archivo"),
@@ -469,12 +472,17 @@ sealed partial class MainWindow
             };
             var lines = details.Select(pair => (pair.Item1, JsonText(proposal, pair.Item2)))
                 .Where(pair => pair.Item2.Length > 0).Select(pair => $"{pair.Item1}: {pair.Item2}");
-            var preview = string.Join("\n\n", lines);
+            var targets = AgentItems(proposal, "targets").Select((target, index) =>
+                $"{index + 1}. " + string.Join("\n", new[] { "subject", "sender", "mailbox", "folder", "path" }
+                    .Select(key => JsonText(target, key)).Where(value => value.Length > 0)));
+            var preview = string.Join("\n\n", lines.Concat(targets));
             if (header.Length > 0) {
                 var accept = AgentButton(AT("确认执行", "Confirm action", "Confirmar acción"), async () => {
                     if (!await AgentConfirm(header, preview)) return;
                     var applied = await AgentCall("confirm", ("id", id), ("proposal_id", JsonText(proposal, "id")), ("confirmed", true));
                     if (id == agentId) RenderAgentConversation(applied, id);
+                    if (applied.ValueKind == JsonValueKind.Object && applied.TryGetProperty("reports_changed", out var changed)
+                        && changed.ValueKind == JsonValueKind.True) await Refresh();
                     if (JsonText(proposal, "kind") == "report_grouping") {
                         SetReportGrouping(applied);
                         reportTree.IsChecked = AgentItems(applied, "levels").Any();

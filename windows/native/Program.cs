@@ -954,9 +954,11 @@ sealed partial class MainWindow : Window
                     OAuthBinding(JsonText(profile, "mail_provider"), JsonText(profile, "account"),
                         JsonText(profile, "oauth_client_id"), JsonText(profile, "oauth_tenant")) == binding)));
             oauthLoginButton.Visibility = managed ? Visibility.Visible : Visibility.Collapsed;
-            oauthLoginButton.Content = authorized ? L.T("已授权") : mainOAuthSigningIn ? L.T("等待浏览器授权…")
+            oauthLoginButton.Content = mainOAuthSigningIn ? L.T("等待浏览器授权…") : authorized && providerId == "gmail"
+                ? AT("授权移动邮件到垃圾箱", "Authorize moving mail to Trash", "Autorizar mover correos a la papelera") : authorized ? L.T("已授权")
                 : providerId == "gmail" ? L.T("使用 Google 登录") : L.T("使用 Microsoft 登录");
-            oauthLoginButton.IsEnabled = managed && !authorized && clientConfigured && account.Text.Contains('@') && !mainOAuthSigningIn;
+            oauthLoginButton.Tag = authorized && providerId == "gmail";
+            oauthLoginButton.IsEnabled = managed && (!authorized || providerId == "gmail") && clientConfigured && account.Text.Contains('@') && !mainOAuthSigningIn;
         }
     }
     void InferMainProviderFromAddress()
@@ -980,7 +982,7 @@ sealed partial class MainWindow : Window
         return button;
     }
     static async Task<string> RunOAuthSignIn(OAuthMailboxBinding binding,
-        OAuthMailboxProxy proxy, CancellationToken cancellationToken)
+        OAuthMailboxProxy proxy, CancellationToken cancellationToken, bool gmailTrash = false)
     {
         if (!SupportsManagedOAuth(binding.Provider)) throw new InvalidOperationException(L.T("请选择 Gmail 或 Outlook / Microsoft 365。"));
         if (binding.Email.Length == 0) throw new InvalidOperationException(L.T("请输入邮箱地址。"));
@@ -999,6 +1001,7 @@ sealed partial class MainWindow : Window
         start.ArgumentList.Add("--tenant");
         start.ArgumentList.Add(binding.Tenant);
         start.ArgumentList.Add("--private-input");
+        if (gmailTrash) start.ArgumentList.Add("--gmail-trash");
         using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         try {
             if (!process.Start()) throw new InvalidOperationException(L.T("无法启动 OAuth 登录工具，请重新安装完整应用。"));
@@ -1078,6 +1081,7 @@ sealed partial class MainWindow : Window
         var draft = SelectedMailboxDraft ?? throw new InvalidOperationException(L.T("请先选择或添加邮箱。"));
         var binding = MainOAuthBinding();
         var proxy = mailProxy.OAuthSnapshot();
+        var gmailTrash = oauthLoginButton.Tag is true;
         mainOAuthCancellation?.Dispose();
         mainOAuthCancellation = new CancellationTokenSource();
         var token = mainOAuthCancellation.Token;
@@ -1085,7 +1089,7 @@ sealed partial class MainWindow : Window
             && binding == MainOAuthBinding() && proxy == mailProxy.OAuthSnapshot();
         mainOAuthSigningIn = true; UpdateOAuthControls();
         try {
-            var credential = await RunOAuthSignIn(binding, proxy, token);
+            var credential = await RunOAuthSignIn(binding, proxy, token, gmailTrash);
             if (!IsCurrent()) return;
             EnsureManagedOAuthBinding(credential, binding);
             managedMailCredential = credential;

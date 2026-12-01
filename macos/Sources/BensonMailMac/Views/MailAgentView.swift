@@ -37,6 +37,7 @@ struct MailAgentView: View {
     let reviewRequest: UUID
     @AgentState private var showReviews = false
     let enterToSend: Bool
+    let reportsChanged: () -> Void
     @AgentState private var replyReviewCount = 0
     @AgentState private var pendingActionCount = 0
     @AgentState private var webMode = "auto"
@@ -52,7 +53,8 @@ struct MailAgentView: View {
     @AgentState private var notice = ""
     @AgentState private var pendingProposal: AgentPendingAction?
 
-    init(base: URL, offline: Bool, active: Bool, enterToSend: Bool, reviewRequest: UUID) {
+    init(base: URL, offline: Bool, active: Bool, enterToSend: Bool, reviewRequest: UUID, reportsChanged: @escaping () -> Void = {}) {
+        self.reportsChanged = reportsChanged
         self.active = active
         self.reviewRequest = reviewRequest
         self.enterToSend = enterToSend
@@ -283,6 +285,14 @@ struct MailAgentView: View {
     }
 
     private func show(_ result: [String: Any]) {
+        if result["reports_changed"] as? Bool == true {
+            let removed = (result["batch_results"] as? [[String: Any]] ?? []).compactMap { target in
+                target["status"] as? String == "completed" ? target["path"] as? String : nil
+            }
+            selectedReports.subtract(removed)
+            reports.removeAll { removed.contains($0["path"] as? String ?? "") }
+            reportsChanged()
+        }
         if let history = result["messages"] as? [[String: Any]] { messages = history }
         compressed = result["compressed"] as? Bool ?? false
         readAction(result)
@@ -366,6 +376,7 @@ private struct AgentPendingAction: Identifiable {
         switch values["kind"] as? String {
         case "send": MA("确认发送邮件", "Confirm sending email", "Confirma el envío del correo")
         case "trash": MA("确认将邮件移到垃圾箱", "Confirm moving email to trash", "Confirma mover el correo a la papelera")
+        case "report_trash": MA("确认将本地报告移到废纸篓", "Confirm moving local reports to Trash", "Confirma mover los informes locales a la papelera")
         case "incoming_rule": MA("确认修改来信规则", "Confirm incoming rule change", "Confirmar cambio de regla")
         case "app_setting": MA("确认修改设置", "Confirm setting change", "Confirmar cambio de configuración")
         case "report_grouping": MA("确认调整报告树", "Confirm report grouping", "Confirma la agrupación de informes")
@@ -397,6 +408,12 @@ private struct AgentPendingAction: Identifiable {
         if let levels = values["levels"] as? [String] {
             let groups = levels.compactMap(ReportTree.Dimension.init(rawValue:)).map(\.label)
             details.append(MA("分组顺序", "Grouping order", "Orden de agrupación") + "\n" + groups.joined(separator: " → "))
+        }
+        if let targets = values["targets"] as? [[String: Any]] {
+            details += targets.enumerated().map { index, target in
+                let fields = ["subject", "sender", "mailbox", "folder", "path"].compactMap { target[$0] as? String }.filter { !$0.isEmpty }
+                return "\(index + 1). " + fields.joined(separator: "\n")
+            }
         }
         return details
     }

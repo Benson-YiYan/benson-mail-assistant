@@ -16,7 +16,8 @@ struct StagedSettingsPage: View {
     let page: WorkspacePage
     private var approvalActions: [(String, String)] { [
         ("send", MA("发送邮件", "Send email", "Enviar correo")),
-        ("trash", MA("移邮件到废纸篓", "Move email to Trash", "Mover correo a la papelera")),
+        ("trash", MA("将邮箱原件移到垃圾箱", "Move mailbox originals to Trash", "Mover mensajes originales a la papelera")),
+        ("report_trash", MA("将本地邮件报告移到废纸篓", "Move local reports to Trash", "Mover informes locales a la papelera")),
         ("report_grouping", MA("修改报告树", "Update report tree", "Actualizar árbol de informes")),
         ("workspace_save", MA("保存文件到工作区", "Save files to workspace", "Guardar archivos en el espacio de trabajo")),
         ("workspace_generate", MA("生成文件", "Generate file", "Generar archivo")),
@@ -102,8 +103,8 @@ struct StagedSettingsPage: View {
                     }
                 }
                 if let index = draft.accounts.firstIndex(where: { $0.id == draft.selected }) {
-                    StagedAccountFields(account: $draft.accounts[index]) {
-                        try await draft.signInMailbox(id: draft.accounts[index].id)
+                    StagedAccountFields(account: $draft.accounts[index]) { gmailTrash in
+                        try await draft.signInMailbox(id: draft.accounts[index].id, gmailTrash: gmailTrash)
                     }
                     if draft.accounts[index].connection.mail_provider == "gmail" {
                         Toggle(T("我同意将 Gmail 邮件正文及可读取的附件文字发送给我选择的 AI 服务，用于自动总结、手动提问和生成回复草稿；我可以随时取消此同意。"), isOn: $draft.accounts[index].connection.gmail_ai_consent)
@@ -324,8 +325,8 @@ private struct NewMailboxSheet: View {
             Text(T("添加邮箱")).font(.title2)
             ScrollView {
                 if !isolated.accounts.isEmpty {
-                    StagedAccountFields(account: $isolated.accounts[0]) {
-                        try await isolated.signInMailbox(id: isolated.accounts[0].id)
+                    StagedAccountFields(account: $isolated.accounts[0]) { gmailTrash in
+                        try await isolated.signInMailbox(id: isolated.accounts[0].id, gmailTrash: gmailTrash)
                     }
                 }
             }
@@ -356,7 +357,7 @@ private struct NewMailboxSheet: View {
 
 private struct StagedAccountFields: View {
     @Binding var account: SettingsDraft.Account
-    let signIn: () async throws -> Void
+    let signIn: (Bool) async throws -> Void
     @StagedState private var oauthLoggingIn = false
     @StagedState private var oauthMessage = ""
     @StagedState private var oauthSucceeded = false
@@ -415,6 +416,11 @@ private struct StagedAccountFields: View {
                 if account.connection.oauth_mode == "managed" {
                     if MailOAuthLogin.isAuthorized(account.secret, connection: account.connection, previous: account.original) {
                         Label(T("已授权"), systemImage: "checkmark.circle")
+                        if account.connection.mail_provider == "gmail" {
+                            Button(MA("授权移动邮件到垃圾箱", "Authorize moving mail to Trash", "Autorizar mover correos a la papelera")) {
+                                beginOAuthLogin(gmailTrash: true)
+                            }.disabled(oauthLoggingIn || !browserLoginConfigured)
+                        }
                     } else {
                     Button(oauthLoggingIn ? T("正在等待网页登录…") :
                            (account.connection.mail_provider == "gmail" ? T("登录 Google") : T("登录 Microsoft"))) {
@@ -478,12 +484,12 @@ private struct StagedAccountFields: View {
             Text(T("登录已完成；凭据将在点击保存后安全写入钥匙串。"))
         }
     }
-    private func beginOAuthLogin() {
+    private func beginOAuthLogin(gmailTrash: Bool = false) {
         oauthMessage = ""
         oauthLoggingIn = true
         Task {
             do {
-                try await signIn()
+                try await signIn(gmailTrash)
                 account.connection.mail_auth = "oauth2"
                 account.connection.oauth_mode = "managed"
                 oauthLoggingIn = false

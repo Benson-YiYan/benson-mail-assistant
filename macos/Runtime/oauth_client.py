@@ -353,13 +353,17 @@ def _validate_scopes(provider, token_response, config):
     if provider == "microsoft":
         granted_folded = {scope.casefold() for scope in granted}
         valid = all(any(alias in granted_folded for alias in aliases) for aliases in _MICROSOFT_SCOPE_ALIASES)
+    elif provider == 'google':
+        if 'https://www.googleapis.com/auth/gmail.modify' in granted:
+            granted.update(GOOGLE_REQUIRED_SCOPES)
+        valid = all(scope in granted for scope in config['required_scopes'])
     else:
         valid = all(scope in granted for scope in config.get("required_scopes", (config["required_scope"],)))
     if not valid:
         raise RuntimeError("The provider did not grant the required mail access permission.")
 
 
-def authorize(provider, email, client_id, *, tenant="common", client_secret="", mailbox_proxy=None,
+def authorize(provider, email, client_id, *, tenant="common", client_secret="", mailbox_proxy=None, gmail_trash=False,
               open_browser=None, post_json=None, get_json=None, timeout=CALLBACK_TIMEOUT):
     """Open the provider consent page and return a refreshable credential bundle.
 
@@ -369,6 +373,10 @@ def authorize(provider, email, client_id, *, tenant="common", client_secret="", 
     requested_email = _validate_email(email)
     client_id = _validate_client_id(provider, client_id)
     config = _provider_config(provider, tenant)
+    if gmail_trash and provider == 'google':
+        scope = 'https://www.googleapis.com/auth/gmail.modify'
+        config['scope'] += ' ' + scope
+        config['required_scopes'] += (scope,)
     google_secret = _validate_client_secret(client_secret) if provider == "google" else ""
     if mailbox_proxy is not None and not isinstance(mailbox_proxy, dict):
         raise ValueError("Mailbox proxy settings are invalid.")

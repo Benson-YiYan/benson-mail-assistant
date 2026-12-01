@@ -53,13 +53,14 @@ def main():
         parser.add_argument('client_id')
         parser.add_argument('--tenant', default='common')
         parser.add_argument('--private-input', action='store_true', required=True)
+        parser.add_argument('--gmail-trash', action='store_true')
         values = parser.parse_args(sys.argv[index + 1:])
         try:
             client_secret, mailbox_proxy = _private_oauth_input(sys.stdin.buffer)
             credential = authorize(
                 values.provider, values.email, values.client_id,
                 tenant=values.tenant, client_secret=client_secret,
-                mailbox_proxy=mailbox_proxy,
+                mailbox_proxy=mailbox_proxy, gmail_trash=values.gmail_trash,
             )
             print(json.dumps(credential, ensure_ascii=False, separators=(',', ':')))
             return 0

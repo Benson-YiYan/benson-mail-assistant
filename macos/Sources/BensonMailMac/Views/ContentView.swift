@@ -73,7 +73,7 @@ struct ContentView: View {
                     StagedSettingsPage(store: store, draft: store.settingsDraft, page: .mailbox).opacity(store.workspacePage == .mailbox ? 1 : 0).allowsHitTesting(store.workspacePage == .mailbox).accessibilityHidden(store.workspacePage != .mailbox).disabled(store.workspacePage != .mailbox)
                     StagedSettingsPage(store: store, draft: store.settingsDraft, page: .ai).opacity(store.workspacePage == .ai ? 1 : 0).allowsHitTesting(store.workspacePage == .ai).accessibilityHidden(store.workspacePage != .ai).disabled(store.workspacePage != .ai)
                     StagedSettingsPage(store: store, draft: store.settingsDraft, page: .general).opacity(store.workspacePage == .general ? 1 : 0).allowsHitTesting(store.workspacePage == .general).accessibilityHidden(store.workspacePage != .general).disabled(store.workspacePage != .general)
-                    MailAgentView(base: store.base, offline: store.isTest, active: store.workspacePage == .mailAgent, enterToSend: store.settings.chat_enter_to_send, reviewRequest: store.agentReviewRequest)
+                    MailAgentView(base: store.base, offline: store.isTest, active: store.workspacePage == .mailAgent, enterToSend: store.settings.chat_enter_to_send, reviewRequest: store.agentReviewRequest, reportsChanged: store.scanReports)
                         .opacity(store.workspacePage == .mailAgent ? 1 : 0)
                         .allowsHitTesting(store.workspacePage == .mailAgent)
                         .accessibilityHidden(store.workspacePage != .mailAgent)

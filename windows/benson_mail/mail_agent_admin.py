@@ -352,6 +352,10 @@ def runtime_log(root):
         for line in lines:
             match = re.match(r'^(\d{4}-\d{2}-\d{2}T[\d.:+Z-]{8,30})\s+(.+)', line)
             detail = (match[2] if match else line).casefold()
+            check = re.search(r'\[MAIL_CHECK_FAILED; [A-Za-z0-9_]+; stage=([a-z_]+); reason=([A-Z0-9_]+); HTTP=(?:none|[1-5]\d{2}); OS=(?:none|-?\d+)(?:; (?:WIN|TLS|EXIT|CODE)=[A-Za-z0-9_-]+)*\]', line)
+            if check:
+                events.append([match[1] if match else '', check[2], check[0], check[1]])
+                continue
             code = re.search(r'\[(mail_[a-z0-9_]+|gmail_[a-z0-9_]+|ai_[a-z0-9_]+)(?:[;\]])', detail)
             http = re.search(r'\b(?:ai_http_|http(?:=|\s+))([1-5]\d{2}|none)\b', detail)
             error_code = code[1].upper() if code else ''

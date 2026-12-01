@@ -109,24 +109,21 @@ class MailConnectionTests(unittest.TestCase):
         }
         persisted = []
         events = []
-        client.authenticate.side_effect = lambda mechanism, callback: (
-            events.append('authenticate'), ('OK', [callback(b'')])
-        )[1]
+        def request(token, path, **kwargs):
+            self.assertEqual(token, 'NEW_ACCESS')
+            events.append(path)
+            return {'labels': [{'id': 'INBOX', 'name': 'INBOX'}]}
         config = self.config(
             host='imap.gmail.com', port=993, security='ssl',
             mail_provider='gmail', mail_auth='oauth2', oauth_mode='managed',
             oauth_client_id='demo.apps.googleusercontent.com',
             _oauth_secret_update=lambda secret: (events.append('persist'), persisted.append(secret)),
         )
-        with patch('benson_mail.mailbox_config.imaplib.IMAP4_SSL', return_value=client), \
+        with patch('benson_mail.gmail_api._request', side_effect=request), \
              patch('benson_mail.oauth_client.access_token', return_value=('NEW_ACCESS', updated)):
             connect(config, old_secret, Mock())
-        self.assertEqual(events, ['persist', 'authenticate'])
+        self.assertEqual(events, ['persist', '/profile', '/labels'])
         self.assertEqual(json.loads(persisted[0]), updated)
-        mechanism, callback = client.authenticate.call_args.args
-        self.assertEqual(mechanism, 'XOAUTH2')
-        self.assertIn(b'Bearer NEW_ACCESS', callback(b''))
-        self.assertNotIn(b'ROTATED_REFRESH', callback(b''))
 
     def test_legacy_oauth_token_is_not_rewritten(self):
         client = Mock(capabilities=(b'AUTH=XOAUTH2',))

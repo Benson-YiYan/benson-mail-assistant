@@ -192,6 +192,7 @@ def main():
         parser.add_argument('client_id')
         parser.add_argument('--tenant', default='common')
         parser.add_argument('--private-input', action='store_true')
+        parser.add_argument('--gmail-trash', action='store_true')
         values = parser.parse_args(args)
         try:
             if not values.private_input:
@@ -210,7 +211,7 @@ def main():
                 raise ValueError('OAuth login input is invalid.')
             credential = authorize(
                 values.provider, values.email, values.client_id,
-                tenant=values.tenant, client_secret=client_secret, mailbox_proxy=proxy,
+                tenant=values.tenant, client_secret=client_secret, mailbox_proxy=proxy, gmail_trash=values.gmail_trash,
             )
             print(json.dumps(credential, ensure_ascii=False, separators=(',', ':')))
         except Exception as error:
@@ -246,16 +247,16 @@ def _trim_daemon_logs(home, limit=500):
                 stream.seek(max(0, size - 1024 * 1024))
                 tail = stream.read()
             lines = tail.splitlines()[-limit:]
-            temporary = path.with_name(path.name + '.trim')
-            temporary.write_bytes(b'\n'.join(lines) + (b'\n' if lines else b''))
-            os.chmod(temporary, 0o600)
-            os.replace(temporary, path)
+            # launchd already opened stdout/stderr before starting us. Keep
+            # these inodes in place, or live messages go to the unlinked log.
+            if len(lines) < limit and size == len(tail):
+                continue
+            with path.open('r+b') as stream:
+                stream.write(b'\n'.join(lines) + (b'\n' if lines else b''))
+                stream.truncate()
         except OSError:
             # Log cleanup must never prevent the mail service from starting.
-            try:
-                path.with_name(path.name + '.trim').unlink(missing_ok=True)
-            except OSError:
-                pass
+            pass
 
 if __name__ == '__main__':
     main()
