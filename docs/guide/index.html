@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="邮件小秘书完整使用手册：安装、邮箱授权、AI 设置、小秘书、工作区、自动化与故障排查。"><title>使用指南 · 邮件小秘书</title><link rel="stylesheet" href="style.css"><script defer src="search.js"></script></head>
+<body><a class="skip" href="#main">跳到正文</a><header><div class="top"><a class="brand" href="../">✉ 邮件小秘书</a><span class="chip">macOS · Windows</span><button id="search" type="button" hidden aria-haspopup="dialog">搜索文档 <kbd>⌘/Ctrl K</kbd></button></div></header><div class="layout"><nav class="side" aria-label="使用指南">
+<h2>开始使用</h2>
+<a href="#quick">快速开始</a>
+<a href="#accounts">邮箱接入与授权</a>
+<a href="#ai">AI 服务与费用</a>
+<a href="#monitor">监听、通知和运行记录</a>
+<h2>功能指南</h2>
+<a href="#reports">邮件报告、原文与问答</a>
+<a href="#history">屏蔽规则与历史补总结</a>
+<a href="#assistant">小秘书、联网与审批</a>
+<a href="#workspace">工作区、读写与文件生成</a>
+<a href="#reply">回复、附件与来信规则</a>
+<h2>支持</h2>
+<a href="#troubleshoot">排查问题与错误码</a>
+<a href="#maintenance">更新、迁移与卸载</a>
+</nav><details class="mobile"><summary>文档目录</summary><a href="#quick">快速开始</a>
+<a href="#accounts">邮箱接入与授权</a>
+<a href="#ai">AI 服务与费用</a>
+<a href="#monitor">监听、通知和运行记录</a>
+<a href="#reports">邮件报告、原文与问答</a>
+<a href="#history">屏蔽规则与历史补总结</a>
+<a href="#assistant">小秘书、联网与审批</a>
+<a href="#workspace">工作区、读写与文件生成</a>
+<a href="#reply">回复、附件与来信规则</a>
+<a href="#troubleshoot">排查问题与错误码</a>
+<a href="#maintenance">更新、迁移与卸载</a>
+</details><main id="main"><span class="tag">用户手册</span><h1>邮件小秘书使用指南</h1><p class="lead">从添加第一个邮箱，到用小秘书查邮件、整理工作区、生成文档和设置来信规则。遇到故障，可以直接搜索错误码。</p><div class="cards"><a class="card" href="#quick"><strong>开始配置 →</strong><span>安装、连接、试收第一封邮件</span></a><a class="card" href="#assistant"><strong>使用小秘书 →</strong><span>对话、联网、审批与操作回执</span></a><a class="card" href="#troubleshoot"><strong>排查故障 →</strong><span>按错误码和发生阶段定位</span></a></div>
+<section id="quick"><h2>快速开始</h2>
+<p>先安装应用，然后保存一个邮箱、一项 AI 服务和报告位置。开始监听后，给自己发一封没有敏感信息的测试邮件，确认能在「邮件报告」看到摘要。</p><ol><li><strong>安装：</strong>Mac 需要 macOS 14 或以上，按芯片选择 Apple Silicon 或 Intel，并把应用拖入「应用程序」。Windows 10／11 x64 使用安装程序，按提示选择目录和所需组件。<a href="https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest">获取安装包</a>。</li><li><strong>首次打开：</strong>阅读并同意隐私政策和服务条款，再进入配置。用「通用设置」选择可写的报告目录。</li><li><strong>连接：</strong>在「邮箱与检查」添加邮箱并测试；在「AI 服务」保存模型配置并测试。设置在相应页面点击「保存」后才生效。</li><li><strong>收信：</strong>点击「开始监听」。新账号第一次检查只记录收信起点；测试邮件应在首次检查完成后发送。已有邮件可以用<a href="#history">历史补总结</a>处理。</li></ol>
+</section>
+<section id="accounts"><h2>邮箱接入与授权</h2>
+<p>进入「邮箱与检查 → 添加邮箱」，按服务商选择预设并填写完整地址。每个邮箱独立保存连接、凭据、代理和收信进度。移除账号不会删除邮箱服务器上的邮件或已有报告。</p><h3>Gmail 与 Outlook</h3><p>选择浏览器登录，完成授权后返回应用，保存邮箱设置。Gmail 读取使用 Gmail API 的只读权限，发送使用单独的发信权限。外发草稿按审批设置处理；读取授权不能用来移动或删除 Gmail 原件。要用 AI 处理 Gmail 邮件，需在应用内逐个邮箱同意将相关内容交给所选 AI。Outlook 工作或学校账号也可能受组织管理员策略约束。</p><h3>QQ、163、企业邮箱及自定义 IMAP</h3><ol><li>登录邮箱网页，在设置里找到 POP3／IMAP／SMTP 或第三方客户端选项。开启服务商要求的协议并生成客户端授权码或应用专用密码。</li><li>在应用选对应预设，把授权码填入凭据栏。只有服务商明确要求时才填写不同于邮箱地址的登录用户名。</li><li>自定义服务器只填主机名，例如 <code>imap.example.com</code>。IMAP SSL／TLS 常用 993，STARTTLS 常用 143；以服务商参数为准。发信另需正确的 SMTP 设置。</li><li>保存并测试。请勿把密码、授权码或登录回调网址发到聊天、工单或截图里。</li></ol><p>需要按服务商核对时，可查阅<a href="mailbox-zh.txt">详细邮箱配置指南</a>。默认检查 INBOX；开启「读取所有邮件文件夹」后会检查服务商提供的可读文件夹。可按邮箱选择直连、系统代理、HTTP CONNECT 或 SOCKS5；手填实际代理端口，不会在代理失败后自动切换直连。这项设置不配置 AI 服务的代理。</p>
+</section>
+<section id="ai"><h2>AI 服务与费用</h2>
+<ul><li><strong>API：</strong>填写兼容 Chat Completions 的基础地址、API Key 和模型名；远端使用 HTTPS，localhost 可用 HTTP。换服务地址时核对对应 Key。</li><li><strong>Codex：</strong>先在本机完成安装及登录，使用「查找 Codex」或浏览选择 CLI。查找只填路径，仍需保存。</li><li><strong>DeepSeek Harness：</strong>安装并配置 <code>dsh</code>，通过检测或浏览指定启动器；应用不捆绑 Harness。CLI 模式可按界面设置模型名和思考等级。</li></ul><p>总结提示词补充内置要求。测试连接、对话、生成草稿、重新总结和补总结可能产生费用。用量页区分输入／输出 Token、上游报告费用和本地估算；未知费用不等于免费，不同币种不合计。单价随「AI 服务」保存，不追溯旧记录。官方 DeepSeek 和 OpenRouter 可手动查账户余额；失败不等于余额为零。</p>
+</section>
+<section id="monitor"><h2>监听、通知和运行记录</h2>
+<p>开始／暂停监听控制自动检查；「立即检查」发起单次检查。修改邮箱设置时，应用会暂停运行中的监听，保存完成后恢复；原来已暂停则继续保持暂停。默认每 60 秒检查一次，支持 10–86400 秒。没有新邮件或待重试任务时不会调用 AI。</p><p>保存设置后可手动重试失败检查。恢复监听会补查暂停期间仍在选定文件夹的新邮件。关窗口可留在 Mac 菜单栏或 Windows 托盘，退出程序会停止监听。</p><p>通知开关独立于监听；关闭通知仍会检查和保存报告。免打扰用本机时间和 24 小时格式，可跨午夜。系统通知权限与专注模式也会影响弹窗。「运行记录」按最近事件在前显示，可用来对照手动检查和自动检查。</p>
+</section>
+<section id="reports"><h2>邮件报告、原文与问答</h2>
+<p>新报告按「收件邮箱／日期／发件地址」保存为 Markdown。更换报告保存位置不会搬走旧报告；原邮件和附件索引在应用私有数据目录。搜索覆盖本地报告及可用索引，支持日期、发件人和附件筛选；报告树可用于逐级浏览，调整树结构不会重排磁盘上的报告文件。</p><ul><li><strong>原文：</strong>打开或复制本机已保存的来信内容。旧报告缺少原邮件时仍能阅读报告，但依赖原文的功能会提示缺失。</li><li><strong>对邮件提问：</strong>选择报告、输入问题或附上参考文件。可「加载对话」及继续追问，支持常见 Markdown 格式和流式回答。更早对话可能压缩，核对重要原话时以原文为准。</li><li><strong>重新总结：</strong>用现有 AI 和语言设置重新分析原邮件；失败保留旧报告。</li><li><strong>多选总结：</strong>选取 2–100 封带原文的邮件，可跨邮箱，生成一份合并报告。</li></ul><p>能处理的附件取决于格式、大小、是否加密及可提取内容。扫描件或图像不会必然变成可读文字；遇到缺失材料请在原件里核对。</p>
+</section>
+<section id="history"><h2>屏蔽规则与历史补总结</h2>
+<p>黑名单／白名单使用完整发件地址，垃圾邮件根据服务商标记和配置的文件夹名识别。被屏蔽邮件可在「被跳过的邮件」中单独补总结；删除跳过记录只清本地记录。</p><ol><li>打开「邮箱与检查 → 历史邮件补总结」，选择邮箱和日期范围。</li><li>先查询数量，再用主题或发件人筛选、勾选。默认应用已有屏蔽规则；可以只对本次预览取消。</li><li>确认所选邮件后加入队列，开启监听逐封处理。预览不调用 AI；处理后可能计费。超过 10,000 封请缩小范围。</li></ol>
+</section>
+<section id="assistant"><h2>小秘书、联网与审批</h2>
+<p>从侧栏进入「小秘书」。可新建多个对话，首条消息后自动命名；可从右键菜单复制对话为 Markdown。输入区「+」可多选邮箱或邮件、上传参考文件，并逐轮指定必须或禁止联网搜索、引用工作区、生成文件。未指定的选项不显示在输入区上方。</p><p>小秘书使用「AI 服务」里选择的 AI。自动联网可在「AI 服务 → 小秘书」关闭。搜索邮箱时选定搜索范围，告知时间、发件人或关键词；远端可读范围取决于账号授权、文件夹及服务商。查询运行日志时，可以先问「帮我看看运行记录里最近一次 Gmail 检查为什么失败」。</p><p>同一页的「需审批的操作」默认全勾。发信草稿进「回复审核」，其他待审操作进「查看待确认操作」。取消某项，之后的新请求可能直接执行对应操作。看具体操作回执确认执行结果。</p><p class="note"><strong>可以这样问：</strong>「查找这个邮箱上周带附件的报价邮件，把原文和摘要保存到工作区，再拟一封不发送的回复。」</p>
+</section>
+<section id="workspace"><h2>工作区、读写与文件生成</h2>
+<p>在小秘书页打开「工作区」，可以创建、重命名和删除文件夹。默认位于系统「文稿／文档」下，可选择新位置并迁移已有文件。报告保存位置和工作区是两个独立设置。</p><ul><li>可让小秘书查找子文件夹、读取相关文件正文、调整目录、保存选中的邮件原文、报告或上传文件。工作区之外的文件由你主动选取上传。</li><li>支持生成 TXT、Markdown、CSV、Word、Excel、PowerPoint。PPT 可生成标题和要点；遇到重名会另存副本。TXT、Markdown、CSV 可原地修改；Office 原格式的就地编辑不受支持，可生成新版。</li><li>想限定资料来源时，在「+」中指定「必须引用工作区」或「禁止引用工作区」。生成和编辑操作按各自审批设置处理。</li></ul>
+</section>
+<section id="reply"><h2>回复、附件与来信规则</h2>
+<p>打开报告后点击「回复」可生成草稿，或直接让小秘书起草。发送前核对发件邮箱、收件人、主题、正文和附件；「保存草稿」不会发送。邮件附件可手动添加，也可明确要求小秘书把可访问的文件附上。最多 10 个，原始文件合计不超过 18 MiB，发送前请保留原路径。</p><p>小秘书页可打开「来信规则」。设置匹配字段（标题、正文、发件人或收件邮箱）和条件，再选移动到文件夹、保存到本机、删除、下载附件或自动回复等操作。自动回复可填写语气和要求，也可以匹配全部来信；发送前提醒可按需开启。先用窄范围规则和测试邮件确认效果；服务商不支持或授权不足时，对应操作会失败。</p>
+</section>
+<section id="troubleshoot"><h2>排查问题与错误码</h2>
+<ul><li><code>403 SERVICE_DISABLED</code>：当前 OAuth 客户端所属项目没有启用 Gmail API。若用应用自带的客户端，把完整错误发给维护者；如果是自建项目，在对应项目启用 API 后重试。</li><li><code>ACCESS_TOKEN_SCOPE_INSUFFICIENT</code>：现有授权缺少该操作所需权限，检查授权项，必要时重新登录。OAuth 警告页的状态与回调后的网络失败是两回事。</li><li>连接测试正常、实际检查失败：比较前后台所用账号、文件夹和代理。查看失败阶段是授权、读取配置、读取消息列表，还是调用 AI。</li><li>超时、DNS 或 TLS：核对实际服务器、端口、代理是否运行和系统时间。不要为了跳过验证而关闭系统保护。</li><li>本地权限与 AI 请求：重新选一个可写目录；遇到 AI HTTP 错误时检查服务地址、模型名、上下文限制和服务侧额度。</li></ul><p>新版会显示可用的 HTTP 状态、服务商以及系统错误码。反馈时复制完整错误和时间，并写上系统、应用版本和复现步骤。可在「通用设置 → 邮件工具」导出脱敏诊断包；不要再附未经清理的原始日志、邮件或密钥。</p>
+</section>
+<section id="maintenance"><h2>更新、迁移与卸载</h2>
+<p>Mac 在「帮助 → 检查更新」，两版也可在「通用设置 → 软件更新」手动检查。校验通过后会询问是否安装和重启；也可从正式发布页下载覆盖安装。切换界面语言不会翻译已有报告。</p><p>卸载前备份重要报告、原件和工作区。Mac 从应用的卸载入口进入，Windows 可在「已安装的应用」或开始菜单操作。配置、报告和工作区按卸载界面提供的独立选项处理；保留配置并不等于保留聊天、缓存和用量记录。</p><p>应用内入口：Mac 菜单栏「帮助 → 使用指南」，Windows 窗口侧栏「使用指南」。浏览器可以收藏本文或任一章节链接。</p>
+</section>
+<footer><a href="../">项目首页</a><a href="../privacy.html">隐私政策</a><a href="../terms.html">服务条款</a><a href="https://github.com/Benson-YiYan/benson-mail-assistant/issues">反馈问题</a></footer></main><nav class="toc" aria-label="本页目录"><h2>本页目录</h2><a href="#quick">快速开始</a>
+<a href="#accounts">邮箱接入与授权</a>
+<a href="#ai">AI 服务与费用</a>
+<a href="#monitor">监听、通知和运行记录</a>
+<a href="#reports">邮件报告、原文与问答</a>
+<a href="#history">屏蔽规则与历史补总结</a>
+<a href="#assistant">小秘书、联网与审批</a>
+<a href="#workspace">工作区、读写与文件生成</a>
+<a href="#reply">回复、附件与来信规则</a>
+<a href="#troubleshoot">排查问题与错误码</a>
+<a href="#maintenance">更新、迁移与卸载</a>
+</nav></div>
+<dialog aria-labelledby="search-title"><h2 id="search-title">搜索使用指南</h2><div class="searchbar"><input type="search" aria-label="搜索关键词" placeholder="例如 Gmail、工作区、SERVICE_DISABLED"><form method="dialog"><button type="submit">关闭</button></form></div><div class="results" aria-live="polite"></div></dialog></body></html>
