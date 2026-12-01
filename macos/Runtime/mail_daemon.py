@@ -411,16 +411,19 @@ def check_profiles():
             if state.exists():
                 pending.extend(json.loads(state.read_text()).get('pending', []))
         except Exception as error:
-            from assistant_tools import record_diagnostic
+            from assistant_tools import diagnostic_http_status, record_diagnostic
             from ai_api import AIDiagnosticError, AIConfigurationError, ContextLengthError
             safe_detail = isinstance(error, (MailConnectionError, AIDiagnosticError, AIConfigurationError, ContextLengthError))
             try: record_diagnostic(BASE, 'mail_check', error)
             except Exception: pass
             label = profile['connection']['account'] if profile else runtime_text('邮箱', 'Mailbox', 'Buzón')
-            detail = str(error) if safe_detail else f'[MAIL_CHECK_FAILED; {type(error).__name__}] ' + runtime_text('，请测试邮箱和 AI 连接；未完成邮件会重试。', ': test the mailbox and AI connections; unfinished messages will be retried.', ': prueba las conexiones del buzón y de la IA; se reintentará el procesamiento de los mensajes pendientes.')
+            http = diagnostic_http_status(error)
+            marker = f'[MAIL_CHECK_FAILED; {type(error).__name__}; HTTP={http if http is not None else "none"}]'
+            detail = str(error) + '\n' + marker if safe_detail else marker + ' ' + runtime_text('邮箱检查失败；未完成邮件会重试。', 'Mailbox check failed; unfinished messages will be retried.', 'Falló la comprobación del buzón; se reintentarán los mensajes pendientes.')
             failures.append(label + '：' + detail)
+            log('mail check failed: ' + marker)
             if safe_detail:
-                for line in detail.splitlines():
+                for line in str(error).splitlines():
                     log('mail check failed: ' + line)
     DATA, ACTIVE_HOME, ACTIVE_ID = CONTROL, BASE, None
     return failures, pending, len(profiles)

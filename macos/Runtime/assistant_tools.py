@@ -695,12 +695,31 @@ def _safe_diagnostic(value):
     return result
 
 
+def diagnostic_http_status(error):
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        for source, fields in ((error, ('http_status', 'status_code', 'code', 'status')),
+                               (getattr(error, 'response', None), ('status_code', 'status'))):
+            for field in fields:
+                value = getattr(source, field, None)
+                if type(value) is int and 100 <= value <= 599:
+                    return value
+        # Our transport wrappers may keep the status only in a formatted diagnostic.
+        if type(error).__name__ in {'MailConnectionError', 'AIDiagnosticError', 'ContextLengthError'}:
+            match = re.search(r'\b(?:AI_HTTP_|HTTP(?:=|\s+))([1-5]\d{2})\b', str(error))
+            if match:
+                return int(match[1])
+        error = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    return None
+
+
 def record_diagnostic(root, stage, error):
     # Error text can contain email/paths/secrets. Store a finite classification only.
     stages = _DIAGNOSTIC_STAGES
     category = type(error).__name__
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,80}', category): category = 'Error'
-    code = getattr(error, 'code', None)
+    code = diagnostic_http_status(error)
     value = {'at': datetime.now(timezone.utc).isoformat(), 'stage': stage if stage in stages else 'operation', 'type': category, 'http_code': code if type(code) is int and 100 <= code <= 599 else None}
     text = str(error).lower()
     # Recognize standard transport categories without keeping the source string.

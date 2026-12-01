@@ -321,6 +321,8 @@ def _apply_setting(root, proposal, controller):
 
 def requested_runtime_log(text):
     text = text.strip()
+    if re.search(r'\b(?:MAIL_[A-Z0-9_]+|GMAIL_[A-Z0-9_]+|AI_HTTP_[1-5]\d{2})\b|邮箱.{0,20}(?:报错|失败|超时)|后台.{0,20}(?:报错|失败|超时)', text, re.I):
+        return True
     if re.search(r'运行(日志|记录)|(?i:\b(?:runtime|activity) logs?\b|registros? de actividad)', text):
         return True
     if re.search(r'日志|(?i:\blogs?\b|\bregistros?\b)', text):
@@ -350,7 +352,11 @@ def runtime_log(root):
         for line in lines:
             match = re.match(r'^(\d{4}-\d{2}-\d{2}T[\d.:+Z-]{8,30})\s+(.+)', line)
             detail = (match[2] if match else line).casefold()
-            code = re.search(r'\[(mail_(?:proxy|local_file_missing|local_permission|tls_certificate|tls|dns|timeout|connection_refused|auth_rejected|operation));', detail)
+            code = re.search(r'\[(mail_[a-z0-9_]+|gmail_[a-z0-9_]+|ai_[a-z0-9_]+)(?:[;\]])', detail)
+            http = re.search(r'\b(?:ai_http_|http(?:=|\s+))([1-5]\d{2}|none)\b', detail)
+            error_code = code[1].upper() if code else ''
+            if http:
+                error_code = ' '.join(filter(None, (error_code, 'HTTP=' + http[1])))
             phase = re.search(r'(?:阶段：|phase:\s*|stage:\s*|etapa:\s*|stage=)(ssl/tls 连接|xoauth2 认证|login 认证|ssl/tls connection|xoauth2 authentication|login authentication)', detail)
             groups = (
                 ('timeout', r'timeout|timed out|超时'), ('permission error', r'permission|unauthorized|forbidden|权限'),
@@ -359,11 +365,11 @@ def runtime_log(root):
                 ('paused', r'已暂停|paused'), ('check succeeded', r'check succeeded'), ('running', r'运行中|started'),
             )
             kind = next((label for label, pattern in groups if re.search(pattern, detail)), None)
-            if match or kind or code or phase:
+            if match or kind or error_code or phase:
                 stamp = match[1] if match else ''
-                if not stamp and events and (code or phase):
+                if not stamp and events and (error_code or phase):
                     stamp = events[-1][0]
-                events.append([stamp, kind or 'runtime event', code[1].upper() if code else '', phase[1] if phase else ''])
+                events.append([stamp, kind or ('error' if error_code else 'runtime event'), error_code, phase[1] if phase else ''])
         if events:
             events.reverse()
             source['status'] = 'available'

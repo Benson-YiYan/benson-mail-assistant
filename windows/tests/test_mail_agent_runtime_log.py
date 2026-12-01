@@ -35,6 +35,25 @@ class MailAgentRuntimeLogTests(unittest.TestCase):
             self.assertEqual(result['last_diagnostic']['type'], 'TimeoutError')
             self.assertNotIn('secret@example.com', json.dumps(result))
 
+    def test_mail_check_status_reaches_agent_and_diagnostics(self):
+        from importlib import import_module
+        from urllib.error import HTTPError
+        tools = import_module((admin.__package__ + '.' if admin.__package__ else '') + 'assistant_tools')
+        self.assertTrue(admin.requested_runtime_log('[MAIL_CHECK_FAILED; RuntimeError]'))
+        self.assertIsNone(tools.diagnostic_http_status(RuntimeError('private text 403')))
+        wrapped = RuntimeError('private detail')
+        wrapped.__cause__ = HTTPError('https://example.invalid/', 503, 'unavailable', None, None)
+        self.assertEqual(tools.diagnostic_http_status(wrapped), 503)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            name = 'runtime.log' if admin.__package__ else 'daemon.log'
+            (root / name).write_text('[MAIL_CHECK_FAILED; RuntimeError; HTTP=503]\n[MAIL_CHECK_FAILED; RuntimeError; HTTP=none]\n')
+            tools.record_diagnostic(root, 'mail_check', wrapped)
+            log = admin.runtime_log(root)
+            self.assertEqual(log['last_diagnostic']['http_code'], 503)
+            self.assertEqual([row[2] for row in log['sources'][name]['events']],
+                             ['MAIL_CHECK_FAILED HTTP=none', 'MAIL_CHECK_FAILED HTTP=503'])
+
     def test_source_status_distinguishes_missing_empty_unreadable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
