@@ -127,6 +127,7 @@ struct ReportConversationView: View {
             }
             ConversationTranscriptView(messages: state.messages, question: state.streamingQuestion, partial: state.partialAnswer, pending: state.streaming, files: state.files)
                 .frame(minHeight: 75, maxHeight: .infinity)
+                .id(path)
             if !state.error.isEmpty {
                 HStack(alignment: .top) {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)

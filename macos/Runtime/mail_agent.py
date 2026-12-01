@@ -1065,14 +1065,15 @@ def dispatch(root, request, controller=None, on_progress=None):
             state = {'schema_version': 1, 'report': identifier, 'title': _title(request.get('title') or 'MailAgent'),
                      'messages': [], 'summary': '', 'summarized_count': 0, 'updated': _now()}
             chat._save_history(directory / (identifier + '.json'), state)
+            preserve = request.get('preserve_conversations') or []
             for previous in directory.glob('*.json'):
-                if previous.stem == identifier:
+                if previous.stem == identifier or previous.stem in preserve:
                     continue
                 try:
                     previous_id = _identifier(previous.stem)
                     if previous_id != previous.stem:
                         continue
-                    with chat._locked(previous):
+                    with chat._locked(previous, wait_seconds=0):
                         history = chat._load_history(previous, previous_id)
                         if not (history['messages'] or history.get('summary') or history.get('proposal')):
                             previous.unlink(missing_ok=True)
@@ -1082,14 +1083,15 @@ def dispatch(root, request, controller=None, on_progress=None):
         return _view(state)
     identifier = _identifier(request.get('id'))
     location = directory / (identifier + '.json')
+    if operation in ('history', 'copy_markdown'):
+        if not location.is_file():
+            raise ValueError('Select an existing MailAgent conversation.')
+        snapshot = chat._load_history(location, identifier)
+        return _view(snapshot) if operation == 'history' else {'markdown': _conversation_markdown(snapshot, config)}
     with chat._locked(location):
         if not location.is_file():
             raise ValueError('Select an existing MailAgent conversation.')
         state = chat._load_history(location, identifier)
-        if operation == 'history':
-            return _view(state)
-        if operation == 'copy_markdown':
-            return {'markdown': _conversation_markdown(state, config)}
         if operation == 'rename':
             state.update(title=_title(request.get('title')), title_manual=True, updated=_now())
             chat._save_history(location, state)

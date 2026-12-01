@@ -10,6 +10,43 @@ from benson_mail.bridge import Controller
 
 
 class BridgeTests(unittest.TestCase):
+    def test_navigation_responds_while_a_chat_answer_is_running(self):
+        import threading
+        from benson_mail.bridge import run
+        started, release, finished = (threading.Event() for _ in range(3))
+        replies = []
+
+        def inputs():
+            yield json.dumps({'id': 1, 'command': 'chat_send', 'data': {'path': 'report.md'}})
+            self.assertTrue(started.wait(2))
+            yield json.dumps({'id': 2, 'command': 'chat_history'})
+            self.assertEqual([reply['id'] for reply in replies], [2])
+            release.set()
+            self.assertTrue(finished.wait(2))
+            yield json.dumps({'id': 3, 'command': 'shutdown'})
+
+        def command(_, name, data):
+            if name == 'chat_send':
+                started.set()
+                if not release.wait(3):
+                    raise RuntimeError('Navigation was blocked')
+            return name
+
+        def capture(line, **kwargs):
+            reply = json.loads(line)
+            replies.append(reply)
+            if reply['id'] == 1:
+                finished.set()
+
+        stream = Mock()
+        stream.__iter__ = lambda _: inputs()
+        with patch('sys.stdin', stream), patch('sys.stdout', Mock()), \
+             patch('builtins.print', side_effect=capture), patch.object(Controller, 'command', command), \
+             patch('benson_mail.bridge.platform.set_autostart'):
+            run(fixture=str(self.root))
+        self.assertEqual([reply['id'] for reply in replies], [2, 1, 3])
+        self.assertTrue(all(reply['ok'] for reply in replies))
+
     def test_runtime_log_is_bounded_and_excludes_subjects_and_credentials(self):
         for _ in range(505):
             self.controller.emit({'event': {'status': '正在分析', 'detail': 'private@example.com secret subject'}})

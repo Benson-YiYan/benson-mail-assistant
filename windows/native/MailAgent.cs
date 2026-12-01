@@ -32,18 +32,52 @@ sealed partial class MainWindow
     JsonElement[] agentAvailableReports = Array.Empty<JsonElement>();
     string agentId = "";
     bool changingAgentSelection;
-    bool agentSending;
+    readonly Dictionary<string, (string question, string[] files, string partial)> agentPending = new();
+    readonly Dictionary<string, string> agentChatErrors = new();
+    bool creatingAgentToSend;
     MarkdownReportView? agentStream;
     Grid? agentStreamPrompt, agentStreamReply;
-    string agentStreamId = "";
+    string renderedAgentId = "";
+    long agentLoadGeneration;
 
     void ReceiveAgentChatPartial(JsonElement ev)
     {
-        if (agentStream == null || agentStreamId != agentId || agentStreamId != JsonText(ev, "agent_chat_id")) return;
-        agentStream.Show(JsonText(ev, "agent_chat_partial"), true);
-        agentScroll.UpdateLayout();
-        agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
+        var id = JsonText(ev, "agent_chat_id");
+        var text = JsonText(ev, "agent_chat_partial");
+        if (!agentPending.TryGetValue(id, out var pending) || pending.partial == text) return;
+        agentPending[id] = (pending.question, pending.files, text);
+        if (id != agentId || id != renderedAgentId || agentStream == null) return;
+        var follow = NearChatEnd(agentScroll);
+        agentStream.Show(text, true);
+        if (follow) RestoreChatScroll(agentScroll, true, 0);
     }
+
+    void RemoveAgentPendingView()
+    {
+        if (agentStreamPrompt != null) agentTranscript.Children.Remove(agentStreamPrompt);
+        if (agentStreamReply != null) agentTranscript.Children.Remove(agentStreamReply);
+        agentStream = null;
+        agentStreamPrompt = agentStreamReply = null;
+    }
+
+    void AppendAgentPending(string id)
+    {
+        if (!agentPending.TryGetValue(id, out var pending)) return;
+        var prompt = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+        prompt.Show(pending.question, true);
+        var promptContent = Stack(Heading(AT("你", "You", "Tú")), prompt);
+        if (pending.files.Length > 0) promptContent.Children.Add(Note(string.Join(" · ", pending.files.Select(Path.GetFileName))));
+        agentStream = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+        agentStream.Show(pending.partial, true);
+        agentStreamPrompt = ConversationBubble(promptContent, true);
+        agentStreamReply = ConversationBubble(Stack(Heading(AgentLabel), agentStream), false);
+        agentTranscript.Children.Add(agentStreamPrompt);
+        agentTranscript.Children.Add(agentStreamReply);
+    }
+
+    void UpdateAgentPendingStatus() => agentStatus.Text = agentPending.ContainsKey(agentId) ?
+        AT("正在等待 AI 回复…", "Waiting for AI…", "Esperando respuesta de la IA…") :
+        agentChatErrors.TryGetValue(agentId, out var error) ? error : "";
 
     async Task<JsonElement> AgentCall(string op, params (string key, object? value)[] args)
     {
@@ -108,9 +142,8 @@ sealed partial class MainWindow
         agentConversation.SelectionChanged += async (_, _) => {
             if (changingAgentSelection) return;
             await AgentUi(async () => {
-                var item = agentConversation.SelectedIndex;
-                if (item < 0) return;
-                agentId = JsonText(AgentItems(agentCatalog, "conversations").ElementAt(item), "id");
+                if ((agentConversation.SelectedItem as ComboBoxItem)?.Tag is not string id) return;
+                agentId = id;
                 await LoadAgentConversation();
             });
         };
@@ -123,17 +156,20 @@ sealed partial class MainWindow
                 await RefreshAgent();
             }),
             AgentButton(AT("重命名", "Rename", "Renombrar"), async () => {
-                if (agentId.Length == 0) return;
+                var id = agentId;
+                if (id.Length == 0 || agentPending.ContainsKey(id)) return;
                 var name = await AgentInput(AT("重命名对话", "Rename conversation", "Renombrar conversación"));
-                if (name is null) return;
-                await AgentCall("rename", ("id", agentId), ("title", name));
+                if (name is null || agentPending.ContainsKey(id)) return;
+                await AgentCall("rename", ("id", id), ("title", name));
                 await RefreshAgent();
             }),
             AgentButton(AT("删除", "Delete", "Eliminar"), async () => {
-                if (agentId.Length == 0 || !await AgentConfirm(AT("删除对话", "Delete conversation", "Eliminar conversación"),
+                var id = agentId;
+                if (id.Length == 0 || agentPending.ContainsKey(id) || !await AgentConfirm(AT("删除对话", "Delete conversation", "Eliminar conversación"),
                     (agentConversation.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "")) return;
-                await AgentCall("delete", ("id", agentId));
-                agentId = "";
+                if (agentPending.ContainsKey(id)) return;
+                await AgentCall("delete", ("id", id));
+                if (agentId == id) agentId = "";
                 await RefreshAgent();
             })));
         var management = Row(agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
@@ -144,7 +180,8 @@ sealed partial class MainWindow
         Grid.SetColumn(management, 1);
         top.Children.Add(management);
         agentScroll.Content = agentTranscript;
-        var send = AgentButton(AT("发送", "Send", "Enviar"), SendAgentMessage);
+        var send = new Button { Content = AT("发送", "Send", "Enviar"), FontFamily = MailTypography.Font };
+        send.Click += async (_, _) => await AgentUi(SendAgentMessage);
         var add = new Button { Content = "+" };
         var menu = new MenuFlyout();
         void Item(string title, Action action) {
@@ -214,7 +251,7 @@ sealed partial class MainWindow
             foreach (var conversation in conversations) {
                 var id = JsonText(conversation, "id");
                 agentConversation.Items.Add(new ComboBoxItem {
-                    Content = JsonText(conversation, "title"), ContextFlyout = AgentConversationMenu(() => id)
+                    Tag = id, Content = JsonText(conversation, "title"), ContextFlyout = AgentConversationMenu(() => id)
                 });
             }
             var index = Array.FindIndex(conversations, conversation => JsonText(conversation, "id") == agentId);
@@ -282,10 +319,19 @@ sealed partial class MainWindow
 
     async Task LoadAgentConversation()
     {
+        var generation = ++agentLoadGeneration;
         var id = agentId;
-        if (id.Length == 0) { agentTranscript.Children.Clear(); return; }
+        UpdateAgentPendingStatus();
+        if (id != renderedAgentId || id.Length == 0) {
+            RemoveAgentPendingView();
+            agentTranscript.Children.Clear();
+            renderedAgentId = id;
+            AppendAgentPending(id);
+            RestoreChatScroll(agentScroll, true, 0);
+        }
+        if (id.Length == 0) return;
         var result = await AgentCall("history", ("id", id));
-        if (id == agentId) RenderAgentConversation(result, id);
+        if (id == agentId && generation == agentLoadGeneration) RenderAgentConversation(result, id);
     }
 
     string SelectedAgentReport() => selectedAgentReports.Count == 1 ? selectedAgentReports.First() : "";
@@ -293,46 +339,63 @@ sealed partial class MainWindow
     async Task SendAgentMessage()
     {
         var question = agentQuestion.Text.Trim();
-        if (agentSending || (question.Length == 0 && agentFiles.Count == 0)) return;
-        agentSending = true;
-        try {
-            if (agentId.Length == 0) {
-                agentId = JsonText(await AgentCall("create"), "id");
-                await RefreshAgent();
+        if (creatingAgentToSend || agentPending.ContainsKey(agentId) || (question.Length == 0 && agentFiles.Count == 0)) return;
+        var id = agentId;
+        var files = agentFiles.ToArray();
+        var mailboxes = selectedAgentMailboxes.ToArray();
+        var reports = selectedAgentReports.ToArray();
+        var (web, workspace, generation) = (agentWebMode, agentWorkspaceMode, agentGenerationMode);
+        if (id.Length == 0) {
+            creatingAgentToSend = true;
+            try {
+                id = JsonText(await AgentCall("create"), "id");
+                if (agentId.Length == 0) agentId = id;
             }
-            var id = agentId;
-            var files = agentFiles.ToArray();
-            agentStatus.Text = AT("正在等待 AI 回复…", "Waiting for AI…", "Esperando respuesta de la IA…");
-            var prompt = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
-            prompt.Show(question, true);
-            var promptContent = Stack(Heading(AT("你", "You", "Tú")), prompt);
-            if (files.Length > 0) promptContent.Children.Add(Note(string.Join(" · ", files.Select(Path.GetFileName))));
-            agentStreamId = id;
-            agentStream = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
-            agentStreamPrompt = ConversationBubble(promptContent, true);
-            agentStreamReply = ConversationBubble(Stack(Heading(AgentLabel), agentStream), false);
-            agentTranscript.Children.Add(agentStreamPrompt); agentTranscript.Children.Add(agentStreamReply);
-            agentScroll.UpdateLayout(); agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
-            var result = await AgentCall("send", ("id", id), ("text", question), ("files", files),
-                ("mailboxes", selectedAgentMailboxes.ToArray()),
-                ("reports", selectedAgentReports.ToArray()), ("web_mode", agentWebMode),
-                ("workspace_mode", agentWorkspaceMode), ("generation_mode", agentGenerationMode));
+            finally { creatingAgentToSend = false; }
+        }
+        agentChatErrors.Remove(id);
+        agentPending[id] = (question, files, "");
+        if (id == agentId) {
             if (agentQuestion.Text.Trim() == question) agentQuestion.Text = "";
             agentFiles.RemoveAll(path => files.Contains(path)); AgentUpdateFiles();
-            if (id == agentId) {
-                RenderAgentConversation(result, id);
-                var title = JsonText(result, "title");
-                if (title.Length > 0 && agentConversation.SelectedItem is ComboBoxItem item) item.Content = title;
+            if (renderedAgentId == id) {
+                RemoveAgentPendingView();
+                AppendAgentPending(id);
+                RestoreChatScroll(agentScroll, true, 0);
             }
-            UpdateAgentReplyBadge(await AgentCall("list"));
+            UpdateAgentPendingStatus();
+        }
+        try {
+            var send = AgentCall("send", ("id", id), ("text", question), ("files", files),
+                ("mailboxes", mailboxes), ("reports", reports), ("web_mode", web),
+                ("workspace_mode", workspace), ("generation_mode", generation));
+            if (agentConversation.Items.Count == 0 && id == agentId) {
+                _ = AgentUi(RefreshAgent);
+            }
+            var result = await send;
+            agentPending.Remove(id);
+            var title = JsonText(result, "title");
+            if (title.Length > 0) {
+                foreach (var item in agentConversation.Items.OfType<ComboBoxItem>())
+                    if (item.Tag as string == id) { item.Content = title; break; }
+            }
+            if (id == agentId) {
+                ++agentLoadGeneration;
+                RenderAgentConversation(result, id);
+            }
+        }
+        catch (Exception error) {
+            agentChatErrors[id] = L.T(error.Message);
+            if (id == agentId && agentQuestion.Text.Length == 0 && agentFiles.Count == 0) {
+                agentQuestion.Text = question;
+                agentFiles.AddRange(files); AgentUpdateFiles();
+            }
         }
         finally {
-            if (agentStreamPrompt != null) agentTranscript.Children.Remove(agentStreamPrompt);
-            if (agentStreamReply != null) agentTranscript.Children.Remove(agentStreamReply);
-            agentStream = null; agentStreamPrompt = agentStreamReply = null; agentStreamId = "";
-            agentSending = false;
-            agentStatus.Text = "";
+            if (agentPending.Remove(id) && id == renderedAgentId) RemoveAgentPendingView();
+            UpdateAgentPendingStatus();
         }
+        UpdateAgentReplyBadge(await AgentCall("list"));
     }
 
     static Grid ApprovalBadge(string label, int count)
@@ -359,7 +422,11 @@ sealed partial class MainWindow
 
     void RenderAgentConversation(JsonElement result, string id)
     {
+        var offset = agentScroll.VerticalOffset;
+        var follow = id != renderedAgentId || NearChatEnd(agentScroll);
+        RemoveAgentPendingView();
         agentTranscript.Children.Clear();
+        renderedAgentId = id;
         if (result.TryGetProperty("compressed", out var compressed) && compressed.ValueKind == JsonValueKind.True)
             agentTranscript.Children.Add(Note(AT("较早的上下文已压缩。完整聊天记录仍保存在本机。", "Earlier context was compacted. Full history remains on this device.", "Se resumió el contexto anterior. El historial completo sigue en este dispositivo.")));
         foreach (var message in AgentItems(result, "messages")) {
@@ -420,8 +487,8 @@ sealed partial class MainWindow
                 agentTranscript.Children.Add(accept);
             }
         }
-        agentScroll.UpdateLayout();
-        agentScroll.ChangeView(null, agentScroll.ScrollableHeight, null, true);
+        AppendAgentPending(id);
+        RestoreChatScroll(agentScroll, follow, offset);
     }
 
     void SetReportGrouping(JsonElement view)

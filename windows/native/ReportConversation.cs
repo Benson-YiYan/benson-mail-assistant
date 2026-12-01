@@ -215,8 +215,18 @@ sealed partial class MainWindow
         return row;
     }
 
-    void RefreshConversationLanguage()
+    static bool NearChatEnd(ScrollViewer scroll) => scroll.ScrollableHeight - scroll.VerticalOffset < 40;
+
+    static void RestoreChatScroll(ScrollViewer scroll, bool follow, double offset)
     {
+        scroll.UpdateLayout();
+        scroll.ChangeView(null, follow ? scroll.ScrollableHeight : Math.Min(offset, scroll.ScrollableHeight), null, true);
+    }
+
+    void RefreshConversationLanguage(bool jumpToEnd = false)
+    {
+        var offset = chatScroll.VerticalOffset;
+        var follow = jumpToEnd || NearChatEnd(chatScroll);
         reportSplitter?.SetLabel(L.T("拖动调整报告与聊天区域"));
         conversationHeading.Text = L.T("对邮件提问"); restoreConversation.Content = L.T("加载对话");
         questionFilesSignature = "";
@@ -241,7 +251,7 @@ sealed partial class MainWindow
         AppendPendingConversation();
         if (chatMessages.Children.Count == 0) chatMessages.Children.Add(Note(L.T("基于原邮件和实际附件提问，可添加文件；不会用总结报告代替原文。聊天记录自动保存。")));
         UpdateConversationControls();
-        chatScroll.UpdateLayout(); chatScroll.ChangeView(null, chatScroll.ScrollableHeight, null);
+        RestoreChatScroll(chatScroll, follow, offset);
     }
     void UpdateConversationControls()
     {
@@ -304,9 +314,9 @@ sealed partial class MainWindow
         pendingConversations[key] = (pending.question, pending.files, text);
         if (!string.Equals(key, conversationPath, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(streamingReplyPath, conversationPath, StringComparison.OrdinalIgnoreCase) || streamingReply == null) return;
-        var follow = chatScroll.ScrollableHeight - chatScroll.VerticalOffset < 40;
+        var follow = NearChatEnd(chatScroll);
         streamingReply.Show(text, true);
-        if (follow) { chatScroll.UpdateLayout(); chatScroll.ChangeView(null, chatScroll.ScrollableHeight, null, true); }
+        if (follow) RestoreChatScroll(chatScroll, true, 0);
     }
     async Task SendQuestion()
     {
@@ -318,11 +328,12 @@ sealed partial class MainWindow
         conversationErrors.Remove(path); UpdateConversationControls();
         try {
             pendingConversations[path] = (sentText, sentFiles, "");
-            RefreshConversationLanguage();
+            RefreshConversationLanguage(jumpToEnd: true);
             var result = await bridge.Call("chat_send", new { path, text = sentText, files = sentFiles });
             questionDrafts[path] = ("", new List<string>());
             pendingConversations.Remove(path);
             if (!CurrentConversation(path, previewGeneration)) return;
+            ++conversationLoadGeneration; // A history read begun before completion may still contain the previous turns.
             loadingQuestion = true; question.Text = ""; loadingQuestion = false;
             SetConversation(result);
         } catch (Exception error) { conversationErrors[path] = error.Message; }

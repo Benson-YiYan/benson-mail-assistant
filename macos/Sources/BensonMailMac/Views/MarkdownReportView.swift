@@ -131,23 +131,17 @@ struct NativeMarkdownView: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: WKWebView, context: Context) {
-        guard !html.isEmpty else { return }
-        guard context.coordinator.previous != html else { return }
-        context.coordinator.previous = html
-        context.coordinator.finished = false
-        context.coordinator.loadCount += 1
-        if preservesScrollPosition, context.coordinator.loadCount > 1 {
-            let coordinator = context.coordinator
-            let expected = html
-            view.evaluateJavaScript("({y:window.scrollY,bottom:window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-30})") { value, _ in
-                guard coordinator.previous == expected else { return }
-                let position = value as? [String: Any]
-                coordinator.savedScrollY = (position?["y"] as? NSNumber)?.doubleValue ?? 0
-                coordinator.followBottom = position?["bottom"] as? Bool ?? true
-                view.loadHTMLString(expected, baseURL: nil)
+        let coordinator = context.coordinator
+        guard !html.isEmpty, coordinator.previous != html else { return }
+        coordinator.previous = html
+        if preservesScrollPosition {
+            if coordinator.finished { coordinator.updateTranscript(view) }
+            else if coordinator.loadCount == 0 {
+                coordinator.loadCount = 1
+                view.loadHTMLString(MarkdownDocument.html(""), baseURL: nil)
             }
         } else {
-            context.coordinator.followBottom = preservesScrollPosition
+            coordinator.finished = false
             view.loadHTMLString(html, baseURL: nil)
         }
     }
@@ -156,14 +150,35 @@ struct NativeMarkdownView: NSViewRepresentable {
         var finished = false
         var loadCount = 0
         var failure = ""
-        var savedScrollY: Double = 0
-        var followBottom = false
+        private var applied: String?
+        private var updating = false
+
+        func updateTranscript(_ view: WKWebView) {
+            guard !updating, let next = previous, next != applied,
+                  let start = next.range(of: "<body>"), let end = next.range(of: "</body>", options: .backwards),
+                  start.upperBound <= end.lowerBound else { return }
+            updating = true
+            let body = String(next[start.upperBound..<end.lowerBound])
+            Task { @MainActor [weak self, weak view] in
+                guard let self, let view else { return }
+                do {
+                    _ = try await view.callAsyncJavaScript("""
+                const y = window.scrollY;
+                const follow = y + window.innerHeight >= document.documentElement.scrollHeight - 30;
+                document.body.innerHTML = body;
+                window.scrollTo(0, follow ? document.documentElement.scrollHeight : y);
+                """, arguments: ["body": body], in: nil, contentWorld: .defaultClient)
+                } catch {
+                    self.failure = error.localizedDescription
+                }
+                self.applied = next
+                self.updating = false
+                self.updateTranscript(view)
+            }
+        }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             finished = true
-            if followBottom || savedScrollY > 0 {
-                let target = followBottom ? "document.documentElement.scrollHeight" : String(savedScrollY)
-                webView.evaluateJavaScript("window.scrollTo(0," + target + ")", completionHandler: nil)
-            }
+            if loadCount > 0 { updateTranscript(webView) }
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failure = error.localizedDescription }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failure = error.localizedDescription }

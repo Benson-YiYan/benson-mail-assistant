@@ -767,25 +767,52 @@ def run(launcher=None, fixture=None):
                             normalize({'account': 'second@example.invalid', 'host': 'imap.second.invalid'})]
         controller.config.update(mailboxes=[{**p, 'monitor_enabled': True} for p in fixture_profiles],
                                  **fixture_profiles[0])
+    running = set()
+    generation_lock = threading.Lock()
+    def respond(request, command, data):
+        try:
+            if fixture and command not in ('validate_settings_page', 'save_settings_page', 'assistant_features', 'config', 'report_view', 'reports', 'read_report', 'read_original', 'runtime_log', 'report_retry', 'chat_history', 'chat_send', 'policy_status', 'policy_save', 'policy_remove_records', 'policy_summarize_records', 'interval', 'shutdown', 'runtime_info', 'mail_presets', 'select_mail', 'save_mail', 'save_language', 'save_notifications', 'language_status', 'prepare_exit', 'resume_after_exit_cancel', 'test_mail_draft'):
+                raise ValueError('模拟测试禁止访问真实邮件或 AI。')
+            result = controller.command(command, data)
+            emit({'id': request['id'], 'ok': True, 'result': result})
+        except Exception as error:
+            from .assistant_tools import record_diagnostic
+            try: record_diagnostic(controller.root, command, error)
+            except Exception: pass
+            detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else f'{type(error).__name__}：操作失败，请检查设置与文件权限。'
+            emit({'id': request.get('id'), 'ok': False, 'error': detail})
+
+    def generate(request, command, data, key):
+        try:
+            respond(request, command, data)
+        finally:
+            with generation_lock:
+                running.discard(key)
+
     try:
         for line in sys.stdin:
             request = {}
             try:
                 request = json.loads(line)
                 command = request['command']
-                if fixture and command not in ('validate_settings_page', 'save_settings_page', 'assistant_features', 'config', 'report_view', 'reports', 'read_report', 'read_original', 'runtime_log', 'report_retry', 'chat_history', 'chat_send', 'policy_status', 'policy_save', 'policy_remove_records', 'policy_summarize_records', 'interval', 'shutdown', 'runtime_info', 'mail_presets', 'select_mail', 'save_mail', 'save_language', 'save_notifications', 'language_status', 'prepare_exit', 'resume_after_exit_cancel', 'test_mail_draft'):
-                    raise ValueError('模拟测试禁止访问真实邮件或 AI。')
-                result = controller.command(command, request.get('data', {}))
-                emit({'id': request['id'], 'ok': True, 'result': result})
+                data = request.get('data', {})
+                op = data.get('op') if command == 'assistant_features' and data.get('action') == 'mail_agent' else None
+                if command == 'chat_send' or op == 'send':
+                    key = ('agent', str(data.get('id'))) if op else ('report', str(Path(data.get('path') or '').resolve()))
+                    with generation_lock:
+                        if key in running or len(running) >= 4:
+                            raise ValueError('Another answer is already running for this conversation, or the generation limit has been reached.')
+                        running.add(key)
+                    threading.Thread(target=generate, args=(request, command, data, key), daemon=True).start()
+                    continue
+                if op == 'create':
+                    with generation_lock:
+                        data = {**data, 'preserve_conversations': [identifier for kind, identifier in running if kind == 'agent']}
+                respond(request, command, data)
                 if command == 'shutdown':
                     break
-            except Exception as error:
-                from .assistant_tools import record_diagnostic
-                try: record_diagnostic(controller.root, command, error)
-                except Exception: pass
-                # Network errors from the API client are already sanitized. Do not echo input.
-                detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else f'{type(error).__name__}：操作失败，请检查设置与文件权限。'
-                emit({'id': request.get('id'), 'ok': False, 'error': detail})
+            except (ValueError, TypeError, KeyError) as error:
+                emit({'id': request.get('id'), 'ok': False, 'error': str(error)})
     finally:
         controller.shutting_down = True
         for service in controller.all_services():

@@ -14,6 +14,8 @@ struct MailAgentView: View {
     @ObservedObject private var language = AppLanguage.shared
     @StateObject private var tools: AssistantTools
     @StateObject private var reviewTools: AssistantTools
+    @StateObject private var navigationTools: AssistantTools
+    @StateObject private var generationTools: AssistantTools
     @AgentState private var conversations: [[String: Any]] = []
     @AgentState private var messages: [[String: Any]] = []
     @AgentState private var reports: [[String: Any]] = []
@@ -26,6 +28,8 @@ struct MailAgentView: View {
     private var report: String { selectedReports.count == 1 ? selectedReports.first ?? "" : "" }
     @AgentState private var question = ""
     @AgentState private var files: [URL] = []
+    @AgentState private var drafts: [String: (String, [URL])] = [:]
+    @AgentState private var chatNotices: [String: String] = [:]
     @AgentState private var compressed = false
     @AgentState private var workspace = false
     @AgentState private var showRules = false
@@ -38,7 +42,11 @@ struct MailAgentView: View {
     @AgentState private var webMode = "auto"
     @AgentState private var workspaceMode = "auto"
     @AgentState private var generationMode = "auto"
-    @AgentState private var streaming = false
+    @AgentState private var streamingID: String?
+    @AgentState private var streamingFiles: [String] = []
+    @AgentState private var streamingHistory: [[String: Any]] = []
+    @AgentState private var streamingCompressed = false
+    private var streamingHere: Bool { streamingID == conversation }
     @AgentState private var streamingQuestion = ""
     @AgentState private var partialAnswer = ""
     @AgentState private var notice = ""
@@ -50,12 +58,14 @@ struct MailAgentView: View {
         self.enterToSend = enterToSend
         _tools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
         _reviewTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
+        _navigationTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
+        _generationTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh).disabled(tools.busy)
+                Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh).disabled(navigationTools.busy)
                 Spacer()
                 Button(MA("回复审核", "Review replies", "Revisar respuestas"), systemImage: "tray") { showReviews = true }
                     .overlay(alignment: .topTrailing) { countBadge(replyReviewCount) }
@@ -65,7 +75,7 @@ struct MailAgentView: View {
             Divider()
             HSplitView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Button(MA("新建对话", "New chat", "Nueva conversación"), systemImage: "plus", action: create)
+                    Button(MA("新建对话", "New chat", "Nueva conversación"), systemImage: "plus", action: create).disabled(navigationTools.busy)
                     List {
                         ForEach(conversations.indices, id: \.self) { index in
                             let row = conversations[index]
@@ -78,7 +88,7 @@ struct MailAgentView: View {
                                 }
                                 .foregroundStyle(id == conversation ? Color.white : Color.primary)
                                 .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).disabled(navigationTools.busy || id == conversation)
                             .listRowBackground(id == conversation ? Color(nsColor: .systemBlue) : Color.clear)
                             .accessibilityAddTraits(id == conversation ? .isSelected : [])
                             .contextMenu {
@@ -88,22 +98,23 @@ struct MailAgentView: View {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(markdown, forType: .string)
                                     }
-                                }
+                                }.disabled(id == streamingID)
 
                                 Button(MA("重命名", "Rename", "Cambiar nombre")) {
                                     if let newName = agentName(title) {
                                         Task { if await run("rename", ["id": id, "title": newName]) != nil { await listChats() } }
                                     }
-                                }
+                                }.disabled(id == streamingID)
                                 Button(MA("删除对话", "Delete chat", "Eliminar conversación"), role: .destructive) {
                                     guard agentConfirm(MA("删除此对话？", "Delete this chat?", "¿Eliminar esta conversación?")) else { return }
                                     Task {
                                         if await run("delete", ["id": id]) != nil {
-                                            if conversation == id { conversation = ""; messages = []; compressed = false; pendingProposal = nil }
+                                            if conversation == id { select(""); messages = []; compressed = false; pendingProposal = nil }
+                                            drafts.removeValue(forKey: id); chatNotices.removeValue(forKey: id)
                                             await listChats()
                                         }
                                     }
-                                }
+                                }.disabled(id == streamingID)
                             }
                         }
                     }
@@ -118,10 +129,10 @@ struct MailAgentView: View {
                             .overlay(alignment: .topTrailing) { countBadge(pendingActionCount) }
                     }
                     if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).textSelection(.enabled) }
-                    if !tools.error.isEmpty { Text(T(tools.error)).foregroundStyle(.red).textSelection(.enabled) }
+                    if let error = [tools.error, navigationTools.error].first(where: { !$0.isEmpty }) { Text(T(error)).foregroundStyle(.red).textSelection(.enabled) }
                     composer
                 }.padding(12).frame(minWidth: 420, maxWidth: .infinity)
-            }.disabled(tools.busy && pendingAction == nil)
+            }
         }
         .task(id: active) {
             if active { await listChats() }
@@ -138,8 +149,8 @@ struct MailAgentView: View {
             ReportChatMessage(role: row["role"] as? String ?? "assistant",
                               content: row["content"] as? String ?? row["text"] as? String ?? "",
                               files: (row["files"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String })
-        }, question: streamingQuestion, partial: partialAnswer, pending: streaming,
-        files: streaming ? files.map(\.path) : [], assistantName: MA("小秘书", "MailAgent", "Agente de correo"),
+        }, question: streamingHere ? streamingQuestion : "", partial: streamingHere ? partialAnswer : "", pending: streamingHere,
+        files: streamingHere ? streamingFiles : [], assistantName: MA("小秘书", "MailAgent", "Agente de correo"),
         welcomeText: MA("开始一段新对话。", "Start a new conversation.", "Inicia una conversación nueva."))
         .id(conversation)
     }
@@ -164,7 +175,7 @@ struct MailAgentView: View {
                     }
                 }
             }
-            ChatComposer(text: $question, enabled: !tools.busy, enterToSend: enterToSend, send: send)
+            ChatComposer(text: $question, enabled: !streamingHere, enterToSend: enterToSend, send: send)
                 .frame(height: 70)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel(MA("输入邮件相关问题", "Ask about your mail", "Pregunta sobre tu correo"))
@@ -181,10 +192,10 @@ struct MailAgentView: View {
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel(MA("对话选项", "Conversation options", "Opciones de conversación"))
                 Spacer()
-                if tools.busy { ProgressView().controlSize(.small) }
+                if streamingID != nil { ProgressView().controlSize(.small) }
                 Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
                     .buttonStyle(.borderedProminent)
-                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty)
+                    .disabled(streamingID != nil || navigationTools.busy || (question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))
             }
         }
         .sheet(isPresented: $showMailboxes) {
@@ -223,8 +234,12 @@ struct MailAgentView: View {
         await tools.perform("mail_agent", values.merging(["op": op]) { _, op in op })
     }
 
+    private func navigate(_ op: String, _ values: [String: Any] = [:]) async -> [String: Any]? {
+        await navigationTools.perform("mail_agent", values.merging(["op": op]) { _, op in op })
+    }
+
     private func listChats() async {
-        guard let result = await run("list") else { return }
+        guard let result = await navigate("list") else { return }
         replyReviewCount = result["reply_review_count"] as? Int ?? 0
         conversations = result["conversations"] as? [[String: Any]] ?? []
         mailboxes = result["mailboxes"] as? [String] ?? []
@@ -233,24 +248,36 @@ struct MailAgentView: View {
         selectedReports.formIntersection(availableReports.compactMap { $0["path"] as? String })
     }
 
+    private func select(_ id: String) {
+        guard conversation != id else { return }
+        if !conversation.isEmpty { drafts[conversation] = (question, files) }
+        conversation = id
+        (question, files) = drafts[id] ?? ("", [])
+        notice = chatNotices[id] ?? ""
+    }
+
     private func refresh() { Task { await listChats() } }
     private func create() { Task { _ = await newConversation() } }
     private func newConversation() async -> Bool {
-        guard let result = await run("create", ["title": MA("新对话", "New chat", "Nueva conversación")]), let id = result["id"] as? String else { return false }
-        conversation = id
+        guard let result = await navigate("create", ["title": MA("新对话", "New chat", "Nueva conversación"), "preserve_conversations": streamingID.map { [$0] } ?? []]), let id = result["id"] as? String else { return false }
+        let first = conversation.isEmpty ? (question, files) : ("", [])
+        select(id)
+        (question, files) = first
         messages = []
         compressed = false
         pendingProposal = nil
-        notice = ""
         await listChats()
         return true
     }
 
     private func load(_ id: String) {
         Task {
-            guard let result = await run("history", ["id": id]) else { return }
-            conversation = id
-            notice = ""
+            guard id != streamingID else {
+                select(id); messages = streamingHistory; compressed = streamingCompressed; pendingProposal = nil
+                return
+            }
+            guard let result = await navigate("history", ["id": id]) else { return }
+            select(id)
             show(result)
         }
     }
@@ -263,21 +290,31 @@ struct MailAgentView: View {
 
     private func send() {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !tools.busy, !text.isEmpty || !files.isEmpty else { return }
+        guard streamingID == nil, !navigationTools.busy, !text.isEmpty || !files.isEmpty else { return }
         Task {
             if conversation.isEmpty {
                 guard await newConversation() else { return }
             }
-            let values: [String: Any] = ["id": conversation, "text": text, "mailboxes": selectedMailboxes.sorted(),
-                                         "reports": selectedReports.sorted(), "files": files.map(\.path), "workspace_mode": workspaceMode, "web_mode": webMode, "generation_mode": generationMode]
-            streaming = true; streamingQuestion = text; partialAnswer = ""
-            defer { streaming = false; streamingQuestion = ""; partialAnswer = "" }
-            guard let result = await tools.perform("mail_agent", values.merging(["op": "send"]) { _, op in op },
-                onProgress: { partialAnswer = $0 }) else { return }
-            question = ""
-            files = []
-            notice = ""
-            show(result)
+            let id = conversation, attachments = files
+            let values: [String: Any] = ["id": id, "text": text, "mailboxes": selectedMailboxes.sorted(),
+                                         "reports": selectedReports.sorted(), "files": attachments.map(\.path), "workspace_mode": workspaceMode, "web_mode": webMode, "generation_mode": generationMode]
+            streamingHistory = messages; streamingCompressed = compressed
+            streamingID = id; streamingQuestion = text; partialAnswer = ""; streamingFiles = attachments.map(\.path)
+            question = ""; files = []
+            let result = await generationTools.perform("mail_agent", values.merging(["op": "send"]) { _, op in op },
+                onProgress: { partialAnswer = $0 })
+            streamingID = nil; streamingQuestion = ""; partialAnswer = ""; streamingFiles = []; streamingHistory = []
+            chatNotices[id] = result == nil ? generationTools.error : nil
+            if result == nil, conversation != id, let saved = drafts[id], saved.0.isEmpty && saved.1.isEmpty {
+                drafts[id] = (text, attachments)
+            }
+            if conversation == id {
+                if let result { notice = ""; show(result) }
+                else {
+                    notice = generationTools.error
+                    if question.isEmpty && files.isEmpty { question = text; files = attachments }
+                }
+            }
             await listChats()
         }
     }
@@ -309,7 +346,8 @@ struct MailAgentView: View {
                 Button(MA("确认", "Confirm", "Confirmar")) {
                     pendingAction = nil
                     Task {
-                        if let result = await run("confirm", ["id": conversation, "proposal_id": action.token, "confirmed": true]) {
+                        let id = conversation
+                        if let result = await run("confirm", ["id": id, "proposal_id": action.token, "confirmed": true]), conversation == id {
                             show(result)
                             notice = ""
                         }

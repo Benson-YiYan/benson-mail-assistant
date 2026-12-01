@@ -85,11 +85,11 @@ def _history_path(root, report):
 
 
 @contextmanager
-def _locked(path):
+def _locked(path, *, wait_seconds=10):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix('.lock').open('a+b') as lock:
         lock.seek(0); lock.write(b'0'); lock.flush(); lock.seek(0)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + wait_seconds
         while True:
             try:
                 if os.name == 'nt':
@@ -298,8 +298,7 @@ def _view(state):
 @localized_from_root
 def chat_history(root, path):
     config = _config(root); report = _report(root, path, config); location = _history_path(root, report)
-    with _locked(location):
-        return _view(_load_history(location, report))
+    return _view(_load_history(location, report))
 
 
 def _turn(message):
