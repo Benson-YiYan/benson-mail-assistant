@@ -18,6 +18,7 @@ sealed partial class MainWindow
         var frequency = new NativeTray.Command("", () => { }) { Enabled = false };
         var notifications = new NativeTray.Command("", () => DispatcherQueue.TryEnqueue(async () =>
             await Guard(() => SaveNotificationPreferences(!notificationsEnabled))));
+        var help = new NativeTray.Command("", () => DispatcherQueue.TryEnqueue(async () => await Guard(OpenQuickStartGuide)));
         tray.Commands.AddRange(new[] { state, last, frequency,
             new NativeTray.Command(L.T("打开窗口"), () => DispatcherQueue.TryEnqueue(Restore)),
             new NativeTray.Command(L.T("开始／暂停监听"), () => DispatcherQueue.TryEnqueue(async () => await Guard(ToggleService))),
@@ -26,12 +27,14 @@ sealed partial class MainWindow
             new NativeTray.Command(L.T("打开报告文件夹"), () => DispatcherQueue.TryEnqueue(async () => await Guard(OpenReportFolder))),
             new NativeTray.Command(L.T("打开最新报告"), () => DispatcherQueue.TryEnqueue(async () => await Guard(OpenLatestReport))),
             new NativeTray.Command(L.T("通用设置"), () => DispatcherQueue.TryEnqueue(async () => { Restore(); await Guard(() => NavigateSettings(3)); })),
+            help,
             new NativeTray.Command(L.T("退出邮件小秘书"), () => DispatcherQueue.TryEnqueue(async () => await Exit())) });
         tray.MenuOpening += () => {
             state.Text = status.Text;
             last.Text = L.T("最近检查：") + (lastCheckAt?.ToString("HH:mm:ss") ?? L.T("尚未检查"));
             frequency.Text = L.T("自定义间隔（秒）") + ": " + interval.Text;
             notifications.Text = L.T(notificationsEnabled ? "暂停系统通知" : "恢复系统通知");
+            help.Text = L.T("使用指南");
             tray.Commands[6].Enabled = check.IsEnabled;
         };
     }

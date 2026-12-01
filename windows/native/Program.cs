@@ -1097,8 +1097,19 @@ sealed partial class MainWindow : Window
         catch (OperationCanceledException) when (!IsCurrent()) { }
         finally { mainOAuthSigningIn = false; UpdateOAuthControls(); }
     }
+    const string OnlineGuide = "https://benson-yiyan.github.io/benson-mail-assistant/guide/";
+    const string OnlineAccountGuide = OnlineGuide + "#accounts";
+
+    static bool TryOpenGuide(string address)
+    {
+        try { Open(address); return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+        catch (InvalidOperationException) { return false; }
+    }
+
     static Task OpenQuickStartGuide()
     {
+        if (TryOpenGuide(OnlineGuide)) return Task.CompletedTask;
         var path = L.GuidePath("quick_start");
         if (!File.Exists(path)) throw new FileNotFoundException(L.T("无法打开使用指南，请重新安装邮件小秘书。"));
         Open(path); return Task.CompletedTask;
@@ -1106,6 +1117,7 @@ sealed partial class MainWindow : Window
     static string AccountGuidePath => L.GuidePath("mail_account");
     static Task OpenAccountGuide()
     {
+        if (TryOpenGuide(OnlineAccountGuide)) return Task.CompletedTask;
         var path = AccountGuidePath;
         if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, "Mail-account-setup-zh.txt");
         if (!File.Exists(path)) throw new FileNotFoundException(L.T("无法打开邮箱设置教程，请重新安装邮件小秘书。"));
@@ -2405,6 +2417,8 @@ sealed partial class MainWindow : Window
             Check(L.Detect("zh-Hant-TW") == "zh" && L.Detect("zh-CN") == "zh" && L.Detect("es-MX") == "es" && L.Detect("en-US") == "en", "Chinese and Spanish system languages select their languages; other languages select English");
             var rawPreview = preview.Text; var rawAccount = account.Text; var rawHost = mailHost.Text;
             var rawModel = model.Text; var rawFolder = folder.Text; var wasRunning = running;
+            Check(new Uri(OnlineGuide).AbsolutePath == "/benson-mail-assistant/guide/" &&
+                new Uri(OnlineAccountGuide).Fragment == "#accounts", "Help opens the online guide and account section");
             Check(File.Exists(AccountGuidePath) && Path.GetFileName(AccountGuidePath) == "Mail-account-setup-zh.txt", "Chinese local account setup guide packaged and selected");
             await ChangeLanguage("en");
             Check(File.Exists(AccountGuidePath) && Path.GetFileName(AccountGuidePath) == "Mail-account-setup-en.txt", "English local account setup guide selected without opening editor");

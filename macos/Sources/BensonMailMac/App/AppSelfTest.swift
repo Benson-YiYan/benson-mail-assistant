@@ -598,8 +598,12 @@ enum AppSelfTest {
             }
             checks.append("three downloaded account setup guides exist; help resolves selected pack language without opening editor")
             for code in ["zh", "en", "es"] {
-                guard let guide = MailHelp.quickStartURL(language: code),
+                guard let guide = MailHelp.offlineQuickStartURL(language: code),
                       (try String(contentsOf: guide, encoding: .utf8)).count > 600 else { throw Failure("quick start guide missing") }
+            }
+            guard MailHelp.onlineGuideURL.absoluteString == "https://benson-yiyan.github.io/benson-mail-assistant/guide/",
+                  MailHelp.onlineAccountGuideURL.absoluteString == MailHelp.onlineGuideURL.absoluteString + "#accounts" else {
+                throw Failure("Help destinations do not match the online guide")
             }
             func verifyHelp(_ titles: [String], heading: String) throws {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.3))
