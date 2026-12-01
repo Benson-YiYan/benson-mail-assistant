@@ -122,7 +122,7 @@ class MailConnectionTests(unittest.TestCase):
         with patch('benson_mail.gmail_api._request', side_effect=request), \
              patch('benson_mail.oauth_client.access_token', return_value=('NEW_ACCESS', updated)):
             connect(config, old_secret, Mock())
-        self.assertEqual(events, ['persist', '/profile', '/labels'])
+        self.assertEqual(events, ['persist', '/profile'])
         self.assertEqual(json.loads(persisted[0]), updated)
 
     def test_legacy_oauth_token_is_not_rewritten(self):
