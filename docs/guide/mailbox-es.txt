@@ -1,0 +1,101 @@
+Asistente de correo electrónico: configuración del correo paso a paso
+Para Windows, Mac con chip de Apple y Mac con Intel. Traducción de la guía inglesa; fuentes revisadas el 17 de octubre de 2026.
+Los nombres de las páginas pueden cambiar. Sigue la página oficial actual y las reglas de tu administrador.
+
+1. Empieza aquí
+En el primer inicio, usa Conectar el correo. Después, abre Configuración > Correo en Mac o Correo y comprobaciones en Windows. Para otra cuenta, elige Añadir cuenta de correo.
+Introduce tu dirección completa. Escribe solo el nombre del servidor IMAP, sin https://, puerto ni ruta. Los preajustes siguientes usan el puerto 993 con SSL/TLS. Deja Nombre de usuario en blanco para usar la dirección completa, salvo que el proveedor indique otra cosa. La carpeta habitual es INBOX.
+Gmail y Outlook/Microsoft 365 usan inicio de sesión en el navegador; los usuarios no introducen tokens OAuth ni datos de registro de aplicaciones. Otros proveedores pueden exigir una contraseña de aplicación o un código de autorización de cliente generado por el proveedor; no son códigos SMS. Si un proveedor solo admite OAuth2 y la aplicación no ofrece el inicio en navegador para ese servicio, no se puede conectar por ahora.
+Para Gmail y Outlook/Microsoft 365, pulsa el botón de inicio en el navegador y acepta la página oficial. Para otros proveedores, introduce la credencial que exijan, guarda y pulsa Probar conexión del correo. Pausa la supervisión antes de cambiar los datos de conexión.
+La credencial del correo es distinta de tu clave API de IA. Nunca publiques ninguna en un chat. También debes configurar la IA; sin mensajes nuevos no se llama a la IA.
+Si ya tienes software de IA, pídele ayuda para obtener el código de autorización.
+Usa esa ayuda en la web oficial del proveedor. No pegues credenciales ni tokens de acceso en un chat de IA y completa tú mismo la verificación de identidad.
+
+Idiomas e instalación
+El instalador de Windows detecta chino, inglés y español del sistema; otros idiomas usan inglés. Puedes elegir Descargar chino simplificado, Descargar inglés o Descargar español. La aplicación permite cambiar de idioma en Configuración general. Si falta el paquete elegido, pregunta: «No has descargado este idioma. ¿Quieres descargarlo ahora?». La descarga requiere conexión; el idioma actual se mantiene si la cancelas o falla. Los informes nuevos usan el idioma elegido sin cambiar los seis requisitos del análisis; los informes existentes no se traducen.
+En Mac descarga el DMG correspondiente a tu procesador, arrastra la aplicación a Aplicaciones y ábrela allí. No hace falta instalar Python. Se requiere macOS 14 o posterior. Consulta README.es.md para la instalación y la aprobación de seguridad de macOS.
+
+Conexiones mediante proxy (por ejemplo, Gmail desde China continental)
+1) Inicia tu aplicación de proxy, como v2rayN, y comprueba que el servidor elegido funciona. Que funcione el correo web no demuestra que IMAP utilice el proxy.
+2) Selecciona la cuenta en Configuración y, en Windows, despliega Opciones avanzadas de conexión y proxy; en Mac busca Proxy del buzón. Las cuentas existentes usan Directa por defecto.
+3) Prueba Proxy del sistema para leer la configuración real del sistema o del entorno. Si no está disponible, se muestra un error; nunca se cambia silenciosamente a conexión directa.
+4) También puedes elegir HTTP o SOCKS5 según tu aplicación de proxy. La dirección suele ser 127.0.0.1. Revisa el puerto local real de tu aplicación; no copies un ejemplo a ciegas. 10808 es solo un ejemplo común.
+5) Guarda la configuración, prueba la conexión del correo y reanuda la supervisión si funciona. Cada cuenta tiene su propio proxy. Un proxy explícito no requiere TUN.
+6) Esta función solo aplica el proxy a IMAP; no cambia la conexión de la API de IA. No se admiten scripts PAC ni proxies con usuario y contraseña. Un fallo del proxy muestra un error en lugar de usar una conexión directa.
+
+2. NetEase 163, 126 y Yeah
+Webs oficiales: https://mail.163.com/ , https://mail.126.com/ , https://www.yeah.net/ . Ayuda oficial: https://help.mail.163.com/ .
+1) Inicia sesión en la web oficial de tu proveedor.
+2) En Configuración, busca POP3/SMTP/IMAP o la configuración de clientes y activa IMAP. Activar solo POP3 no basta.
+3) Completa la verificación de seguridad y genera un código de autorización de cliente. Activar el servicio y añadir el código pueden estar en la misma página. Completa la verificación telefónica si se solicita. Si no aparece la opción, consulta la ayuda o el soporte de NetEase.
+4) Guarda el código de forma segura; puede mostrarse una sola vez. Si lo pierdes, revócalo y genera otro en la web oficial.
+5) Elige el preajuste correcto en Asistente de correo electrónico, introduce la dirección completa y el código y elige Contraseña / contraseña de aplicación. Servidores: 163 = imap.163.com; 126 = imap.126.com; Yeah = imap.yeah.net. Puerto 993, SSL/TLS.
+6) Guarda y prueba. Resuelve primero en el correo web las restricciones de seguridad y la activación de IMAP. La contraseña normal de la cuenta no sustituye un código de autorización requerido.
+
+3. QQ Mail y direcciones Foxmail pertenecientes a QQ Mail
+Correo web oficial: https://mail.qq.com/ . Ayuda de autorización: https://service.mail.qq.com/detail/0/75 .
+1) Inicia sesión en QQ Mail. Abre Configuración > Cuenta.
+2) Busca la sección POP3/IMAP/SMTP/Exchange/CardDAV/CalDAV y activa IMAP/SMTP.
+3) Completa la verificación y genera un código de autorización. Sigue la página actual si cambió la ubicación de la opción.
+4) Elige QQ / Foxmail. Introduce tu dirección QQ completa o una dirección @foxmail.com activada que pertenezca al buzón QQ. Usa imap.qq.com, 993, SSL/TLS, Contraseña / contraseña de aplicación y pega el código.
+5) Guarda y prueba. Foxmail también es un cliente de correo: una cuenta de empresa leída con Foxmail no usa necesariamente los servidores QQ. Elige su proveedor real u Otro correo.
+
+4. Tencent Exmail
+Inicio oficial: https://exmail.qq.com/ . Configuración oficial: https://hiflow.tencent.com/document/applications/tencent-exmail/ .
+1) Inicia sesión en el correo web de tu empresa. Confirma que permite IMAP y clientes de terceros; si no, contacta al administrador.
+2) Busca los requisitos de inicio de sesión de la organización en cuenta, seguridad o clientes. Si exige una contraseña exclusiva para clientes, verifica tu identidad y genera una. Los menús varían; no supongas que valen las instrucciones de QQ personal.
+3) Elige Correo empresarial Tencent. Introduce la dirección completa, imap.exmail.qq.com, 993, SSL/TLS y Contraseña / contraseña de aplicación. Usa la contraseña específica si se requiere; usa la normal solo si lo permite expresamente el administrador.
+4) Guarda y prueba. Las restricciones de IMAP, clientes de terceros o autenticación con contraseña requieren la intervención del administrador.
+
+5. Gmail
+Correo web oficial: https://mail.google.com/ . Información OAuth de Google: https://developers.google.com/identity/protocols/oauth2/native-app .
+
+Asistente de correo electrónico ofrece inicio de sesión mediante navegador para Gmail. El usuario no crea una aplicación OAuth de Google ni introduce ID de cliente, secreto, inquilino o token de acceso.
+La autorización de Gmail en el navegador está configurada. La verificación de permisos de Google está pendiente; pueden aparecer avisos y aplicarse el límite actual de usuarios OAuth.
+1) Inicia sesión en Gmail en la web y comprueba que el buzón funciona. El acceso desde el navegador no requiere activar IMAP.
+2) En Asistente de correo electrónico, elige el preajuste Gmail, introduce la dirección completa y pulsa **Iniciar sesión con Google**.
+3) El navegador abrirá la página oficial de inicio y consentimiento de Google. Inicia sesión, revisa el nombre de la aplicación, la cuenta y los permisos, y acepta solo si coinciden con lo esperado. La cuenta debe coincidir con la dirección escrita en la aplicación.
+4) La API de Gmail usa gmail.readonly para leer y el permiso separado gmail.send para enviar. Estos permisos no permiten mover ni eliminar mensajes de Gmail.
+5) Vuelve a la aplicación, pulsa **Guardar configuración del correo** y después **Probar conexión del correo**. Las credenciales se guardan en el Llavero de macOS o en el almacenamiento protegido de Windows y se renuevan cuando hace falta.
+
+Si Google muestra una advertencia de aplicación no verificada o permisos inesperados, no aceptes de inmediato; comprueba el nombre, la cuenta y el alcance. Revocar el consentimiento, cambiar las políticas de Google o aplicar restricciones de la organización puede exigir otro inicio de sesión.
+
+6. iCloud Mail
+Correo web: https://www.icloud.com/mail/ . Contraseñas: https://support.apple.com/102654 . Servidores: https://support.apple.com/102525 .
+1) Entra en https://account.apple.com/ . La cuenta de Apple debe tener activada la autenticación de doble factor.
+2) Abre Inicio de sesión y seguridad > Contraseñas específicas para apps. Elige generar una o pulsa el botón más, llámala Asistente de correo electrónico y verifica tu identidad.
+3) Elige iCloud. Introduce tu dirección real de iCloud y la contraseña generada. Usa imap.mail.me.com, 993, SSL/TLS y Contraseña / contraseña de aplicación.
+4) Apple indica que el usuario IMAP suele ser la parte anterior a @. Si falla la dirección completa, escribe esa parte en la opción avanzada Nombre de usuario y vuelve a probar. Para alias y dominios propios sigue las reglas de identidad válidas de Apple.
+5) Guarda y prueba. Restablecer la contraseña principal de Apple revoca todas las contraseñas específicas. Genera otra; no la sustituyas por la principal.
+
+7. Yahoo Mail
+Correo web: https://mail.yahoo.com/ . Contraseñas: https://help.yahoo.com/kb/SLN15241.html . IMAP: https://help.yahoo.com/kb/SLN4075.html .
+1) Inicia sesión y abre Seguridad de la cuenta > Generar y administrar contraseñas de aplicaciones.
+2) Sigue la página para nombrar Asistente de correo electrónico y generar/copiar su contraseña.
+3) Elige Yahoo. Introduce dirección completa, imap.mail.yahoo.com, 993, SSL/TLS, Contraseña / contraseña de aplicación y la contraseña generada. Guarda y prueba.
+4) Algunas cuentas pueden no poder generar contraseñas temporalmente. Sigue la ayuda oficial o contacta al soporte; no se garantiza su disponibilidad. Los códigos SMS no son contraseñas de aplicación.
+
+8. Outlook.com / Hotmail / Microsoft 365: inicio de sesión en el navegador
+Correo personal: https://outlook.live.com/mail/ . Correo de trabajo/escuela: https://outlook.office.com/mail/ . Información OAuth IMAP de Microsoft: https://learn.microsoft.com/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth .
+
+Asistente de correo electrónico ofrece inicio de sesión mediante navegador para Outlook/Microsoft 365. El usuario no registra una aplicación Microsoft ni introduce ID de cliente, secreto, inquilino o token de acceso.
+1) En un buzón personal de Outlook.com, activa IMAP en la web: Configuración > Correo > Reenvío e IMAP > Permitir que los dispositivos y las aplicaciones usen IMAP. Para cuentas de trabajo/escuela, contacta al administrador si no aparece la opción y confirma IMAP y las políticas de la organización.
+2) En Asistente de correo electrónico, elige el preajuste Outlook/Microsoft 365, introduce la dirección completa y pulsa **Iniciar sesión con Microsoft**.
+3) El navegador abrirá la página oficial de inicio y consentimiento de Microsoft. Inicia sesión en el buzón, revisa el nombre de la aplicación y los permisos antes de aceptar. El buzón debe coincidir con la dirección escrita en la aplicación.
+4) Confirma `outlook.office365.com`, puerto `993` y SSL/TLS; guarda y prueba la conexión. Las credenciales se guardan de forma segura y se renuevan cuando hace falta.
+5) El permiso IMAP de Microsoft puede permitir leer, escribir o eliminar correo; Asistente de correo electrónico solo realiza operaciones de lectura y no envía mensajes automáticamente. Las cuentas de trabajo/escuela pueden necesitar aprobación administrativa o estar limitadas por políticas de la organización.
+
+No pegues tokens de Microsoft Graph ni de Graph Explorer en la aplicación. El inicio de Outlook se completa mediante el navegador oficial.
+
+9. Otro correo / IMAP personalizado: versión corta
+1) Abre el correo web oficial del proveedor e inicia sesión.
+2) Busca IMAP/clientes de terceros o la ayuda oficial y activa IMAP. Si no aparece, contacta al proveedor o administrador. No hay un menú ni botón universal.
+3) Obtén la contraseña de aplicación o el código de autorización de cliente que exija el proveedor. Si solo admite OAuth2 y la aplicación no ofrece inicio de sesión en el navegador para ese servicio, no se puede conectar por ahora.
+4) Regresa a Asistente de correo electrónico, elige Otro correo / IMAP personalizado e introduce dirección completa, servidor IMAP oficial, puerto, cifrado y credencial. Configura Nombre de usuario y Carpeta de correo avanzados si se requieren. No adivines servidores ni uses SMTP como IMAP.
+5) Guarda, prueba e inicia la supervisión si funciona. Si el proveedor especifica STARTTLS, úsalo con el puerto documentado. No se admiten proveedores solo POP3, autenticación no compatible o sin acceso de terceros.
+
+10. Solución rápida
+Servidor/puerto incorrecto: revisa la configuración oficial IMAP; no introduzcas una URL web.
+Error de autenticación: revisa la dirección completa, que la contraseña/contraseña de aplicación o el código de autorización siga vigente y si debes completar de nuevo el inicio de sesión en el navegador.
+Bloqueo de empresa: contacta al administrador.
+Sin informes de mensajes antiguos: la primera comprobación registra los existentes; los informes empiezan con los nuevos posteriores.
