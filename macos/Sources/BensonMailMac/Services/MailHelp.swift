@@ -21,8 +21,14 @@ struct MailHelpCommands: Commands {
 
 @MainActor
 enum MailHelp {
-    static let onlineGuideURL = URL(string: "https://benson-yiyan.github.io/benson-mail-assistant/guide/")!
-    static let onlineAccountGuideURL = URL(string: onlineGuideURL.absoluteString + "#accounts")!
+    static func onlineGuideURL(language: String = AppLanguage.shared.code, account: Bool = false) -> URL {
+        let locale = switch language {
+        case "en", "chinglish": "en/"
+        case "es": "es/"
+        default: ""
+        }
+        return URL(string: "https://benson-yiyan.github.io/benson-mail-assistant/guide/" + locale + (account ? "#accounts" : ""))!
+    }
 
     static func offlineQuickStartURL(language: String = AppLanguage.shared.code) -> URL? {
         AppLanguage.shared.guideURL("quick_start", language: language)
@@ -44,14 +50,14 @@ enum MailHelp {
         }
     }
     static func openQuickStart() {
-        if NSWorkspace.shared.open(onlineGuideURL) { return }
+        if NSWorkspace.shared.open(onlineGuideURL()) { return }
         guard let file = offlineQuickStartURL(), NSWorkspace.shared.open(file) else {
             MailStore.shared.problem = T("请先下载当前语言包，再打开指南。")
             return
         }
     }
     static func openAccountGuide() {
-        if NSWorkspace.shared.open(onlineAccountGuideURL) { return }
+        if NSWorkspace.shared.open(onlineGuideURL(account: true)) { return }
         do { try MailAccountGuide.open() }
         catch { MailStore.shared.problem = error.localizedDescription }
     }

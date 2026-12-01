@@ -601,9 +601,12 @@ enum AppSelfTest {
                 guard let guide = MailHelp.offlineQuickStartURL(language: code),
                       (try String(contentsOf: guide, encoding: .utf8)).count > 600 else { throw Failure("quick start guide missing") }
             }
-            guard MailHelp.onlineGuideURL.absoluteString == "https://benson-yiyan.github.io/benson-mail-assistant/guide/",
-                  MailHelp.onlineAccountGuideURL.absoluteString == MailHelp.onlineGuideURL.absoluteString + "#accounts" else {
-                throw Failure("Help destinations do not match the online guide")
+            for (code, path) in [("zh", ""), ("en", "en/"), ("es", "es/"), ("chinglish", "en/")] {
+                let expected = "https://benson-yiyan.github.io/benson-mail-assistant/guide/" + path
+                guard MailHelp.onlineGuideURL(language: code).absoluteString == expected,
+                      MailHelp.onlineGuideURL(language: code, account: true).absoluteString == expected + "#accounts" else {
+                    throw Failure("Help destinations do not match the online guide language")
+                }
             }
             func verifyHelp(_ titles: [String], heading: String) throws {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.3))
