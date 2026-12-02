@@ -50,6 +50,7 @@ sealed partial class MainWindow
         status.IsTextSelectionEnabled = true;
         status.Visibility = Visibility.Collapsed;
         var busy = false;
+        var initializing = true;
         var allowDiscard = false;
         var baseline = "";
         var add = new Button { Content = Row(new SymbolIcon(Symbol.Add), new TextBlock {
@@ -111,6 +112,7 @@ sealed partial class MainWindow
         }
         void Changed()
         {
+            if (initializing) return;
             Status("");
             matchScroll.Visibility = Visibility.Collapsed;
             confirmation.Visibility = Visibility.Collapsed;
@@ -163,6 +165,7 @@ sealed partial class MainWindow
 
         foreach (var rule in AgentItems(result, "rules")) Append(rule);
         baseline = JsonSerializer.Serialize(Data());
+        initializing = false;
         add.Click += (_, _) => { Append(default); Changed(); };
         preview.Click += async (_, _) => await Perform(false);
         save.Click += async (_, _) => await Perform(true);
@@ -198,12 +201,13 @@ sealed partial class MainWindow
             for (var attempt = 0; opened == null && !dialogTask.IsCompleted && attempt < 30; attempt++) await Task.Delay(50);
             if (dialogTask.IsFaulted) await dialogTask;
             check(opened != null, "Incoming mail rules opens in the packaged UI");
-            layout.UpdateLayout();
+            opened?.UpdateLayout();
             if (opened?.Content is Grid content && content.Children[1] is Grid rulesBody &&
                 rulesBody.Children[0] is ScrollViewer { Content: StackPanel rows } && content.Children[5] is Grid footer &&
                 footer.Children[1] is StackPanel controls && controls.Children[1] is Button save) {
-                check(rows.Children.Count == 2 && !save.IsEnabled && footer.ActualHeight > 0,
-                    "Incoming rules use inline editors and leave Save disabled until an edit");
+                check(rows.Children.Count == 2, "Incoming rules render both inline editors");
+                check(!save.IsEnabled, "Incoming rules leave Save disabled until an edit");
+                check(footer.ActualHeight > 0, "Incoming rules keep the action footer visible");
                 capture?.Invoke();
             } else check(false, "Incoming rules layout has inline rows and a fixed action footer");
         } finally {
