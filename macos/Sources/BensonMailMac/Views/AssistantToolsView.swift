@@ -214,6 +214,7 @@ struct MailLinksView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
+                        Text(report.title).font(.headline).fixedSize(horizontal: false, vertical: true)
                         ForEach(links, id: \.self) { link in
                             if let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
                                 Button { openURL(url) } label: {

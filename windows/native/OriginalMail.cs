@@ -66,6 +66,14 @@ sealed partial class MainWindow
         if (content.Children.Count == 0)
             content.Children.Add(Note(OriginalLabel("在本地保存的邮件原文中没有找到网页链接。",
                 "No web links were found in the saved email.", "No se encontraron enlaces web en el correo guardado.")));
+        else {
+            var subject = JsonText(original, "title", report.title);
+            content.Children.Insert(0, new TextBlock {
+                Text = string.IsNullOrWhiteSpace(subject) ? report.title : subject,
+                FontFamily = MailTypography.Font, FontSize = 16, TextWrapping = TextWrapping.Wrap,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            });
+        }
         var scroll = Scroll(content);
         scroll.MaxHeight = 420;
         await new ContentDialog { XamlRoot = layout.XamlRoot,
