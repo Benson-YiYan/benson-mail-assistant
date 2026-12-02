@@ -50,7 +50,9 @@ sealed partial class MainWindow
                 "Legacy Spanish packs translate the existing recovery button when switching languages");
             check(L.T("屏蔽邮件") == "Correos bloqueados",
                 "Legacy Spanish language packs retain built-in sender policy labels");
+            Environment.SetEnvironmentVariable("BENSON_MAIL_TEST_LANGUAGE_PACKS", null);
             check(!L.TryLoad("chinglish"), "Unselected Chinglish pack is not considered installed merely because built-in labels exist");
+            Environment.SetEnvironmentVariable("BENSON_MAIL_TEST_LANGUAGE_PACKS", packFolder);
             File.WriteAllText(Path.Combine(packFolder, "chinglish.json"), JsonSerializer.Serialize(new {
                 schema_version = 1, language = "chinglish", platform = "windows",
                 exact = new System.Collections.Generic.Dictionary<string, string> { ["邮件报告"] = "喵·瑞泼特斯" },
