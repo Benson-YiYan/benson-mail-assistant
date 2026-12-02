@@ -79,7 +79,7 @@ sealed partial class MainWindow
         rulesBody.Children.Add(empty);
         var content = new Grid { Width = Math.Min(720, Math.Max(480, layout.ActualWidth - 64)),
             Height = Math.Min(550, Math.Max(340, layout.ActualHeight - 90)), RowSpacing = 12 };
-        var sections = new UIElement[] { header, rulesBody, matchScroll, status, confirmation, footer };
+        var sections = new FrameworkElement[] { header, rulesBody, matchScroll, status, confirmation, footer };
         for (var index = 0; index < sections.Length; index++) {
             content.RowDefinitions.Add(new RowDefinition { Height = index == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
             Grid.SetRow(sections[index], index); content.Children.Add(sections[index]);
@@ -254,7 +254,9 @@ sealed partial class MainWindow
         var all = new CheckBox { Content = AT("自动回复所有邮件", "Automatically reply to all mail", "Responder a todos los correos"),
             IsChecked = JsonText(rule, "action") == "reply" && value.Text.Length == 0 };
         var up = IconButton(Symbol.Up, AT("上移", "Move up", "Subir"));
-        var down = IconButton(Symbol.Down, AT("下移", "Move down", "Bajar"));
+        var down = IconButton(Symbol.Up, AT("下移", "Move down", "Bajar"));
+        down.Content = new SymbolIcon(Symbol.Up) { RenderTransform = new Microsoft.UI.Xaml.Media.RotateTransform { Angle = 180 },
+            RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5) };
         var delete = IconButton(Symbol.Delete, AT("删除", "Delete", "Eliminar"));
         var header = new Grid { ColumnSpacing = 8 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
