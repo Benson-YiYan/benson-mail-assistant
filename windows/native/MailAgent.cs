@@ -596,7 +596,8 @@ sealed partial class MainWindow
         var basePath = "";
         var rootLabel = Note("");
         var directoryLabel = Note("/");
-        var retainedLabel = Note("") { Visibility = Visibility.Collapsed };
+        var retainedLabel = Note("");
+        retainedLabel.Visibility = Visibility.Collapsed;
         var entries = new ListView { SelectionMode = ListViewSelectionMode.Single, MinHeight = 250 };
         var up = AgentIconButton(Symbol.Up, AT("上一级", "Go up", "Subir"), async () => {
             folderPath = Path.GetDirectoryName(folderPath)?.Replace('\\', '/') ?? "";
