@@ -42,6 +42,7 @@ struct WorkspaceNavigationList: View {
                 ForEach(WorkspacePage.allCases) { page in
                     Button { selection = page } label: {
                         WorkspaceNavigationRow(page: page, selected: selection == page)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selection == page ? .isSelected : [])
