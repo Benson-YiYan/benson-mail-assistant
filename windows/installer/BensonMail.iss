@@ -239,7 +239,8 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := (PageID = StoragePage.ID) and
-    ((ExpandConstant('{param:UPDATE|0}') = '1') or FileExists(ExpandConstant('{localappdata}\BensonMail\config.json')));
+    (WizardSilent or (ExpandConstant('{param:UPDATE|0}') = '1') or
+     FileExists(ExpandConstant('{localappdata}\BensonMail\config.json')));
 end;
 
 function InsideDirectory(const Candidate, Parent: String): Boolean;
