@@ -741,6 +741,7 @@
     "保存通知设置": "Save notification settings",
     "历史邮件补总结": "Summarize historical email",
     "诊断包": "Diagnostics",
+    "邮件工具": "Mail tools",
     "按日期补总结已有邮件；先查看数量，确认后才加入队列。会跳过已总结邮件，并忽略发件人黑名单／白名单规则，同时忽略“不总结垃圾邮件”设置。": "Summarize existing mail by date. Preview the count before confirming the queue. Already summarized mail is skipped.",
     "补总结历史邮件": "Summarize past emails",
     "导出诊断包": "Export diagnostics",

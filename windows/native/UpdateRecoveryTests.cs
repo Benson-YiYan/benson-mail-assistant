@@ -71,7 +71,7 @@ sealed partial class MainWindow
                 "Chinglish preserves email addresses and technical error codes");
             // Run the real language-change handler over the existing settings cards,
             // report/chat controls and tray. Dictionary coverage alone misses stale UI.
-            var chineseLabels = new[] { "管理邮箱", "选择您喜欢的 AI", "系统通知与免打扰", "历史邮件补总结", "诊断包", "费用单价", "总结提示词", "报告保存位置" };
+            var chineseLabels = new[] { "管理邮箱", "选择您喜欢的 AI", "系统通知与免打扰", "历史邮件补总结", "邮件工具", "费用单价", "总结提示词", "报告保存位置" };
             bool HasText(UIElement? element, string text)
             {
                 if (element == null || element == reports || element == savedMailboxes || element == chatMessages) return false;

@@ -115,7 +115,7 @@ sealed partial class MainWindow
     Border HistoryBackfillCard() => Card(Stack(Heading(L.T("历史邮件补总结")),
         Note(L.T("按日期补总结已有邮件；先查看数量，确认后才加入队列。会跳过已总结邮件。")),
         Action(L.T("补总结历史邮件"), BackfillHistory)));
-    Border DiagnosticsCard() => Card(Stack(Heading(L.T("诊断包")),
+    Border DiagnosticsCard() => Card(Stack(Heading(L.T("邮件工具")),
         Action(L.T("导出诊断包"), ExportDiagnostics),
         Note(L.T("诊断包仅包含脱敏的运行信息，不包含密钥、邮件正文或附件。"))));
     Border UsageSettingsCard() => Card(Stack(Heading(L.T("费用单价")),
