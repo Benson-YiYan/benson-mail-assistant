@@ -593,85 +593,157 @@ sealed partial class MainWindow
     async Task ShowAgentWorkspace()
     {
         var folderPath = "";
-        while (true) {
-            var result = agentWorkspaceFixture != null ? agentWorkspaceFixture() : await AgentCall("workspace");
-            var basePath = JsonText(result, "path");
-            var entries = AgentItems(result, "entries").Where(item =>
-                string.Equals(Path.GetDirectoryName(JsonText(item, "path").Replace('/', Path.DirectorySeparatorChar)) ?? "",
-                    folderPath.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)).ToArray();
-            var choices = new ListView { MinHeight = 90, MaxHeight = 320 };
-            foreach (var item in entries) choices.Items.Add((item.GetProperty("is_dir").GetBoolean() ? "▸ " : "    ") + JsonText(item, "name"));
-            if (entries.Length > 0) choices.SelectedIndex = 0;
-            var operations = new ComboBox { Header = AT("操作", "Action", "Acción"), SelectedIndex = 0 };
-            foreach (var name in new[] {
-                AT("打开所选文件夹或文件所在目录", "Open selected folder or file location", "Abrir carpeta seleccionada o ubicación del archivo"),
-                AT("上一级", "Parent folder", "Carpeta superior"),
-                AT("新建文件夹", "New folder", "Nueva carpeta"),
-                AT("重命名", "Rename", "Renombrar"),
-                AT("删除", "Delete", "Eliminar"),
-                AT("导入文件", "Import files", "Importar archivos"),
-                AT("保存所选报告", "Save selected report", "Guardar informe"),
-                AT("保存所选邮件原文", "Save selected original email", "Guardar correo original"),
-                AT("更改工作区位置", "Move workspace", "Mover espacio de trabajo"),
-                AT("在资源管理器中打开", "Show in File Explorer", "Mostrar en el Explorador")
-            }) operations.Items.Add(name);
-            operations.SelectedIndex = 0;
-            var dialog = agentWorkspaceDialog = new ContentDialog { XamlRoot = layout.XamlRoot,
-                Title = AT("工作区", "Workspace", "Espacio de trabajo"),
-                Content = Stack(Note(Path.Combine(basePath, folderPath)), choices, operations),
-                PrimaryButtonText = AT("执行", "Run", "Ejecutar"), CloseButtonText = AT("关闭", "Close", "Cerrar") };
-            try {
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            } finally {
-                agentWorkspaceDialog = null;
+        var basePath = "";
+        var rootLabel = Note("");
+        var directoryLabel = Note("/");
+        var retainedLabel = Note("") { Visibility = Visibility.Collapsed };
+        var entries = new ListView { SelectionMode = ListViewSelectionMode.Single, MinHeight = 250 };
+        var up = AgentIconButton(Symbol.Up, AT("上一级", "Go up", "Subir"), async () => {
+            folderPath = Path.GetDirectoryName(folderPath)?.Replace('\\', '/') ?? "";
+            await Load();
+        });
+        string Relative(string name) => folderPath.Length == 0 ? name : folderPath + "/" + name;
+
+        async Task ApplyResult(JsonElement result) {
+            basePath = JsonText(result, "root", JsonText(result, "path"));
+            rootLabel.Text = basePath;
+            directoryLabel.Text = folderPath.Length == 0 ? "/" : folderPath;
+            up.IsEnabled = folderPath.Length > 0;
+            entries.Items.Clear();
+            foreach (var item in AgentItems(result, "entries")) {
+                var path = JsonText(item, "path");
+                var parent = Path.GetDirectoryName(path.Replace('/', Path.DirectorySeparatorChar)) ?? "";
+                if (!string.Equals(parent, folderPath.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) continue;
+                var isDirectory = item.TryGetProperty("is_dir", out var kind) && kind.ValueKind == JsonValueKind.True;
+                var row = Row(new SymbolIcon(isDirectory ? Symbol.Folder : Symbol.Document) { Width = 20 },
+                    new TextBlock { Text = JsonText(item, "name"), VerticalAlignment = VerticalAlignment.Center });
+                row.Spacing = 10;
+                var menu = new MenuFlyout();
+                var rename = new MenuFlyoutItem { Text = AT("重命名", "Rename", "Renombrar") };
+                rename.Click += async (_, _) => {
+                    var value = await AgentInput(AT("重命名", "Rename", "Renombrar"), Path.GetFileName(path));
+                    if (value != null) {
+                        await AgentCall("workspace_rename", ("path", path), ("destination", Relative(value)));
+                        await Load();
+                    }
+                };
+                menu.Items.Add(rename);
+                var delete = new MenuFlyoutItem { Text = AT("删除", "Delete", "Eliminar") };
+                delete.Click += async (_, _) => {
+                    if (await AgentConfirm(AT("删除所选工作区项目？", "Delete the selected workspace item?", "¿Eliminar el elemento seleccionado?"), path)) {
+                        await AgentCall("workspace_delete", ("path", path), ("confirmed", true));
+                        await Load();
+                    }
+                };
+                menu.Items.Add(delete);
+                var listItem = new ListViewItem { Tag = path, Content = row, ContextFlyout = menu,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                listItem.DoubleTapped += async (_, _) => {
+                    if (isDirectory) {
+                        folderPath = path;
+                        await Load();
+                    } else if (basePath.Length > 0) {
+                        var full = Path.Combine(basePath, path.Replace('/', Path.DirectorySeparatorChar));
+                        Open(Path.GetDirectoryName(full) ?? basePath);
+                    }
+                };
+                entries.Items.Add(listItem);
             }
-            var selection = choices.SelectedIndex >= 0 ? entries[choices.SelectedIndex] : default;
-            var itemPath = selection.ValueKind != JsonValueKind.Undefined ? JsonText(selection, "path") : "";
-            string Inside(string name) => folderPath.Length == 0 ? name : folderPath + "/" + name;
-            switch (operations.SelectedIndex) {
-                case 0:
-                    if (itemPath.Length == 0) break;
-                    if (selection.GetProperty("is_dir").GetBoolean()) folderPath = itemPath;
-                    else Open(Path.Combine(basePath, folderPath));
-                    break;
-                case 1: folderPath = Path.GetDirectoryName(folderPath)?.Replace('\\', '/') ?? ""; break;
-                case 2:
-                    var newName = await AgentInput(AT("新建文件夹", "New folder", "Nueva carpeta"));
-                    if (newName != null) await AgentCall("workspace_create", ("path", Inside(newName)));
-                    break;
-                case 3:
-                    if (itemPath.Length == 0) break;
-                    var rename = await AgentInput(AT("重命名", "Rename", "Renombrar"), Path.GetFileName(itemPath));
-                    if (rename != null) await AgentCall("workspace_rename", ("path", itemPath), ("destination", Inside(rename)));
-                    break;
-                case 4:
-                    if (itemPath.Length > 0 && await AgentConfirm(AT("删除工作区项目", "Delete workspace item", "Eliminar elemento"), itemPath))
-                        await AgentCall("workspace_delete", ("path", itemPath), ("confirmed", true));
-                    break;
-                case 5:
-                    var files = new Windows.Storage.Pickers.FileOpenPicker();
-                    WinRT.Interop.InitializeWithWindow.Initialize(files, WinRT.Interop.WindowNative.GetWindowHandle(this));
-                    files.FileTypeFilter.Add("*");
-                    var picked = await files.PickMultipleFilesAsync();
-                    if (picked.Count > 0) await AgentCall("workspace_import", ("path", folderPath), ("files", picked.Select(item => item.Path).ToArray()));
-                    break;
-                case 6:
-                case 7:
-                    var report = SelectedAgentReport();
-                    if (report.Length > 0) await AgentCall("workspace_store", ("path", folderPath), ("report", report),
-                        ("kind", operations.SelectedIndex == 6 ? "report" : "original"));
-                    else agentStatus.Text = AT("请先在聊天页选择一封邮件。", "Select an email in the chat first.", "Elige un correo en el chat.");
-                    break;
-                case 8:
-                    var picker = new Windows.Storage.Pickers.FolderPicker();
-                    WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-                    picker.FileTypeFilter.Add("*");
-                    var destination = await picker.PickSingleFolderAsync();
-                    if (destination != null) await AgentCall("workspace_migrate", ("destination", destination.Path));
-                    folderPath = "";
-                    break;
-                case 9: Open(Path.Combine(basePath, folderPath)); break;
+        }
+        async Task Load() {
+            var result = agentWorkspaceFixture != null ? agentWorkspaceFixture() : await AgentCall("workspace", ("path", folderPath));
+            await ApplyResult(result);
+        }
+        void RememberRetained(JsonElement result) {
+            var files = AgentItems(result, "retained").Select(item => item.ToString()).Where(value => value.Length > 0).ToArray();
+            retainedLabel.Text = files.Length == 0 ? "" :
+                AT("这些文件仍保留在旧位置", "These files remain at the previous location", "Estos archivos siguen en la ubicación anterior") +
+                "\n" + string.Join("\n", files.Take(5));
+            retainedLabel.Visibility = files.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+        async Task Mutate(string op, params (string key, object? value)[] args) {
+            var result = await AgentCall(op, args);
+            RememberRetained(result);
+            await Load();
+        }
+
+        var change = AgentButton(AT("更改位置", "Change location", "Cambiar ubicación"), async () => {
+            var picker = new Windows.Storage.Pickers.FolderPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add("*");
+            var destination = await picker.PickSingleFolderAsync();
+            if (destination != null && await AgentConfirm(
+                AT("将工作区文件迁移到选定位置？", "Move workspace files to the chosen location?", "¿Mover los archivos a la ubicación seleccionada?"),
+                destination.Path)) {
+                var result = await AgentCall("workspace_migrate", ("destination", destination.Path));
+                RememberRetained(result);
+                folderPath = ""; await Load();
             }
+        });
+        var newFolder = AgentButton(AT("新建文件夹", "New folder", "Nueva carpeta"), async () => {
+            var name = await AgentInput(AT("新建文件夹", "New folder", "Nueva carpeta"));
+            if (name != null) await Mutate("workspace_create", ("path", Relative(name)));
+        });
+        var import = AgentButton(AT("导入文件", "Import files", "Importar archivos"), async () => {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add("*");
+            var picked = await picker.PickMultipleFilesAsync();
+            if (picked.Count > 0) await Mutate("workspace_import", ("path", folderPath), ("files", picked.Select(item => item.Path).ToArray()));
+        });
+        var storeButton = new Button { Content = AT("存入选中的邮件", "Store selected message", "Guardar correo seleccionado") };
+        var storeMenu = new MenuFlyout();
+        foreach (var (kind, label) in new[] { ("report", AT("报告", "Report", "Informe")), ("original", AT("原文", "Original", "Original")) }) {
+            var item = new MenuFlyoutItem { Text = label };
+            item.Click += async (_, _) => {
+                var report = SelectedAgentReport();
+                if (report.Length > 0) await Mutate("workspace_store", ("path", folderPath), ("report", report), ("kind", kind));
+                else agentStatus.Text = AT("请先在聊天页选择一封邮件。", "Select an email in the chat first.", "Elige un correo en el chat.");
+            };
+            storeMenu.Items.Add(item);
+        }
+        storeButton.Flyout = storeMenu;
+
+        var toolbar = new Grid { ColumnSpacing = 8 };
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.Children.Add(up);
+        directoryLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(directoryLabel, 1); toolbar.Children.Add(directoryLabel);
+        Grid.SetColumn(newFolder, 2); toolbar.Children.Add(newFolder);
+        Grid.SetColumn(import, 3); toolbar.Children.Add(import);
+        Grid.SetColumn(storeButton, 4); toolbar.Children.Add(storeButton);
+        var header = new Grid { ColumnSpacing = 8 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(Heading(AT("工作区", "Workspace", "Espacio de trabajo")));
+        Grid.SetColumn(change, 1); header.Children.Add(change);
+        var content = new Grid { Width = 760, Height = 500, RowSpacing = 10 };
+        for (var row = 0; row < 6; row++) content.RowDefinitions.Add(new RowDefinition {
+            Height = row == 3 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto
+        });
+        content.Children.Add(header);
+        Grid.SetRow(rootLabel, 1); content.Children.Add(rootLabel);
+        Grid.SetRow(toolbar, 2); content.Children.Add(toolbar);
+        Grid.SetRow(entries, 3); content.Children.Add(entries);
+        Grid.SetRow(retainedLabel, 4); content.Children.Add(retainedLabel);
+        var footer = new TextBlock { Text = AT("双击文件夹进入，双击文件在资源管理器中定位。", "Double-click a folder to open it, or a file to locate it in File Explorer.", "Haz doble clic en una carpeta para abrirla o en un archivo para localizarlo en el Explorador."),
+            TextWrapping = TextWrapping.Wrap, Opacity = .7 };
+        Grid.SetRow(footer, 5); content.Children.Add(footer);
+        var dialog = agentWorkspaceDialog = new ContentDialog {
+            XamlRoot = layout.XamlRoot, Content = content,
+            CloseButtonText = AT("关闭", "Close", "Cerrar"), DefaultButton = ContentDialogButton.Close
+        };
+        dialog.Resources["ContentDialogMaxWidth"] = 840.0;
+        dialog.Resources["ContentDialogMinWidth"] = 800.0;
+        try {
+            await Load();
+            await dialog.ShowAsync();
+        } finally {
+            agentWorkspaceDialog = null;
         }
     }
 }
