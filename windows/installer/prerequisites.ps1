@@ -1,6 +1,8 @@
 param(
     [ValidateSet('Detect','Install','Library')][string]$Mode = 'Detect',
     [string]$ResultFile,
+    [string]$ProgressFile,
+    [string]$CancelFile,
     [string]$Components = '',
     [string]$MinimumDotnet = '8.0.32',
     [string]$MinimumWinUI = '8000.994.2142.0'
@@ -84,22 +86,59 @@ function Assert-MicrosoftPayload([string]$Path, [hashtable]$Definition) {
     }
 }
 
-function Get-MicrosoftPayload([hashtable]$Definition, [string]$Path) {
+function Write-PrerequisiteProgress([string]$Phase, [string]$Component, [long]$Received = 0, [long]$Total = 0) {
+    if (!$ProgressFile) { return }
+    $line = '{0}|{1}|{2}|{3}|{4}' -f $PID, $Phase, $Component, $Received, $Total
+    # Retry briefly if the wizard is reading the previous sample.
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        try {
+            [IO.File]::WriteAllText($ProgressFile, $line + "`n", [Text.Encoding]::ASCII)
+            return
+        } catch [IO.IOException] { Start-Sleep -Milliseconds 15 }
+    }
+}
+
+function Assert-PrerequisiteNotCancelled {
+    if ($CancelFile -and [IO.File]::Exists($CancelFile)) {
+        throw [OperationCanceledException]::new('The runtime download was cancelled.')
+    }
+}
+
+function Wait-PrerequisiteDownloadTask($Task, [Diagnostics.Stopwatch]$Clock, [int]$IdleMs) {
+    $idleDeadline = $Clock.ElapsedMilliseconds + $IdleMs
+    while (!$Task.IsCompleted) {
+        Assert-PrerequisiteNotCancelled
+        $now = $Clock.ElapsedMilliseconds
+        if ($now -ge 300000) { throw 'Runtime download exceeded the five-minute time limit.' }
+        if ($now -ge $idleDeadline) { throw 'Runtime download stalled for 45 seconds. Check your connection or proxy and retry.' }
+        try { [void]$Task.Wait([int][Math]::Min(200L, [Math]::Min($idleDeadline - $now, 300000L - $now))) }
+        catch { if (!$Task.IsCompleted) { throw } }
+    }
+    Assert-PrerequisiteNotCancelled
+    if ($Clock.ElapsedMilliseconds -ge 300000) { throw 'Runtime download exceeded the five-minute time limit.' }
+    return $Task.GetAwaiter().GetResult()
+}
+
+function Get-MicrosoftPayload([hashtable]$Definition, [string]$Path, [string]$Component) {
     Add-Type -AssemblyName System.Net.Http
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $handler = New-Object Net.Http.HttpClientHandler
     $handler.AllowAutoRedirect = $false
     $client = New-Object Net.Http.HttpClient($handler)
-    $client.Timeout = [TimeSpan]::FromSeconds(180)
     $partial = $Path + '.part'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $timeout = New-Object Threading.CancellationTokenSource
     try {
+        Write-PrerequisiteProgress 'connect' $Component
         $uri = [uri]$Definition.Url
         for ($redirect = 0; $redirect -lt 6; $redirect++) {
             if ($uri.Scheme -ne 'https' -or $uri.UserInfo -or
                 $uri.Host -notin @('builds.dotnet.microsoft.com','download.microsoft.com')) {
                 throw 'Runtime download redirect was not an approved Microsoft HTTPS endpoint.'
             }
-            $response = $client.GetAsync($uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+            Assert-PrerequisiteNotCancelled
+            $request = $client.GetAsync($uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $timeout.Token)
+            $response = Wait-PrerequisiteDownloadTask $request $clock 45000
             if ([int]$response.StatusCode -ge 300 -and [int]$response.StatusCode -lt 400) {
                 if (!$response.Headers.Location) { $response.Dispose(); throw 'Runtime download redirect had no destination.' }
                 $uri = New-Object uri($uri, $response.Headers.Location)
@@ -107,26 +146,36 @@ function Get-MicrosoftPayload([hashtable]$Definition, [string]$Path) {
                 continue
             }
             try {
-                $response.EnsureSuccessStatusCode() | Out-Null
-                if ($response.Content.Headers.ContentLength -gt 209715200) { throw 'Runtime download exceeded its allowed size.' }
-                $source = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-                $output = [IO.File]::Open($partial, [IO.FileMode]::CreateNew)
+                if (!$response.IsSuccessStatusCode) { throw ('HTTP {0} {1}' -f [int]$response.StatusCode, $response.ReasonPhrase) }
+                $total = [long]$response.Content.Headers.ContentLength
+                if ($total -gt 209715200) { throw 'Runtime download exceeded its allowed size.' }
+                Write-PrerequisiteProgress 'download' $Component 0 $total
+                $source = Wait-PrerequisiteDownloadTask ($response.Content.ReadAsStreamAsync()) $clock 45000
                 try {
-                    $buffer = New-Object byte[] 131072
-                    $counted = 0L
-                    $timeout = New-Object Threading.CancellationTokenSource
+                    $output = [IO.File]::Open($partial, [IO.FileMode]::CreateNew)
                     try {
+                        $buffer = New-Object byte[] 131072
+                        $counted = 0L
+                        $lastReport = 0L
                         while ($true) {
-                            $timeout.CancelAfter(45000)
-                            $count = $source.ReadAsync($buffer, 0, $buffer.Length, $timeout.Token).GetAwaiter().GetResult()
+                            $read = $source.ReadAsync($buffer, 0, $buffer.Length, $timeout.Token)
+                            $count = Wait-PrerequisiteDownloadTask $read $clock 45000
                             if (!$count) { break }
                             $counted += $count
-                            if ($counted -gt 209715200) { throw 'Runtime download exceeded its allowed size.' }
+                            if ($counted -gt 209715200 -or ($total -gt 0 -and $counted -gt $total)) {
+                                throw 'Runtime download exceeded its allowed size.'
+                            }
                             $output.Write($buffer, 0, $count)
+                            if ($clock.ElapsedMilliseconds - $lastReport -ge 150) {
+                                Write-PrerequisiteProgress 'download' $Component $counted $total
+                                $lastReport = $clock.ElapsedMilliseconds
+                            }
                         }
-                    } finally { $timeout.Dispose() }
-                } finally { $output.Dispose(); $source.Dispose() }
+                    } finally { $output.Dispose() }
+                } finally { $source.Dispose() }
                 if (!$counted) { throw 'Microsoft returned an empty runtime download.' }
+                if ($total -gt 0 -and $counted -ne $total) { throw 'Microsoft runtime download ended before the expected number of bytes arrived.' }
+                Write-PrerequisiteProgress 'verify' $Component $counted $counted
             } finally { $response.Dispose() }
             Assert-MicrosoftPayload $partial $Definition
             Move-Item -LiteralPath $partial -Destination $Path
@@ -134,7 +183,9 @@ function Get-MicrosoftPayload([hashtable]$Definition, [string]$Path) {
         }
         throw 'Too many Microsoft runtime download redirects.'
     } finally {
+        $timeout.Cancel()
         $client.Dispose(); $handler.Dispose()
+        $timeout.Dispose()
         Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
     }
 }
@@ -209,7 +260,7 @@ function Write-AppxDeploymentDiagnostics {
     }
 }
 
-function Invoke-MicrosoftInstaller([hashtable]$Definition, [string]$Path) {
+function Invoke-MicrosoftInstaller([hashtable]$Definition, [string]$Path, [string]$Component) {
     # Recheck immediately before execution. Existing shared runtimes are never uninstalled.
     Assert-MicrosoftPayload $Path $Definition
     $physicalPayload = Get-PhysicalInstallerPath $Path
@@ -233,11 +284,14 @@ function Invoke-MicrosoftInstaller([hashtable]$Definition, [string]$Path) {
         $stagedPayload = Join-Path $physicalWorkspace 'MicrosoftRuntimeSetup.exe'
         Copy-Item -LiteralPath $physicalPayload -Destination $stagedPayload
         Assert-MicrosoftPayload $stagedPayload $Definition
+        Assert-PrerequisiteNotCancelled
         if ($Definition.Elevate) {
             # ShellExecute is required for UAC. .NET writes its own installer log.
             $arguments = $Definition.Arguments + ' /log "' + $script:RuntimeLogPath + '.dotnet.log"'
+            Write-PrerequisiteProgress 'elevate' $Component
             $process = Start-Process -FilePath $stagedPayload -ArgumentList $arguments -Verb RunAs -PassThru
         } else {
+            Write-PrerequisiteProgress 'install' $Component
             $start = New-Object Diagnostics.ProcessStartInfo
             $start.FileName = $stagedPayload
             $start.Arguments = $Definition.Arguments
@@ -256,6 +310,7 @@ function Invoke-MicrosoftInstaller([hashtable]$Definition, [string]$Path) {
             $stderr = $process.StandardError.ReadToEndAsync()
         }
         $started = $true
+        Write-PrerequisiteProgress 'install' $Component
         if (!$process.WaitForExit(900000)) {
             Write-InstallerLog 'Installer is still running after 15 minutes. Its workspace was retained.'
             throw 'Microsoft runtime installation is still running. Wait for it to finish, then retry Setup.'
@@ -289,20 +344,23 @@ function Invoke-MicrosoftInstaller([hashtable]$Definition, [string]$Path) {
 function Invoke-PrerequisiteInstall([string[]]$Requested, [string]$WorkingDirectory) {
     $script:RuntimeLogPath = $null
     $script:RuntimeFailure = @{}
+    Assert-PrerequisiteNotCancelled
     if (!$Requested.Count) { throw 'No explicitly approved runtime components were supplied.' }
     foreach ($component in $Requested) {
         if ($component -notin @('dotnet','winui')) { throw 'Unknown runtime component.' }
     }
     $state = Get-PrerequisiteState
     foreach ($component in $Requested) {
+        Assert-PrerequisiteNotCancelled
         if ($state[$component]) { continue } # Another installer may have provided it since consent.
         $script:RuntimeLogPath = $null
         $script:RuntimeFailure = @{}
         $definition = $script:Prerequisites[$component]
         $file = Join-Path $WorkingDirectory ($component + '-' + [guid]::NewGuid().ToString('N') + '.exe')
         try {
-            Get-MicrosoftPayload $definition $file
-            $code = Invoke-MicrosoftInstaller $definition $file
+            Get-MicrosoftPayload $definition $file $component
+            Assert-PrerequisiteNotCancelled
+            $code = Invoke-MicrosoftInstaller $definition $file $component
             if ($code -in @(3010,1641)) { return 'reboot' }
             if ($code -ne 0) {
                 $script:RuntimeFailure = Get-RuntimeExitDetails $code
@@ -323,7 +381,9 @@ function Write-PrerequisiteResult([string]$Path, [hashtable]$Values) {
     $lines = @('[Prerequisites]') + @($Values.Keys | Sort-Object | ForEach-Object {
         $_ + '=' + ([string]$Values[$_]).Replace("`r",' ').Replace("`n",' | ')
     })
-    [IO.File]::WriteAllLines($Path, $lines, [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllLines($Path + '.tmp', $lines, [Text.Encoding]::Unicode)
+    if ([IO.File]::Exists($Path)) { [IO.File]::Replace($Path + '.tmp', $Path, $null) }
+    else { [IO.File]::Move($Path + '.tmp', $Path) }
 }
 
 if ($Mode -eq 'Library') { return }
@@ -334,6 +394,7 @@ try {
         $state = Get-PrerequisiteState
         Write-PrerequisiteResult $ResultFile @{ Status='detected'; DotNet=[int]$state.dotnet; WinUI=[int]$state.winui }
     } else {
+        Write-PrerequisiteProgress 'prepare' ''
         $status = Invoke-PrerequisiteInstall @($Components.Split(',') | Where-Object { $_ }) (Split-Path -Parent $ResultFile)
         Write-PrerequisiteResult $ResultFile @{ Status=$status }
     }
@@ -341,6 +402,7 @@ try {
 } catch {
     if ($ResultFile) {
         $failure = @{ Status='failed'; Error=$_.Exception.Message; Reason='installation_failed' }
+        if ($_.Exception -is [OperationCanceledException]) { $failure.Status = 'cancelled'; $failure.Reason = 'cancelled' }
         if ($script:RuntimeFailure) { foreach ($key in $script:RuntimeFailure.Keys) { $failure[$key] = $script:RuntimeFailure[$key] } }
         if ($script:RuntimeLogPath) { $failure.LogPath = $script:RuntimeLogPath }
         Write-PrerequisiteResult $ResultFile $failure

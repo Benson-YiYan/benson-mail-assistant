@@ -127,6 +127,27 @@ try {
     Check ($reportedFailure.HResult -eq '0x800701C0' -and $reportedFailure.Reason -eq 'untrusted_mount_point') 'reported WinUI signed exit code maps to untrusted mount point'
     Check ((Get-RuntimeExitDetails 1603).Reason -eq 'runtime_exit') 'unrelated runtime errors are not diagnosed as mount-point failures'
 
+    $ProgressFile = Join-Path $fixture 'download-progress.txt'
+    $CancelFile = Join-Path $fixture 'cancel-download'
+    Write-PrerequisiteProgress 'download' 'dotnet' 65536 262144
+    Check ((Get-Content -LiteralPath $ProgressFile -Tail 1) -eq "${PID}|download|dotnet|65536|262144") 'download progress exposes actual received and total bytes to Setup'
+    Write-PrerequisiteProgress 'download' 'dotnet' 131072 262144
+    Check ((Get-Content -LiteralPath $ProgressFile -Tail 1) -eq "${PID}|download|dotnet|131072|262144") 'new download progress replaces the previous byte count'
+    Write-PrerequisiteProgress 'download' 'winui' 131072 0
+    Check ((Get-Content -LiteralPath $ProgressFile -Tail 1) -eq "${PID}|download|winui|131072|0") 'download progress preserves the received bytes when the server size is unknown'
+
+    $completedDownload = [Threading.Tasks.TaskCompletionSource[int]]::new()
+    $completedDownload.SetResult(37)
+    Check ((Wait-PrerequisiteDownloadTask $completedDownload.Task ([Diagnostics.Stopwatch]::StartNew()) 1000) -eq 37) 'download wait returns the completed read result'
+    Expect-Failure {
+        Wait-PrerequisiteDownloadTask ([Threading.Tasks.Task]::Delay(5000)) ([Diagnostics.Stopwatch]::StartNew()) 100
+    } 'time.?out|timed out|stalled|no data' 'stalled download exits at its idle timeout'
+    [IO.File]::WriteAllText($CancelFile, 'cancel')
+    Expect-Failure {
+        Wait-PrerequisiteDownloadTask ([Threading.Tasks.Task]::Delay(5000)) ([Diagnostics.Stopwatch]::StartNew()) 1000
+    } 'cancel' 'download wait honors cancellation before a stalled read can finish'
+    Remove-Item -LiteralPath $CancelFile
+
     # Exercise the real console process and concurrent output capture without
     # downloading or installing a runtime. Only publisher validation is mocked.
     function Get-AuthenticodeSignature { param($LiteralPath); return @{Status='Valid';SignerCertificate=@{Subject='CN=Microsoft, O=Microsoft Corporation, C=US'}} }
@@ -154,17 +175,19 @@ try {
     $script:downloads = New-Object 'Collections.Generic.List[string]'
     $script:executions = 0
     $script:downloadFailure = $false
+    $script:cancelAfterDownload = $false
     $script:installCode = 0
     $script:makeAvailable = $true
     function Get-PrerequisiteState { return $script:fakeState.Clone() }
     function Get-MicrosoftPayload {
-        param($Definition,$Path)
+        param($Definition,$Path,$Component)
         $script:downloads.Add($Definition.Label)
         if ($script:downloadFailure) { throw 'Synthetic download failure' }
         [IO.File]::WriteAllText($Path,'synthetic payload')
+        if ($script:cancelAfterDownload) { [IO.File]::WriteAllText($CancelFile, 'cancel') }
     }
     function Invoke-MicrosoftInstaller {
-        param($Definition,$Path)
+        param($Definition,$Path,$Component)
         $script:executions++
         if ($script:makeAvailable -and $script:installCode -eq 0) {
             if ($Definition.Label -like '.NET*') { $script:fakeState.dotnet=$true } else { $script:fakeState.winui=$true }
@@ -181,7 +204,12 @@ try {
     $executionsBefore = $script:executions
     Expect-Failure { Invoke-PrerequisiteInstall @('dotnet') $fixture } 'Synthetic download failure' 'download failure stops installation'
     Check ($script:executions -eq $executionsBefore) 'failed download never executes a payload'
-    $script:downloadFailure = $false; $script:installCode = 1603
+    $script:downloadFailure = $false; $script:cancelAfterDownload = $true
+    Expect-Failure { Invoke-PrerequisiteInstall @('dotnet') $fixture } 'cancel' 'cancellation after a download prevents starting its runtime installer'
+    Check ($script:executions -eq $executionsBefore) 'cancellation never executes the downloaded payload'
+    Check (@(Get-ChildItem $fixture -Filter 'dotnet-*.exe').Count -eq 0) 'cancelled downloads leave no executable behind'
+    Remove-Item -LiteralPath $CancelFile
+    $script:cancelAfterDownload = $false; $script:installCode = 1603
     Expect-Failure { Invoke-PrerequisiteInstall @('dotnet') $fixture } 'exit code 1603' 'Microsoft installer failure is reported'
     $script:installCode = -2147024448
     Expect-Failure { Invoke-PrerequisiteInstall @('dotnet') $fixture } '0x800701C0' 'reported WinUI HRESULT is preserved in installation failure text'

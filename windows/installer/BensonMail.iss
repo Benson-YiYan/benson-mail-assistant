@@ -107,8 +107,28 @@ english.RuntimeProgressTitle=Preparing required components
 chinesesimp.RuntimeProgressTitle=正在准备必要组件
 english.RuntimeProgressDescription=Downloading and installing the Microsoft components you approved.
 chinesesimp.RuntimeProgressDescription=正在下载并安装你已同意安装的微软组件。
-english.RuntimeProgressText=Please wait. This may take several minutes. Approve the Windows administrator prompt if it appears.
-chinesesimp.RuntimeProgressText=请稍候，这可能需要几分钟。如果出现 Windows 管理员授权提示，请确认。
+english.RuntimeConnecting=Connecting to Microsoft…
+chinesesimp.RuntimeConnecting=正在连接微软下载服务器…
+english.RuntimeDownload=Downloading %1 of %2 (%3)
+chinesesimp.RuntimeDownload=已下载 %1 / %2（%3）
+english.RuntimeDownloadUnknown=Downloaded %1. The server did not provide the total size.
+chinesesimp.RuntimeDownloadUnknown=已下载 %1，服务器未提供文件总大小。
+english.RuntimeVerify=Verifying the downloaded file…
+chinesesimp.RuntimeVerify=正在校验下载文件…
+english.RuntimeElevate=Waiting for Windows administrator approval. Check the Windows security prompt.
+chinesesimp.RuntimeElevate=等待 Windows 管理员授权，请查看系统授权提示。
+english.RuntimeInstall=Installing the Microsoft component…
+chinesesimp.RuntimeInstall=正在安装微软组件…
+english.RuntimeCancelDownload=Cancel download
+chinesesimp.RuntimeCancelDownload=取消下载
+english.RuntimeCancelling=Cancelling the download…
+chinesesimp.RuntimeCancelling=正在取消下载…
+english.RuntimeCancelled=The download was cancelled. Run Setup again to retry.
+chinesesimp.RuntimeCancelled=下载已取消。重新运行安装程序可以重试。
+english.RuntimeHelperTimeout=The dependency helper did not start responding within 30 seconds.
+chinesesimp.RuntimeHelperTimeout=依赖安装助手启动后 30 秒内未响应。
+english.RuntimeHelperExited=The dependency helper exited without reporting a result. Windows exit code: %1
+chinesesimp.RuntimeHelperExited=依赖安装助手已退出，未返回结果。Windows 退出码：%1
 
 spanish.AppName=Asistente de correo electrónico
 spanish.StorageTitle=Ubicaciones de almacenamiento
@@ -133,7 +153,17 @@ spanish.RuntimeFailed=No se pudieron preparar los componentes necesarios. No se 
 spanish.RuntimeRestart=Microsoft requiere reiniciar Windows para terminar de instalar el componente. No se cambiaron archivos de la aplicación. Reinicia Windows y ejecuta este instalador de nuevo.
 spanish.RuntimeProgressTitle=Preparando los componentes necesarios
 spanish.RuntimeProgressDescription=Descargando e instalando los componentes de Microsoft que autorizaste.
-spanish.RuntimeProgressText=Espera. Esto puede tardar varios minutos. Acepta la solicitud de permisos de administrador si aparece.
+spanish.RuntimeConnecting=Conectando con el servidor de descarga de Microsoft…
+spanish.RuntimeDownload=Descargados %1 de %2 (%3)
+spanish.RuntimeDownloadUnknown=Descargados %1. El servidor no indicó el tamaño total.
+spanish.RuntimeVerify=Verificando el archivo descargado…
+spanish.RuntimeElevate=Esperando permisos de administrador de Windows. Revisa el aviso de seguridad de Windows.
+spanish.RuntimeInstall=Instalando el componente de Microsoft…
+spanish.RuntimeCancelDownload=Cancelar descarga
+spanish.RuntimeCancelling=Cancelando la descarga…
+spanish.RuntimeCancelled=Se canceló la descarga. Ejecuta de nuevo el instalador para reintentar.
+spanish.RuntimeHelperTimeout=El asistente de componentes no respondió en los primeros 30 segundos.
+spanish.RuntimeHelperExited=El asistente de componentes salió sin informar del resultado. Código de salida de Windows: %1
 english.LanguageChoices=Interface languages to install (available offline):
 chinesesimp.LanguageChoices=选择要安装的界面语言（离线可用）：
 spanish.LanguageChoices=Idiomas de la interfaz para instalar (disponibles sin conexión):
@@ -227,6 +257,15 @@ var
   DependenciesReady: Boolean;
   DependenciesRestart: Boolean;
   StoragePage: TInputDirWizardPage;
+  RuntimeProgressPage: TOutputProgressWizardPage;
+  RuntimeCancelButton: TNewButton;
+  RuntimeCancelPath: String;
+
+procedure CancelRuntimeDownload(Sender: TObject);
+begin
+  if SaveStringToFile(RuntimeCancelPath, 'cancel', False) then
+    RuntimeCancelButton.Enabled := False;
+end;
 
 procedure InitializeWizard;
 begin
@@ -236,6 +275,17 @@ begin
   StoragePage.Add(CustomMessage('WorkspaceDirectory'));
   StoragePage.Values[0] := ExpandConstant('{userdocs}\邮件');
   StoragePage.Values[1] := ExpandConstant('{userdocs}\MailAgent');
+  RuntimeProgressPage := CreateOutputProgressPage(CustomMessage('RuntimeProgressTitle'),
+    CustomMessage('RuntimeProgressDescription'));
+  RuntimeCancelButton := TNewButton.Create(WizardForm);
+  RuntimeCancelButton.Parent := RuntimeProgressPage.Surface;
+  RuntimeCancelButton.Caption := CustomMessage('RuntimeCancelDownload');
+  RuntimeCancelButton.Width := ScaleX(130);
+  RuntimeCancelButton.Height := WizardForm.CancelButton.Height;
+  RuntimeCancelButton.Top := RuntimeProgressPage.ProgressBar.Top + RuntimeProgressPage.ProgressBar.Height + ScaleY(14);
+  RuntimeCancelButton.Left := RuntimeProgressPage.SurfaceWidth - RuntimeCancelButton.Width;
+  RuntimeCancelButton.Anchors := [akTop, akRight];
+  RuntimeCancelButton.OnClick := @CancelRuntimeDownload;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -365,6 +415,10 @@ function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord;
   external 'WaitForSingleObject@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
+function GetExitCodeProcess(Handle: THandle; var ExitCode: Integer): Boolean;
+  external 'GetExitCodeProcess@kernel32.dll stdcall';
+function GetTickCount64: Int64;
+  external 'GetTickCount64@kernel32.dll stdcall';
 
 function WriteUpdateState(const State, Detail: String): Boolean;
 var
@@ -396,32 +450,145 @@ begin
   Result := False;
 end;
 
+function FormatRuntimeBytes(Bytes: Integer): String;
+var
+  Tenths: Integer;
+begin
+  if Bytes < 1048576 then
+    Result := IntToStr(Bytes div 1024) + ' KiB'
+  else
+  begin
+    Tenths := Bytes * 10 div 1048576;
+    Result := IntToStr(Tenths div 10) + '.' + IntToStr(Tenths mod 10) + ' MiB';
+  end;
+end;
+
+procedure ShowRuntimeProgress(const Phase, Component: String; Received, Total: Integer);
+var
+  Caption, Text: String;
+  Percent: Int64;
+begin
+  Caption := '';
+  if Component = 'dotnet' then Caption := '.NET 8 Runtime (x64)';
+  if Component = 'winui' then Caption := 'WinUI 3 / Windows App Runtime 1.8 (x64)';
+  RuntimeCancelButton.Enabled := not FileExists(RuntimeCancelPath) and
+    ((Phase = 'prepare') or (Phase = 'connect') or (Phase = 'download') or (Phase = 'verify'));
+  Text := CustomMessage('RuntimeConnecting');
+  if Phase = 'download' then
+  begin
+    if Total > 0 then
+    begin
+      Percent := Received;
+      Percent := Percent * 100 div Total;
+      Text := FmtMessage(CustomMessage('RuntimeDownload'),
+        [FormatRuntimeBytes(Received), FormatRuntimeBytes(Total), IntToStr(Percent) + '%']);
+    end
+    else Text := FmtMessage(CustomMessage('RuntimeDownloadUnknown'), [FormatRuntimeBytes(Received)]);
+  end;
+  if Phase = 'verify' then Text := CustomMessage('RuntimeVerify');
+  if Phase = 'elevate' then Text := CustomMessage('RuntimeElevate');
+  if Phase = 'install' then Text := CustomMessage('RuntimeInstall');
+  if FileExists(RuntimeCancelPath) then Text := CustomMessage('RuntimeCancelling');
+  RuntimeProgressPage.SetText(Caption, Text);
+  RuntimeProgressPage.SetProgress(Received, Total);
+end;
+
+function WaitForPrerequisiteHelper(const ResultPath, ProgressPath: String; var ExitCode: Integer): Boolean;
+var
+  Sample: AnsiString;
+  Fields: TStringList;
+  Phase, Component: String;
+  Received, Total, HelperId: Integer;
+  Handle: THandle;
+  StartedAt: Int64;
+begin
+  Result := False;
+  StartedAt := GetTickCount64;
+  Handle := 0;
+  Phase := 'prepare'; Component := ''; Received := 0; Total := 0;
+  Fields := TStringList.Create;
+  try
+    Fields.Delimiter := '|';
+    Fields.StrictDelimiter := True;
+    while not FileExists(ResultPath) do
+    begin
+      if LoadStringFromFile(ProgressPath, Sample) and (Copy(Sample, Length(Sample), 1) = #10) then
+      begin
+        Fields.DelimitedText := Trim(String(Sample));
+        if Fields.Count = 5 then
+        begin
+          HelperId := StrToIntDef(Fields[0], 0);
+          if (Handle = 0) and (HelperId > 0) then
+            Handle := OpenProcess($00101000, False, HelperId); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
+          Phase := Fields[1]; Component := Fields[2];
+          Total := StrToIntDef(Fields[4], 0);
+          Received := StrToIntDef(Fields[3], 0);
+          if (Total < 0) or (Total > 209715200) then Total := 0;
+          if (Received < 0) or (Received > 209715200) then Received := 0;
+          if (Total > 0) and (Received > Total) then Received := Total;
+        end;
+      end;
+      if UpdateCancelled and not FileExists(RuntimeCancelPath) then CancelRuntimeDownload(nil);
+      ShowRuntimeProgress(Phase, Component, Received, Total);
+      if (Handle <> 0) and (WaitForSingleObject(Handle, 0) = 0) then
+      begin
+        GetExitCodeProcess(Handle, ExitCode);
+        Break;
+      end;
+      if (Handle = 0) and (GetTickCount64 - StartedAt >= 30000) then
+      begin
+        CancelRuntimeDownload(nil);
+        ExitCode := -2;
+        Break;
+      end;
+      Sleep(100);
+    end;
+    Result := FileExists(ResultPath);
+  finally
+    if Handle <> 0 then CloseHandle(Handle);
+    Fields.Free;
+  end;
+end;
+
 function RunPrerequisiteHelper(const Operation, Components: String; var Detail, Status: String): Boolean;
 var
-  ResultPath, Parameters, Reason, LogPath: String;
+  ResultPath, ProgressPath, Parameters, PowerShell, Reason, LogPath: String;
   LogExitCode: Integer;
   ExitCode: Integer;
 begin
   ExitCode := -1;
+  Status := '';
   ResultPath := ExpandConstant('{tmp}\benson-prerequisites.ini');
+  if Operation = 'Install' then ResultPath := ChangeFileExt(RuntimeCancelPath, '.ini');
   DeleteFile(ResultPath);
   if not FileExists(ExpandConstant('{tmp}\prerequisites.ps1')) then ExtractTemporaryFile('prerequisites.ps1');
   Parameters := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
     ExpandConstant('{tmp}\prerequisites.ps1') + '" -Mode ' + Operation +
     ' -MinimumDotnet "{#MinimumDotnet}" -MinimumWinUI "8000.994.2142.0" -ResultFile "' + ResultPath + '"';
   if Components <> '' then Parameters := Parameters + ' -Components "' + Components + '"';
-  Result := Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'), Parameters,
-    ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode);
+  PowerShell := ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe');
+  if Operation = 'Install' then
+  begin
+    ProgressPath := ChangeFileExt(RuntimeCancelPath, '.progress');
+    Parameters := Parameters + ' -ProgressFile "' + ProgressPath + '" -CancelFile "' + RuntimeCancelPath + '"';
+    { Waiting inside Exec disables the wizard window until the child exits. }
+    Result := Exec(PowerShell, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewNoWait, ExitCode);
+    if Result then Result := WaitForPrerequisiteHelper(ResultPath, ProgressPath, ExitCode);
+  end
+  else Result := Exec(PowerShell, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode);
   Status := GetIniString('Prerequisites', 'Status', '', ResultPath);
-  Detail := GetIniString('Prerequisites', 'Error', 'Runtime helper did not return a result. Windows exit code: ' + IntToStr(ExitCode), ResultPath);
-  Result := Result and (ExitCode = 0) and (Status <> '');
+  if ExitCode = -2 then Detail := CustomMessage('RuntimeHelperTimeout')
+  else Detail := FmtMessage(CustomMessage('RuntimeHelperExited'), [IntToStr(ExitCode)]);
+  Detail := GetIniString('Prerequisites', 'Error', Detail, ResultPath);
+  Result := Result and ((Operation = 'Install') or (ExitCode = 0)) and
+    ((Status = 'detected') or (Status = 'ready') or (Status = 'reboot'));
   if not Result then
   begin
     Reason := GetIniString('Prerequisites', 'Reason', '', ResultPath);
     if Reason = 'untrusted_mount_point' then
       Detail := CustomMessage('RuntimeUntrustedMount') + #13#10 + Detail;
     LogPath := GetIniString('Prerequisites', 'LogPath', '', ResultPath);
-    if (LogPath <> '') and FileExists(LogPath) then
+    if (Status <> 'cancelled') and (LogPath <> '') and FileExists(LogPath) then
     begin
       Detail := Detail + #13#10 + FmtMessage(CustomMessage('RuntimeLog'), [LogPath]);
       if not WizardSilent then
@@ -437,7 +604,6 @@ function EnsurePrerequisites: String;
 var
   Detail, Status, Missing, Components, ResultPath: String;
   Approved, WasVisible: Boolean;
-  ProgressPage: TOutputMarqueeProgressWizardPage;
 begin
   Result := '';
   if DependenciesReady then Exit;
@@ -462,23 +628,21 @@ begin
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
   if not Approved or UpdateCancelled then
   begin Result := CustomMessage('RuntimeDeclined'); Exit; end;
-  { PrepareToInstall runs after WizardForm exists. Keep the installation visible
-    during the potentially long helper call, including a /SILENT update. }
-  ProgressPage := CreateOutputMarqueeProgressPage(CustomMessage('RuntimeProgressTitle'),
-    CustomMessage('RuntimeProgressDescription'));
-  ProgressPage.SetText(CustomMessage('RuntimeProgressText'), Missing);
+  RuntimeCancelPath := ExpandConstant('{tmp}\benson-prerequisites-' + IntToStr(GetTickCount64) + '.cancel');
   WasVisible := WizardForm.Visible;
   WizardForm.Show;
-  ProgressPage.Show;
+  RuntimeProgressPage.Show;
   try
-    ProgressPage.Animate;
-    WizardForm.Update;
-    if not RunPrerequisiteHelper('Install', Components, Detail, Status) then
-    begin Result := FmtMessage(CustomMessage('RuntimeFailed'), [Detail]); Exit; end;
+    ShowRuntimeProgress('prepare', '', 0, 0);
+    Approved := RunPrerequisiteHelper('Install', Components, Detail, Status);
   finally
-    ProgressPage.Hide;
+    RuntimeProgressPage.Hide;
     if not WasVisible then WizardForm.Hide;
   end;
+  if (Status = 'cancelled') or (FileExists(RuntimeCancelPath) and Approved) then
+  begin Result := CustomMessage('RuntimeCancelled'); Exit; end;
+  if not Approved then
+  begin Result := FmtMessage(CustomMessage('RuntimeFailed'), [Detail]); Exit; end;
   if Status = 'reboot' then
   begin DependenciesRestart := True; Result := CustomMessage('RuntimeRestart'); Exit; end;
   if Status <> 'ready' then

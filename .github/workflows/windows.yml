@@ -65,6 +65,8 @@ jobs:
           try {
             ./script/build_installer.ps1 -PackageDir $tiny -Version '200001010000' 2>&1 | Tee-Object evidence/installer-preflight.txt
             if ($LASTEXITCODE -ne 0) { throw 'Installer compiler preflight failed' }
+            python script/check_installer_download_ui.py "$tiny" evidence
+            if ($LASTEXITCODE -ne 0) { throw 'Installer download progress and cancellation checks failed' }
           } finally {
             Remove-Item -LiteralPath $tiny -Recurse -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath 'dist/BensonMail-Windows-x64-Setup-200001010000.exe' -Force -ErrorAction SilentlyContinue
