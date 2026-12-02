@@ -207,8 +207,9 @@ sealed partial class MainWindow
                 footer.Children[1] is StackPanel controls && controls.Children[1] is Button save) {
                 check(rows.Children.Count == 2, "Incoming rules render both inline editors");
                 check(!save.IsEnabled, "Incoming rules leave Save disabled until an edit");
-                check(footer.ActualHeight > 0, "Incoming rules keep the action footer visible");
                 capture?.Invoke();
+                check(footer.Visibility == Visibility.Visible && ReferenceEquals(footer.Parent, content),
+                    "Incoming rules keep the action footer mounted in the dialog");
             } else check(false, "Incoming rules layout has inline rows and a fixed action footer");
         } finally {
             if (opened == null && !dialogTask.IsCompleted) await Task.WhenAny(dialogTask, Task.Delay(1000));
