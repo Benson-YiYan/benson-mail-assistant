@@ -617,7 +617,11 @@ sealed partial class MainWindow
                 var parent = Path.GetDirectoryName(path.Replace('/', Path.DirectorySeparatorChar)) ?? "";
                 if (!string.Equals(parent, folderPath.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) continue;
                 var isDirectory = item.TryGetProperty("is_dir", out var kind) && kind.ValueKind == JsonValueKind.True;
-                var row = Row(new SymbolIcon(isDirectory ? Symbol.Folder : Symbol.Document) { Width = 20 },
+                var row = Row(new FontIcon {
+                        Glyph = isDirectory ? "\uE8B7" : "\uE8A5",
+                        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe MDL2 Assets"),
+                        FontSize = 16, Width = 20
+                    },
                     new TextBlock { Text = JsonText(item, "name"), VerticalAlignment = VerticalAlignment.Center });
                 row.Spacing = 10;
                 var menu = new MenuFlyout();
@@ -732,13 +736,18 @@ sealed partial class MainWindow
         Grid.SetRow(toolbar, 2); content.Children.Add(toolbar);
         Grid.SetRow(entries, 3); content.Children.Add(entries);
         Grid.SetRow(retainedLabel, 4); content.Children.Add(retainedLabel);
-        var footer = new TextBlock { Text = AT("双击文件夹进入，双击文件在资源管理器中定位。", "Double-click a folder to open it, or a file to locate it in File Explorer.", "Haz doble clic en una carpeta para abrirla o en un archivo para localizarlo en el Explorador."),
+        var footerText = new TextBlock { Text = AT("双击文件夹进入，双击文件在资源管理器中定位。", "Double-click a folder to open it, or a file to locate it in File Explorer.", "Haz doble clic en una carpeta para abrirla o en un archivo para localizarlo en el Explorador."),
             TextWrapping = TextWrapping.Wrap, Opacity = .7 };
+        var footer = new Grid { ColumnSpacing = 12 };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.Children.Add(footerText);
+        var close = new Button { Content = AT("关闭", "Close", "Cerrar"), MinWidth = 96 };
+        Grid.SetColumn(close, 1); footer.Children.Add(close);
         Grid.SetRow(footer, 5); content.Children.Add(footer);
-        var dialog = agentWorkspaceDialog = new ContentDialog {
-            XamlRoot = layout.XamlRoot, Content = content,
-            CloseButtonText = AT("关闭", "Close", "Cerrar"), DefaultButton = ContentDialogButton.Close
-        };
+        ContentDialog dialog = null!;
+        dialog = agentWorkspaceDialog = new ContentDialog { XamlRoot = layout.XamlRoot, Content = content };
+        close.Click += (_, _) => dialog.Hide();
         dialog.Resources["ContentDialogMaxWidth"] = 840.0;
         dialog.Resources["ContentDialogMinWidth"] = 800.0;
         try {
