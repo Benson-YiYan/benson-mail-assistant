@@ -753,7 +753,8 @@ sealed partial class MainWindow : Window
             Card(Stack(Heading(L.T("软件更新")), Note(L.T("当前版本：" + UpdateClient.InstalledVersion)),
                 Row(updateButton, backgroundUpdateProgress, backgroundUpdateOpen), updateStatus, updateFallbackButton,
                 Note(L.T("每小时自动检查更新；仅提示下载，不会自动安装。")))),
-            Card(Stack(Heading(L.T("帮助")), Row(Action(L.T("使用指南"), OpenQuickStartGuide), Action(L.T("如何获取授权码？"), OpenAccountGuide))))),
+            Card(Stack(Heading(L.T("帮助")), Row(Action(L.T("使用指南"), OpenQuickStartGuide), Action(L.T("如何获取授权码？"), OpenAccountGuide)))),
+            Card(Stack(Heading(L.T("卸载")), Action(L.T("卸载邮件小秘书……"), LaunchInstalledUninstaller)))),
             SettingsSaveBar("general", generalSave)));
         BindSettingsDrafts();
         backgroundUpdateOpen.Click += async (_, _) => await Guard(async () => { if (pendingUpdate != null) await ShowUpdateDownload(pendingUpdate); });
@@ -1197,6 +1198,18 @@ sealed partial class MainWindow : Window
         var path = L.GuidePath("quick_start");
         if (!File.Exists(path)) throw new FileNotFoundException(L.T("无法打开使用指南，请重新安装邮件小秘书。"));
         Open(path); return Task.CompletedTask;
+    }
+    static Task LaunchInstalledUninstaller()
+    {
+        var executable = Directory.EnumerateFiles(AppContext.BaseDirectory, "Uninstall-BensonMail-*.exe")
+            .OrderByDescending(path => path).FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(executable))
+            throw new FileNotFoundException(L.Bootstrap(
+                "无法打开卸载程序，请从开始菜单打开邮件小秘书文件夹。",
+                "Could not open the uninstaller. Open the Email Assistant folder from the Start menu.",
+                "No se pudo abrir el desinstalador. Abre la carpeta del Asistente de correo electrónico desde el menú Inicio."));
+        Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true, WorkingDirectory = AppContext.BaseDirectory });
+        return Task.CompletedTask;
     }
     static string AccountGuidePath => L.GuidePath("mail_account");
     static Task OpenAccountGuide()
@@ -2570,6 +2583,16 @@ sealed partial class MainWindow : Window
             {
                 var path = Program.Args[screenArg + 1];
                 Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-settings.png"));
+            }
+            SelectWorkspacePage(3);
+            await Task.Delay(400);
+            layout.UpdateLayout();
+            Check(generalPage.Visibility == Visibility.Visible && generalPage.ActualHeight > 200,
+                "General settings page renders inside the workspace");
+            if (screenArg >= 0)
+            {
+                var path = Program.Args[screenArg + 1];
+                Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-general.png"));
             }
             SelectWorkspacePage(4);
             await Task.Delay(400);
