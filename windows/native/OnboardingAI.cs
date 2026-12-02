@@ -48,7 +48,7 @@ sealed partial class MainWindow
                 "Compatible con Chat Completions de OpenAI. Windows cifra la clave de API al guardarla.")));
             var codexFields = Stack(codex, Row(findCodex, window.Action(L.T("浏览 Codex……"), () => window.PickLauncher(codex))));
             var harnessFields = Stack(harness, Row(findHarness, window.Action(L.T("浏览 Harness……"), () => window.PickLauncher(harness))));
-            var cliFields = Stack(cliModel, effort, Note(L.T("留空使用工具默认设置。")));
+            var cliFields = Stack(cliModel, effort, Note(L.T("留空使用工具默认设置")));
             Panel = Stack(provider, apiFields, codexFields, harnessFields, cliFields);
 
             void ShowFields(string reasoning)
