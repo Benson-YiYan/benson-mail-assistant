@@ -102,7 +102,26 @@ struct ConversationTranscriptView: View {
                             fragments.append("<div class='bubble-row " + side + "'><section class='bubble'><strong class='speaker'>" + label + "</strong>" + body +
                                 files.map { "<p class='attachment'>" + Self.escape(URL(fileURLWithPath: $0).lastPathComponent) + "</p>" }.joined() + "</section></div>")
                         }
-                        let style = "<style>.bubble-row{display:flex;margin:10px 0}.bubble-row.user{justify-content:flex-end}.bubble{box-sizing:border-box;max-width:min(50%,600px);min-width:0;padding:9px 13px;border-radius:12px;background:color-mix(in srgb,CanvasText 7%,Canvas)}.user .bubble{background:color-mix(in srgb,#1685ff 16%,Canvas)}.speaker,.attachment{font-size:.85em;opacity:.75}.bubble p:last-child{margin-bottom:0}.bubble pre,.bubble table{overflow:auto}.bubble table{display:block}</style>"
+                        let style = """
+                        <style>
+                        html,body{background:transparent}
+                        body{margin:8px 0 12px}
+                        .bubble-row{display:flex;margin:8px 0;padding:0 6px}
+                        .bubble-row.user{justify-content:flex-end}
+                        .bubble{box-sizing:border-box;max-width:min(50%,600px);min-width:0;padding:10px 14px;border-radius:8px;background:rgba(0,0,0,.045);border:1px solid rgba(0,0,0,.055)}
+                        .user .bubble{background:#e8f2ff;border-color:#c9e2ff}
+                        .speaker{display:block;margin-bottom:5px;font-size:.82em;opacity:.65}
+                        .attachment{font-size:.85em;opacity:.75}
+                        .bubble p:first-of-type{margin-top:0}
+                        .bubble p:last-child{margin-bottom:0}
+                        .bubble pre,.bubble table{overflow:auto}
+                        .bubble table{display:block}
+                        @media (prefers-color-scheme:dark){
+                            .bubble{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.05)}
+                            .user .bubble{background:#203b59;border-color:#315576}
+                        }
+                        </style>
+                        """
                         return MarkdownDocument.html(style + (fragments.isEmpty ? "<p>" + welcome + "</p>" : fragments.joined()))
                     }.value
                     guard !Task.isCancelled else { return }

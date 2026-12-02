@@ -15,6 +15,7 @@ import threading
 
 DEFAULT_SPAM_FOLDERS = ['Spam', 'Junk', 'Junk Email', 'Junk E-mail', '[Gmail]/Spam', '垃圾邮件', '垃圾箱']
 DEFAULT = {'mode': 'blacklist', 'addresses': [], 'skip_spam': False,
+           'save_blocked_original': False,
            'spam_folders': DEFAULT_SPAM_FOLDERS,
            'spam_folder_options': DEFAULT_SPAM_FOLDERS}
 _THREAD_LOCK = threading.RLock()
@@ -36,6 +37,8 @@ def validate_policy(value):
         if address not in addresses: addresses.append(address)
     skip = value.get('skip_spam', False)
     if not isinstance(skip, bool): raise ValueError(_t('垃圾邮件选项无效。'))
+    save_original = value.get('save_blocked_original', False)
+    if not isinstance(save_original, bool): raise ValueError(_t('被屏蔽邮件原文选项无效。'))
     raw_folders = value.get('spam_folders', value.get('spam_folder_options', DEFAULT_SPAM_FOLDERS))
     raw_options = value.get('spam_folder_options', raw_folders)
     if not isinstance(raw_folders, list) or len(raw_folders) > 500 or not isinstance(raw_options, list) or len(raw_options) > 500:
@@ -59,6 +62,7 @@ def validate_policy(value):
     enabled = {folder.casefold() for folder in requested_enabled}
     spam_folders = [folder for folder in spam_folder_options if folder.casefold() in enabled]
     return {'mode': mode, 'addresses': addresses, 'skip_spam': skip,
+            'save_blocked_original': save_original,
             'spam_folders': spam_folders, 'spam_folder_options': spam_folder_options}
 
 @contextmanager
@@ -157,17 +161,17 @@ def block_reason(policy, message, bypass_sender_rules=False):
     if policy['mode'] == 'whitelist' and not listed: return 'not_whitelisted'
     return None
 
-def intercept(root, message, mailbox_key, validity, uid, bypass_sender_rules=False):
+def intercept(root, message, mailbox_key, validity, uid, bypass_sender_rules=False, *, details=False, raw=None):
     """Durably save a blocked original before caller acknowledges its local pending UID."""
     with _store(root) as state:
         policy = _policy(root, state)
         reason = block_reason(policy, message, bypass_sender_rules=bypass_sender_rules)
-        if not reason: return False
+        if not reason: return None if details else False
         identifier = hashlib.sha256(f'{mailbox_key}\0{validity}\0{uid}'.encode()).hexdigest()
+        folder = Path(root) / 'blocked_mail' / identifier
+        folder.mkdir(exist_ok=True, mode=0o700)
         if identifier not in state['records']:
             cached = copy.deepcopy(message)
-            folder = Path(root) / 'blocked_mail' / identifier
-            folder.mkdir(exist_ok=True, mode=0o700)
             for number, attachment in enumerate(cached.get('attachments', [])):
                 if attachment.get('path'):
                     source = Path(attachment['path'])
@@ -178,6 +182,17 @@ def intercept(root, message, mailbox_key, validity, uid, bypass_sender_rules=Fal
                 'subject': cached.get('subject', ''), 'received': cached.get('received') or cached.get('received_at') or cached.get('date', ''),
                 'uid': str(uid), 'mailbox_key': str(mailbox_key), 'uidvalidity': str(validity), 'reason': reason,
                 'state': 'blocked', 'message': cached, 'created_at': datetime.now(timezone.utc).isoformat()}
+        if policy['save_blocked_original'] and raw is not None and not (folder / 'message.eml').exists():
+            fd, temporary = tempfile.mkstemp(prefix='.message-', dir=folder)
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+                os.replace(temporary, folder / 'message.eml')
+            finally:
+                Path(temporary).unlink(missing_ok=True)
+        if details:
+            return {'id': identifier, 'reason': reason, 'save_original': policy['save_blocked_original'],
+                    'message': copy.deepcopy(state['records'][identifier]['message'])}
         return True
 
 def queued_records(root, mailbox_key):

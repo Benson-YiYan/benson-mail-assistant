@@ -9,6 +9,8 @@ internal static class SenderPolicyLocalization
         ["拖动调整报告与聊天区域"] = ("Drag to resize the report and chat panes", "Arrastra para ajustar el informe y el chat"),
         ["不在白名单"] = ("Not on the allowlist", "No está en la lista de permitidos"),
         ["不总结垃圾邮件（部分邮箱可能不支持）"] = ("Do not summarize spam (some providers may not support this)", "No resumir correo no deseado (algunos proveedores pueden no admitirlo)"),
+        ["邮件报告使用被屏蔽的邮件原文"] = ("Use blocked email originals in Mail Reports", "Usar los correos bloqueados originales en Informes de correo"),
+        ["开启此项，将被屏蔽邮件的原文放在“邮件报告”中，更方便管理，不调用AI。"] = ("Save blocked emails' original content in Mail Reports for easier management, without using AI.", "Guarda el contenido original de los correos bloqueados en Informes de correo para gestionarlos más fácilmente, sin usar IA."),
         ["从发件人中批量选择"] = ("Select multiple senders", "Seleccionar varios remitentes"),
         ["保存屏蔽设置"] = ("Save blocking settings", "Guardar configuración de bloqueo"),
         ["全选记录"] = ("Select all records", "Seleccionar todos los registros"),

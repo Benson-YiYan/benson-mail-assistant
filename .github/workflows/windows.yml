@@ -55,7 +55,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force evidence | Out-Null
           $tiny = Join-Path $env:RUNNER_TEMP 'BensonMail-installer-preflight-payload'
-          New-Item -ItemType Directory -Force (Join-Path $tiny '_internal') | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $tiny '_internal/BensonMailLanguagePacks') | Out-Null
+          Copy-Item evidence/test-language-packs/windows/*.json (Join-Path $tiny '_internal/BensonMailLanguagePacks')
           foreach ($name in @('BensonMail-200001010000.exe', 'Uninstall-BensonMail-200001010000.exe', 'MailWorker.exe')) {
             Set-Content -LiteralPath (Join-Path $tiny $name) -Value 'synthetic compiler preflight only' -Encoding ascii
           }

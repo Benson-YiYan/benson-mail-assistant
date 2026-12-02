@@ -130,6 +130,8 @@
     "取消": "Cancel",
     "打开邮件小秘书": "Open Email Assistant",
     "暂停监听": "Pause monitoring",
+    "正在暂停监听…": "Pausing monitoring…",
+    "正在恢复监听…": "Resuming monitoring…",
     "开始监听": "Start monitoring",
     "检查中…": "Checking…",
     "立即检查": "Check now",
@@ -1109,7 +1111,20 @@
     "阅读服务条款": "Read the Terms of Service",
     "我已阅读并同意隐私政策和服务条款。": "I have read and agree to the Privacy Policy and Terms of Service.",
     "同意并继续配置": "Agree and continue setup",
-    "无法保存同意记录：": "Could not save the consent record: "
+    "无法保存同意记录：": "Could not save the consent record: ",
+    "操作失败，请重试。": "The operation failed. Please try again.",
+    "思考等级": "Reasoning effort",
+    "CLI 模型名": "CLI model name",
+    "留空使用工具默认设置": "Leave blank to use the tool defaults",
+    "邮箱的添加、移除、启用及连接修改会在保存本页后一起生效。": "Mailbox additions, removals, enabled states and connection edits apply together when this page is saved.",
+    "允许将 Gmail 邮件内容发送给已配置的 AI": "Allow sending Gmail email content to the configured AI",
+    "\n仅删除由邮件小秘书管理的工作区项目。": "Only workspace items managed by Email Assistant will be deleted.",
+    "删除小秘书工作区": "Delete MailAgent workspace",
+    "确认删除小秘书工作区？": "Delete MailAgent workspace?",
+    "工作区：": "Workspace: ",
+    "删除工作区项目": "Delete workspace items",
+    "邮件报告使用被屏蔽的邮件原文": "Use blocked email originals in Mail Reports",
+    "开启此项，将被屏蔽邮件的原文放在“邮件报告”中，更方便管理，不调用AI。": "When enabled, original blocked messages are placed in Mail Reports for easier management. AI is not called."
   },
   "templates": [
     {

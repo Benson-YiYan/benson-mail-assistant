@@ -45,6 +45,29 @@ class MacPolicyTests(unittest.TestCase):
             self.assertEqual(self.daemon.check_profiles()[0],[])
             analyze.assert_not_called()
         self.assertEqual(len(self.acks),1); self.assertEqual(policy_status(self.root)['count'],1)
+    def test_blocked_original_report_is_saved_without_ai(self):
+        reports = self.root / 'reports'
+        self.daemon.SETTINGS.write_text(json.dumps({'enabled':True, 'ai_provider':'api', 'ui_language':'en',
+                                                    'output_dir':str(reports)}))
+        policy_save(self.root, {'mode':'blacklist','addresses':['notifications@github.com'],
+                                'skip_spam':False, 'save_blocked_original':True})
+        from email.message import EmailMessage
+        original = EmailMessage(); original['From'] = 'GitHub <notifications@github.com>'
+        original['To'] = 'benson@example.invalid'; original['Subject'] = 'Build failed'
+        original['Date'] = 'Tue, 20 Oct 2026 03:00:00 +0000'; original.set_content('The original body stays local.')
+        raw_path = self.daemon.DATA / '2' / 'message.eml'; raw_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_path.write_bytes(original.as_bytes())
+        with patch.dict('os.environ', {'BENSON_MAIL_HOME': str(self.root)}), \
+             patch.object(self.daemon,'run_reader',self.reader), patch.object(self.daemon,'analyze') as analyze:
+            self.assertEqual(self.daemon.check_profiles()[0], [])
+            analyze.assert_not_called()
+        reports_found = list(reports.rglob('*.md'))
+        self.assertEqual(len(reports_found), 1)
+        content = reports_found[0].read_text(encoding='utf-8')
+        self.assertIn('Blocked email original', content)
+        self.assertIn('The original body stays local.', content)
+        self.assertIn('benson@example.invalid', content)
+        self.assertEqual(policy_status(self.root)['records'][0]['state'], 'blocked')
     def test_historical_backfill_bypasses_all_sender_and_spam_rules(self):
         self.block()
         historical = dict(self.message, historical=True)
@@ -122,6 +145,7 @@ class MacPolicyTests(unittest.TestCase):
         self.assertEqual(legacy_policy['spam_folders'],defaults)
         self.assertEqual(legacy_policy['spam_folder_options'],defaults)
         self.assertTrue(legacy_policy['skip_spam'])
+        self.assertFalse(legacy_policy['save_blocked_original'])
         (legacy/'state.json').write_text(json.dumps({'policy': {'mode':'blacklist','addresses':[],
             'skip_spam':True,'spam_folders':['Legacy Custom']},'records':{}}))
         migrated=policy_status(self.root)['policy']
@@ -138,6 +162,10 @@ class MacPolicyTests(unittest.TestCase):
             policy_save(self.root,{'mode':'blacklist','addresses':[],'skip_spam':True,'spam_folders':['']})
         self.assertEqual(policy_status(self.root)['policy']['spam_folders'],['垃圾箱'])
         self.assertEqual(policy_status(self.root)['policy']['spam_folder_options'],['Custom Spam','垃圾箱'])
+        saved = policy_save(self.root, {'mode':'blacklist','addresses':[], 'save_blocked_original':True})
+        self.assertTrue(saved['policy']['save_blocked_original'])
+        with self.assertRaises(ValueError):
+            policy_save(self.root, {'mode':'blacklist','addresses':[], 'save_blocked_original':'yes'})
         self.assertEqual(runtime_text('垃圾邮件文件夹列表无效。','en'),'The spam folder list is invalid.')
         self.assertEqual(runtime_text('垃圾邮件文件夹列表无效。','es'),'La lista de carpetas de correo no deseado no es válida.')
         options_only=policy_save(self.root,{'mode':'blacklist','addresses':[],'skip_spam':True,

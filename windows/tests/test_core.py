@@ -51,6 +51,20 @@ class CoreTests(unittest.TestCase):
             self.service().check_once()
             self.assertEqual(len(self.calls), expected_calls)
             self.assertEqual(policy_status(self.root)['count'], expected_blocked)
+    def test_blocked_original_report_is_saved_without_ai(self):
+        from benson_mail.mail_policy import policy_save, policy_status
+        policy_save(self.root, {'mode':'blacklist','addresses':['demo@example.com'],'skip_spam':False,
+                                'save_blocked_original':True})
+        self.service().check_once()
+        self.mb.messages[2] = mail('Blocked original')
+        self.service().check_once()
+        self.assertEqual(self.calls, [])
+        reports = list((self.root/'报告').rglob('*.md'))
+        self.assertEqual(len(reports), 1)
+        text = reports[0].read_text(encoding='utf-8')
+        self.assertIn('被屏蔽邮件原文', text)
+        self.assertIn('请周五回复', text)
+        self.assertEqual(policy_status(self.root)['records'][0]['state'], 'blocked')
     def test_cache_export_retry(self):
         s=self.service(); s.check_once(); self.mb.messages[2]=mail()
         import unittest.mock as mock

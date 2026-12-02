@@ -52,6 +52,10 @@ struct MailAgentView: View {
     @AgentState private var partialAnswer = ""
     @AgentState private var notice = ""
     @AgentState private var pendingProposal: AgentPendingAction?
+    private var conversationTitle: String {
+        conversations.first { $0["id"] as? String == conversation }?["title"] as? String
+            ?? MA("新对话", "New chat", "Nueva conversación")
+    }
 
     init(base: URL, offline: Bool, active: Bool, enterToSend: Bool, reviewRequest: UUID, reportsChanged: @escaping () -> Void = {}) {
         self.reportsChanged = reportsChanged
@@ -66,32 +70,42 @@ struct MailAgentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh).disabled(navigationTools.busy)
-                Spacer()
-                Button(MA("回复审核", "Review replies", "Revisar respuestas"), systemImage: "tray") { showReviews = true }
-                    .overlay(alignment: .topTrailing) { countBadge(replyReviewCount) }
-                Button(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"), systemImage: "line.3.horizontal.decrease.circle") { showRules = true }.disabled(tools.busy)
-                Button(MA("工作区", "Workspace", "Espacio de trabajo"), systemImage: "folder") { workspace = true }.disabled(tools.busy)
-            }.padding(12)
-            Divider()
             HSplitView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Button(MA("新建对话", "New chat", "Nueva conversación"), systemImage: "plus", action: create).disabled(navigationTools.busy)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        Text(MA("对话", "Chats", "Conversaciones"))
+                            .font(.headline)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh)
+                            .labelStyle(.iconOnly)
+                            .help(MA("加载对话", "Load chats", "Cargar conversaciones"))
+                            .disabled(navigationTools.busy)
+                        Button(MA("新建对话", "New chat", "Nueva conversación"), systemImage: "plus", action: create)
+                            .labelStyle(.iconOnly)
+                            .help(MA("新建对话", "New chat", "Nueva conversación"))
+                            .disabled(navigationTools.busy)
+                    }
+                    .controlSize(.small)
+                    .padding(.horizontal, 12)
+                    .frame(height: 46)
+                    Divider()
                     List {
                         ForEach(conversations.indices, id: \.self) { index in
                             let row = conversations[index]
                             let id = row["id"] as? String ?? ""
                             let title = row["title"] as? String ?? MA("新对话", "New chat", "Nueva conversación")
-                            Button { load(id) } label: {
-                                HStack {
-                                    Text(title).lineLimit(2)
-                                    Spacer()
-                                }
+                            Button { if id != conversation { load(id) } } label: {
+                                Text(title)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .foregroundStyle(id == conversation ? Color.white : Color.primary)
                                 .contentShape(Rectangle())
-                            }.buttonStyle(.plain).disabled(navigationTools.busy || id == conversation)
-                            .listRowBackground(id == conversation ? Color(nsColor: .systemBlue) : Color.clear)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(navigationTools.busy)
+                            .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
+                            .listRowBackground(id == conversation ? Color.accentColor : Color.clear)
                             .accessibilityAddTraits(id == conversation ? .isSelected : [])
                             .contextMenu {
                                 Button(MA("复制对话为 Markdown", "Copy conversation as Markdown", "Copiar conversación como Markdown")) {
@@ -120,8 +134,31 @@ struct MailAgentView: View {
                             }
                         }
                     }
-                }.padding(12).frame(minWidth: 155, idealWidth: 190, maxWidth: 260)
-                VStack(alignment: .leading, spacing: 8) {
+                    .listStyle(.sidebar)
+                }
+                .frame(minWidth: 170, idealWidth: 205, maxWidth: 245)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 10) {
+                        Text(conversationTitle)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(conversationTitle)
+                        Spacer(minLength: 8)
+                        Button(MA("回复审核", "Review replies", "Revisar respuestas"), systemImage: "tray") { showReviews = true }
+                            .overlay(alignment: .topTrailing) { countBadge(replyReviewCount) }
+                            .help(MA("回复审核", "Review replies", "Revisar respuestas"))
+                        Button(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"), systemImage: "line.3.horizontal.decrease.circle") { showRules = true }
+                            .disabled(tools.busy)
+                            .help(MA("来信规则", "Incoming mail rules", "Reglas de correo entrante"))
+                        Button(MA("工作区", "Workspace", "Espacio de trabajo"), systemImage: "folder") { workspace = true }
+                            .disabled(tools.busy)
+                            .help(MA("工作区", "Workspace", "Espacio de trabajo"))
+                    }
+                    .labelStyle(.iconOnly)
+                    .controlSize(.small)
+                    .frame(height: 46)
+                    Divider()
                     history.frame(maxWidth: .infinity, maxHeight: .infinity)
                     if compressed {
                         Text(MA("早期上下文已压缩", "Earlier context was compressed", "Se comprimió el contexto anterior")).font(.caption).foregroundStyle(.secondary)
@@ -133,7 +170,10 @@ struct MailAgentView: View {
                     if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).textSelection(.enabled) }
                     if let error = [tools.error, navigationTools.error].first(where: { !$0.isEmpty }) { Text(T(error)).foregroundStyle(.red).textSelection(.enabled) }
                     composer
-                }.padding(12).frame(minWidth: 420, maxWidth: .infinity)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+                .frame(minWidth: 420, maxWidth: .infinity)
             }
         }
         .task(id: active) {
@@ -166,39 +206,55 @@ struct MailAgentView: View {
                 (mode == "require" ? MA("必须", "Require: ", "Obligatorio: ") : MA("禁止", "Forbid: ", "Prohibido: ")) + label
             } + (selectedMailboxes.isEmpty ? [] : [MA("邮箱", "Mailboxes", "Buzones") + " \(selectedMailboxes.count)"])
               + (selectedReports.isEmpty ? [] : [MA("邮件", "Emails", "Correos") + " \(selectedReports.count)"])
-            if !selected.isEmpty { Text(MA("已指定小秘书：", "Selected for MailAgent: ", "Seleccionado: ") + selected.joined(separator: "、")).font(.caption) }
+            if !selected.isEmpty {
+                Text(MA("已指定小秘书：", "Selected for MailAgent: ", "Seleccionado: ") + selected.joined(separator: "、"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
             if !files.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack {
+                    HStack(spacing: 6) {
                         ForEach(files, id: \.self) { url in
                             Button(url.lastPathComponent, systemImage: "xmark.circle") { files.removeAll { $0 == url } }
                                 .help(MA("移除附件", "Remove attachment", "Quitar adjunto"))
                         }
                     }
                 }
+                .controlSize(.small)
             }
-            ChatComposer(text: $question, enabled: !streamingHere, enterToSend: enterToSend, send: send)
-                .frame(height: 70)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityLabel(MA("输入邮件相关问题", "Ask about your mail", "Pregunta sobre tu correo"))
-            HStack {
-                Menu {
-                    Button(MA("选择邮箱", "Select mailboxes", "Seleccionar buzones")) { showMailboxes = true }
-                    Button(MA("选择邮件", "Select messages", "Seleccionar correos")) { showReports = true }
-                    Button(MA("添加文件", "Add files", "Añadir archivos")) {
-                        for file in agentPick(multiple: true) where !files.contains(file) { files.append(file) }
-                    }
-                    modeMenu(MA("联网搜索", "Web search", "Búsqueda web"), $webMode)
-                    modeMenu(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), $workspaceMode)
-                    modeMenu(MA("生成文件", "Generate files", "Generar archivos"), $generationMode)
-                } label: { Image(systemName: "plus") }
-                .accessibilityLabel(MA("对话选项", "Conversation options", "Opciones de conversación"))
-                Spacer()
-                if streamingID != nil { ProgressView().controlSize(.small) }
-                Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(streamingID != nil || navigationTools.busy || (question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))
+            VStack(spacing: 2) {
+                ChatComposer(text: $question, enabled: !streamingHere, enterToSend: enterToSend, send: send)
+                    .frame(height: 52)
+                    .accessibilityLabel(MA("输入邮件相关问题", "Ask about your mail", "Pregunta sobre tu correo"))
+                HStack {
+                    Menu {
+                        Button(MA("选择邮箱", "Select mailboxes", "Seleccionar buzones")) { showMailboxes = true }
+                        Button(MA("选择邮件", "Select messages", "Seleccionar correos")) { showReports = true }
+                        Button(MA("添加文件", "Add files", "Añadir archivos")) {
+                            for file in agentPick(multiple: true) where !files.contains(file) { files.append(file) }
+                        }
+                        modeMenu(MA("联网搜索", "Web search", "Búsqueda web"), $webMode)
+                        modeMenu(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), $workspaceMode)
+                        modeMenu(MA("生成文件", "Generate files", "Generar archivos"), $generationMode)
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel(MA("对话选项", "Conversation options", "Opciones de conversación"))
+                    .help(MA("对话选项", "Conversation options", "Opciones de conversación"))
+                    Spacer()
+                    if streamingID != nil { ProgressView().controlSize(.small) }
+                    Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
+                        .labelStyle(.iconOnly)
+                        .help(MA("发送", "Send", "Enviar"))
+                        .buttonStyle(.borderedProminent)
+                        .disabled(streamingID != nil || navigationTools.busy || (question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 5)
+                .padding(.bottom, 3)
             }
+            .padding(6)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
         }
         .sheet(isPresented: $showMailboxes) {
             AgentReferencePicker(title: MA("选择邮箱", "Select mailboxes", "Seleccionar buzones"),

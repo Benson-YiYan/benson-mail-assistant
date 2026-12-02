@@ -2,9 +2,11 @@
 import hashlib
 import json
 from pathlib import Path
+import ssl
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 from benson_mail import language_packs as packs
 
 class LanguagePackTests(unittest.TestCase):
@@ -71,3 +73,35 @@ class LanguagePackTests(unittest.TestCase):
         self.assertEqual(calls,[packs.MANIFEST_URL,packs.API_URL])
         self.assertIn('benson-mail-assistant/',packs.MANIFEST_URL)
         self.assertIn('/distribution/manifest.json',packs.API_URL)
+
+    def test_packaged_languages_remain_optional_and_install_without_network(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as frozen:
+            bundled = Path(frozen) / 'BensonMailLanguagePacks'
+            bundled.mkdir()
+            for code in ('zh', 'en', 'es', 'chinglish'):
+                (bundled / (code + '.json')).write_bytes(self.payload(code))
+            with patch.object(packs.sys, 'frozen', True, create=True), \
+                 patch.object(packs.sys, '_MEIPASS', frozen, create=True), \
+                 patch.object(packs, 'fetch_bytes', side_effect=AssertionError('Offline install tried the network')):
+                self.assertEqual(packs.status(root, 'windows', installed=root)['available'], [])
+                for code in ('zh', 'en', 'es', 'chinglish'):
+                    packs.download(root, code, 'windows')
+                    self.assertEqual((Path(root) / 'languages' / (code + '.json')).read_bytes(), self.payload(code))
+                self.assertEqual(packs.status(root, 'windows', installed=root)['available'], ['zh', 'en', 'es', 'chinglish'])
+
+    def test_http_status_and_tls_failure_survive_mirror_and_metadata_wrappers(self):
+        data = self.payload()
+        for manifest, stage in ((self.manifest(data), 'pack'), (None, 'manifest')):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as root:
+                private_text = 'SYNTHETIC-PRIVATE-FROM-TRANSPORT'
+                failures = [URLError(ssl.SSLCertVerificationError(1, private_text)),
+                            HTTPError('https://private.example.invalid/?token=' + private_text, 404, private_text, {}, None)]
+                with patch.object(packs.urllib.request, 'urlopen', side_effect=failures):
+                    with self.assertRaises(packs.LanguagePackError) as failed:
+                        packs.download(root, 'es', 'windows', manifest=manifest)
+                error = failed.exception
+                self.assertIn('HTTP=404', str(error))
+                self.assertIn('certificate', str(error))
+                self.assertNotIn(private_text, str(error))
+                self.assertEqual(error.http_status, 404)
+                self.assertFalse((Path(root) / 'languages' / 'es.json').exists())

@@ -126,7 +126,9 @@ class AssistantToolTests(unittest.TestCase):
         class Chat:
             @staticmethod
             def _config(_root): return config
-        with patch.object(tools, '_chat', return_value=Chat), patch('subprocess.run', return_value=type('Result', (), {'returncode': 0, 'stdout': 'synthetic-secret\n'})()) as keychain:
+        with patch.object(tools, '_chat', return_value=Chat), \
+             patch('mail_connection_io._keychain_helper', return_value=self.root / 'SaveKeychainSecret'), \
+             patch('subprocess.run', return_value=type('Result', (), {'returncode': 0, 'stdout': 'synthetic-secret\n'})()) as keychain:
             connection, secret = tools._selected_mailbox(self.root, config, identity)
         self.assertEqual(secret, 'synthetic-secret')
         self.assertEqual(connection['account'], 'owner@example.invalid')
@@ -405,6 +407,11 @@ class AssistantToolTests(unittest.TestCase):
         self.assertFalse(result['available']);self.assertEqual(result['sources'],[])
         self.assertIn('Retrieve the original email',result['limitation'])
         self.assertNotIn('can be discussed',result['limitation'])
+    def test_legacy_blocked_report_detection_only_checks_first_body_line(self):
+        self.report.write_text('邮件编号：8\n邮箱标识：fixture\n\n## 被屏蔽邮件原文\n\n原始邮件', encoding='utf-8')
+        self.assertTrue(tools._is_blocked_original_report(self.report, {}))
+        self.report.write_text('邮件编号：8\n邮箱标识：fixture\n\n## 邮件报告\n\n引用内容：\n## 被屏蔽邮件原文', encoding='utf-8')
+        self.assertFalse(tools._is_blocked_original_report(self.report, {}))
     def test_resummary_preserves_original_sidecar_and_unread_attachment_limits(self):
         self.config['ui_language'] = 'chinglish'
         self.save_config()

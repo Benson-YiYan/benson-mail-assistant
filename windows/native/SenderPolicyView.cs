@@ -13,6 +13,7 @@ sealed partial class MainWindow
     readonly ContentControl senderPolicyBody = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     readonly ComboBox senderPolicyMode = new() { Header = L.T("名单模式"), HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly ToggleSwitch senderPolicySpam = new() { Header = L.T("不总结垃圾邮件（部分邮箱可能不支持）"), OnContent = "", OffContent = "" };
+    readonly CheckBox senderPolicyOriginalReport = new() { Content = L.T("邮件报告使用被屏蔽的邮件原文") };
     readonly TextBlock senderPolicyExplanation = Note("");
     readonly TextBlock senderPolicyStatus = Note("");
     readonly StackPanel senderPolicyAddresses = new() { Spacing = 4 };
@@ -34,7 +35,7 @@ sealed partial class MainWindow
         senderPolicyMode.Items.Add(L.T("黑名单"));
         senderPolicyMode.Items.Add(L.T("白名单"));
         senderPolicyMode.SelectedIndex = 0;
-        senderPolicyMode.FontFamily = senderPolicySpam.FontFamily = MailTypography.Font;
+        senderPolicyMode.FontFamily = senderPolicySpam.FontFamily = senderPolicyOriginalReport.FontFamily = MailTypography.Font;
         senderPolicyMode.SelectionChanged += (_, _) => RefreshSenderPolicyLanguage();
         senderPolicyRecordDisclosure.DisclosureContent = Stack(
             Note(L.T("这里只保存本地跳过记录；删除记录不会删除邮箱服务器上的邮件。")),
@@ -51,6 +52,8 @@ sealed partial class MainWindow
             Note(L.T("此设置适用于所有已配置邮箱。黑名单跳过名单内的发件人；白名单只总结名单内的发件人。")),
             senderPolicyMode, senderPolicyExplanation, senderPolicySpam,
             Note(L.T("仅依据邮箱服务商的垃圾邮件标记或下方文件夹名称；不会凭主题或正文猜测。")),
+            senderPolicyOriginalReport,
+            Note(L.T("开启此项，将被屏蔽邮件的原文放在“邮件报告”中，更方便管理，不调用AI。")),
             Heading(L.T("垃圾邮件文件夹")), senderPolicySpamFolders,
             Note(L.T("开启上方选项后，按完整文件夹名称、不区分大小写匹配；规则对所有已添加邮箱生效。普通文件夹同名也会被跳过，请移除以避免误判。")),
             Row(Action(L.T("添加邮箱文件夹"), AddSenderPolicySpamFolder),
@@ -107,6 +110,7 @@ sealed partial class MainWindow
         var policy = result.TryGetProperty("policy", out var nested) ? nested : result.TryGetProperty("mail_policy", out nested) ? nested : result;
         senderPolicyMode.SelectedIndex = PolicyText(policy, "mode") == "whitelist" ? 1 : 0;
         senderPolicySpam.IsOn = policy.TryGetProperty("skip_spam", out var skip) && skip.ValueKind == JsonValueKind.True;
+        senderPolicyOriginalReport.IsChecked = policy.TryGetProperty("save_blocked_original", out var originalReport) && originalReport.ValueKind == JsonValueKind.True;
         senderPolicyAddressValues.Clear();
         if (policy.TryGetProperty("addresses", out var addresses) && addresses.ValueKind == JsonValueKind.Array)
             senderPolicyAddressValues.AddRange(addresses.EnumerateArray().Select(item => item.GetString() ?? "").Where(item => item.Length > 0));

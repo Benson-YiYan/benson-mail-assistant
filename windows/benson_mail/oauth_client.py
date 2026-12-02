@@ -174,8 +174,8 @@ def _resolve_mailbox_proxy(settings):
         return settings
     if not isinstance(settings, dict):
         raise ValueError('Mailbox proxy settings are invalid.')
-    from .mailbox_config import resolve_proxy
-    return resolve_proxy(settings)
+    from .mailbox_config import normalize_proxy, resolve_proxy
+    return resolve_proxy(normalize_proxy(settings))
 
 
 def _open_credentials_request(request, timeout, proxy=None):

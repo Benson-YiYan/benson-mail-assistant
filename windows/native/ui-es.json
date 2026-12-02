@@ -130,6 +130,8 @@
     "取消": "Cancelar",
     "打开邮件小秘书": "Abrir Asistente de correo electrónico",
     "暂停监听": "Pausar supervisión",
+    "正在暂停监听…": "Pausando la supervisión…",
+    "正在恢复监听…": "Reanudando la supervisión…",
     "开始监听": "Iniciar supervisión",
     "检查中…": "Comprobando…",
     "立即检查": "Comprobar ahora",
@@ -1109,7 +1111,20 @@
     "阅读服务条款": "Leer los Términos del servicio",
     "我已阅读并同意隐私政策和服务条款。": "He leído y acepto la Política de privacidad y los Términos del servicio.",
     "同意并继续配置": "Aceptar y continuar",
-    "无法保存同意记录：": "No se pudo guardar el consentimiento: "
+    "无法保存同意记录：": "No se pudo guardar el consentimiento: ",
+    "操作失败，请重试。": "La operación falló. Inténtalo de nuevo.",
+    "思考等级": "Nivel de razonamiento",
+    "CLI 模型名": "Nombre del modelo de CLI",
+    "留空使用工具默认设置": "Deja el campo en blanco para usar los valores predeterminados de la herramienta",
+    "邮箱的添加、移除、启用及连接修改会在保存本页后一起生效。": "Los buzones añadidos, eliminados, activados y sus conexiones se aplican juntos al guardar esta página.",
+    "允许将 Gmail 邮件内容发送给已配置的 AI": "Permitir enviar contenido de Gmail a la IA configurada",
+    "\n仅删除由邮件小秘书管理的工作区项目。": "Solo se eliminarán los elementos del espacio de trabajo gestionados por Asistente de correo electrónico.",
+    "删除小秘书工作区": "Eliminar espacio de trabajo de Agente de correo",
+    "确认删除小秘书工作区？": "¿Eliminar el espacio de trabajo de Agente de correo?",
+    "工作区：": "Espacio de trabajo: ",
+    "删除工作区项目": "Eliminar elementos del espacio de trabajo",
+    "邮件报告使用被屏蔽的邮件原文": "Usar los correos bloqueados originales en Informes de correo",
+    "开启此项，将被屏蔽邮件的原文放在“邮件报告”中，更方便管理，不调用AI。": "Si se activa, los mensajes bloqueados originales se colocan en Informes de correo para facilitar su gestión. No se llama a la IA."
   },
   "templates": [
     {

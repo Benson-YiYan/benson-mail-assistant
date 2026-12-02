@@ -13,8 +13,12 @@ sealed partial class MainWindow
 {
     static string AgentLabel => AT("小秘书", "MailAgent", "Agente de correo");
     static string AT(string zh, string en, string es) => L.Bootstrap(zh, en, es);
-    readonly Grid mailAgentPage = new() { RowSpacing = 10 };
-    readonly ComboBox agentConversation = new() { MinWidth = 185 };
+    readonly Grid mailAgentPage = new() { ColumnSpacing = 12 };
+    readonly ListView agentConversation = new() { SelectionMode = ListViewSelectionMode.Single,
+        BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly TextBlock agentConversationTitle = new() { FontSize = 16,
+        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
+        VerticalAlignment = VerticalAlignment.Center };
     readonly Button agentMailbox = new();
     readonly Button agentReport = new();
     Button? agentReviewButton;
@@ -63,14 +67,16 @@ sealed partial class MainWindow
     void AppendAgentPending(string id)
     {
         if (!agentPending.TryGetValue(id, out var pending)) return;
-        var prompt = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+        var prompt = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14,
+            ContentPadding = new Thickness(0) };
         prompt.Show(pending.question, true);
-        var promptContent = Stack(Heading(AT("你", "You", "Tú")), prompt);
+        var promptContent = Stack(ConversationRole(AT("你", "You", "Tú")), prompt);
         if (pending.files.Length > 0) promptContent.Children.Add(Note(string.Join(" · ", pending.files.Select(Path.GetFileName))));
-        agentStream = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+        agentStream = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14,
+            ContentPadding = new Thickness(0) };
         agentStream.Show(pending.partial, true);
         agentStreamPrompt = ConversationBubble(promptContent, true);
-        agentStreamReply = ConversationBubble(Stack(Heading(AgentLabel), agentStream), false);
+        agentStreamReply = ConversationBubble(Stack(ConversationRole(AgentLabel), agentStream), false);
         agentTranscript.Children.Add(agentStreamPrompt);
         agentTranscript.Children.Add(agentStreamReply);
     }
@@ -105,6 +111,17 @@ sealed partial class MainWindow
         };
         return button;
     }
+    Button AgentIconButton(Symbol symbol, string label, Func<Task> action)
+    {
+        var button = AgentButton(label, action);
+        button.Content = new SymbolIcon(symbol);
+        button.MinWidth = 36;
+        button.MinHeight = 36;
+        button.Padding = new Thickness(8);
+        ToolTipService.SetToolTip(button, label);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
+        return button;
+    }
 
     async Task AgentUi(Func<Task> action)
     {
@@ -125,16 +142,40 @@ sealed partial class MainWindow
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
         });
         menu.Items.Add(copy);
+        var rename = new MenuFlyoutItem { Text = AT("重命名", "Rename", "Cambiar nombre") };
+        rename.Click += async (_, _) => await AgentUi(async () => {
+            var id = conversationId();
+            if (id.Length == 0 || agentPending.ContainsKey(id)) return;
+            var name = await AgentInput(AT("重命名对话", "Rename conversation", "Renombrar conversación"));
+            if (name is null || agentPending.ContainsKey(id)) return;
+            await AgentCall("rename", ("id", id), ("title", name));
+            await RefreshAgent();
+        });
+        menu.Items.Add(rename);
+        var delete = new MenuFlyoutItem { Text = AT("删除对话", "Delete conversation", "Eliminar conversación") };
+        delete.Click += async (_, _) => await AgentUi(async () => {
+            var id = conversationId();
+            if (id.Length == 0 || agentPending.ContainsKey(id) ||
+                !await AgentConfirm(AT("删除对话", "Delete conversation", "Eliminar conversación"), AgentConversationName(id))) return;
+            if (agentPending.ContainsKey(id)) return;
+            await AgentCall("delete", ("id", id));
+            if (agentId == id) agentId = "";
+            await RefreshAgent();
+        });
+        menu.Items.Add(delete);
         return menu;
     }
 
+    string AgentConversationName(string id) => agentConversation.Items.OfType<ListViewItem>()
+        .FirstOrDefault(item => item.Tag as string == id)?.Content?.ToString() ?? "";
+
     void BuildMailAgent()
     {
-        var selectedBlue = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.DodgerBlue);
-        foreach (var key in new[] { "ComboBoxItemBackgroundSelected", "ComboBoxItemBackgroundSelectedPointerOver", "ComboBoxItemBackgroundSelectedPressed" })
+        var selectedBlue = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 95, 184));
+        foreach (var key in new[] { "ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed" })
             agentConversation.Resources[key] = selectedBlue;
-        agentConversation.ContextFlyout = AgentConversationMenu(() => agentId);
-        agentConversation.Header = AT("对话", "Conversation", "Conversación");
+        foreach (var key in new[] { "ListViewItemForegroundSelected", "ListViewItemForegroundSelectedPointerOver", "ListViewItemForegroundSelectedPressed" })
+            agentConversation.Resources[key] = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White);
         agentMailbox.Click += async (_, _) => await AgentUi(() => PickAgentReferences(true));
         agentReport.Click += async (_, _) => await AgentUi(() => PickAgentReferences(false));
         RefreshAgentReferenceLabels();
@@ -142,47 +183,61 @@ sealed partial class MainWindow
         agentConversation.SelectionChanged += async (_, _) => {
             if (changingAgentSelection) return;
             await AgentUi(async () => {
-                if ((agentConversation.SelectedItem as ComboBoxItem)?.Tag is not string id) return;
+                if ((agentConversation.SelectedItem as ListViewItem)?.Tag is not string id) return;
                 agentId = id;
+                agentConversationTitle.Text = AgentConversationName(id);
                 await LoadAgentConversation();
             });
         };
+        var conversationPane = new Grid { RowSpacing = 8 };
+        conversationPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        conversationPane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var conversationHeader = new Grid { ColumnSpacing = 6 };
+        conversationHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        conversationHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        conversationHeader.Children.Add(Heading(AT("对话", "Chats", "Conversaciones")));
+        var conversationCommands = Row(
+            AgentIconButton(Symbol.Refresh, AT("加载对话", "Load chats", "Cargar conversaciones"), RefreshAgent),
+            AgentIconButton(Symbol.Add, AT("新建对话", "New conversation", "Nueva conversación"), async () => {
+                agentId = JsonText(await AgentCall("create"), "id");
+                await RefreshAgent();
+            }));
+        conversationCommands.Spacing = 6;
+        Grid.SetColumn(conversationCommands, 1);
+        conversationHeader.Children.Add(conversationCommands);
+        conversationPane.Children.Add(conversationHeader);
+        Grid.SetRow(agentConversation, 1);
+        conversationPane.Children.Add(agentConversation);
+        mailAgentPage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(205) });
+        mailAgentPage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        mailAgentPage.Children.Add(conversationPane);
+        var chatPane = new Grid { RowSpacing = 10, MinWidth = 420 };
+        chatPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        chatPane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        chatPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        chatPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var top = new Grid { ColumnSpacing = 8 };
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.Children.Add(Row(agentConversation,
-            AgentButton(AT("新建", "New", "Nueva"), async () => {
-                agentId = JsonText(await AgentCall("create"), "id");
-                await RefreshAgent();
-            }),
-            AgentButton(AT("重命名", "Rename", "Renombrar"), async () => {
-                var id = agentId;
-                if (id.Length == 0 || agentPending.ContainsKey(id)) return;
-                var name = await AgentInput(AT("重命名对话", "Rename conversation", "Renombrar conversación"));
-                if (name is null || agentPending.ContainsKey(id)) return;
-                await AgentCall("rename", ("id", id), ("title", name));
-                await RefreshAgent();
-            }),
-            AgentButton(AT("删除", "Delete", "Eliminar"), async () => {
-                var id = agentId;
-                if (id.Length == 0 || agentPending.ContainsKey(id) || !await AgentConfirm(AT("删除对话", "Delete conversation", "Eliminar conversación"),
-                    (agentConversation.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "")) return;
-                if (agentPending.ContainsKey(id)) return;
-                await AgentCall("delete", ("id", id));
-                if (agentId == id) agentId = "";
-                await RefreshAgent();
-            })));
+        agentConversationTitle.Text = AT("新对话", "New chat", "Nueva conversación");
+        top.Children.Add(agentConversationTitle);
         var management = Row(agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
             await ShowAgentPendingReplies(); await RefreshAgent();
         }), AgentButton(AT("自动规则", "Automation rules", "Reglas automáticas"), ShowAgentRules),
             AgentButton(AT("工作区", "Workspace", "Espacio de trabajo"), ShowAgentWorkspace));
-        management.VerticalAlignment = VerticalAlignment.Bottom;
+        management.Spacing = 6;
         Grid.SetColumn(management, 1);
         top.Children.Add(management);
+        chatPane.Children.Add(top);
         agentScroll.Content = agentTranscript;
-        var send = new Button { Content = AT("发送", "Send", "Enviar"), FontFamily = MailTypography.Font };
+        var send = new Button { Content = AT("发送", "Send", "Enviar"), FontFamily = MailTypography.Font,
+            Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         send.Click += async (_, _) => await AgentUi(SendAgentMessage);
-        var add = new Button { Content = "+" };
+        var add = new Button { Content = new SymbolIcon(Symbol.Add), MinWidth = 36, MinHeight = 36,
+            Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
+        ToolTipService.SetToolTip(add, AT("添加引用和选项", "Add references and options", "Añadir referencias y opciones"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add,
+            AT("添加引用和选项", "Add references and options", "Añadir referencias y opciones"));
         var menu = new MenuFlyout();
         void Item(string title, Action action) {
             var item = new MenuFlyoutItem { Text = title };
@@ -211,14 +266,18 @@ sealed partial class MainWindow
         Mode(AT("引用工作区", "Reference workspace", "Espacio de trabajo"), v => agentWorkspaceMode = v);
         Mode(AT("生成文件", "Generate files", "Generar archivos"), v => agentGenerationMode = v);
         add.Flyout = menu;
-        var actions = Row(add, send);
-        for (var row = 0; row < 5; row++)
-            mailAgentPage.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        var content = new FrameworkElement[] { top, new Grid { Visibility = Visibility.Collapsed },
-            agentScroll, Stack(agentModeSummary, agentFileLabel, agentQuestion, actions), agentStatus };
-        for (var row = 0; row < content.Length; row++) {
-            Grid.SetRow(content[row], row); mailAgentPage.Children.Add(content[row]);
+        var actions = new Grid();
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.Children.Add(add);
+        Grid.SetColumn(send, 1); actions.Children.Add(send);
+        var content = new FrameworkElement[] { top, agentScroll,
+            Stack(agentModeSummary, agentFileLabel, agentQuestion, actions), agentStatus };
+        for (var row = 1; row < content.Length; row++) {
+            Grid.SetRow(content[row], row); chatPane.Children.Add(content[row]);
         }
+        Grid.SetColumn(chatPane, 1);
+        mailAgentPage.Children.Add(chatPane);
         agentQuestion.KeyDown += async (_, e) => {
             if (!chatEnterToSendSetting.IsOn || e.Key != Windows.System.VirtualKey.Enter
                 || Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
@@ -250,13 +309,14 @@ sealed partial class MainWindow
             agentConversation.Items.Clear();
             foreach (var conversation in conversations) {
                 var id = JsonText(conversation, "id");
-                agentConversation.Items.Add(new ComboBoxItem {
+                agentConversation.Items.Add(new ListViewItem {
                     Tag = id, Content = JsonText(conversation, "title"), ContextFlyout = AgentConversationMenu(() => id)
                 });
             }
             var index = Array.FindIndex(conversations, conversation => JsonText(conversation, "id") == agentId);
             agentConversation.SelectedIndex = index >= 0 ? index : conversations.Length > 0 ? 0 : -1;
             agentId = agentConversation.SelectedIndex >= 0 ? JsonText(conversations[agentConversation.SelectedIndex], "id") : "";
+            agentConversationTitle.Text = agentId.Length > 0 ? AgentConversationName(agentId) : AT("新对话", "New chat", "Nueva conversación");
             selectedAgentMailboxes.IntersectWith(AgentItems(agentCatalog, "mailboxes").Select(item => item.ToString()));
             RefreshAgentReports();
         }
@@ -378,8 +438,9 @@ sealed partial class MainWindow
             agentPending.Remove(id);
             var title = JsonText(result, "title");
             if (title.Length > 0) {
-                foreach (var item in agentConversation.Items.OfType<ComboBoxItem>())
+                foreach (var item in agentConversation.Items.OfType<ListViewItem>())
                     if (item.Tag as string == id) { item.Content = title; break; }
+                if (id == agentId) agentConversationTitle.Text = title;
             }
             if (id == agentId) {
                 ++agentLoadGeneration;
@@ -437,9 +498,10 @@ sealed partial class MainWindow
             var body = JsonText(message, "content");
             if (body.Length == 0) body = JsonText(message, "text");
             var fileNames = AgentItems(message, "files").Select(file => JsonText(file, "name")).ToArray();
-            var content = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+            var content = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14,
+                ContentPadding = new Thickness(0) };
             content.Show(body, true);
-            var card = Stack(Heading(role), content);
+            var card = Stack(ConversationRole(role), content);
             if (fileNames.Length > 0) card.Children.Add(Note(string.Join(" · ", fileNames)));
             agentTranscript.Children.Add(ConversationBubble(card, isUser));
         }

@@ -67,6 +67,12 @@ struct SenderPolicyView: View {
             Toggle(T("不总结垃圾邮件（部分邮箱可能不支持）"), isOn: Binding(get: { policy.draft.skip_spam }, set: { value in policy.editDraft { $0.skip_spam = value } })).accessibilityIdentifier("mail-policy-skip-spam")
             Text(T("仅依据邮箱服务商的垃圾邮件标记或下方文件夹名称；不会凭主题或正文猜测。"))
                 .font(.caption).foregroundStyle(.secondary)
+            Toggle(T("邮件报告使用被屏蔽的邮件原文"), isOn: Binding(
+                get: { policy.draft.save_blocked_original },
+                set: { value in policy.editDraft { $0.save_blocked_original = value } }
+            )).toggleStyle(.checkbox).accessibilityIdentifier("mail-policy-save-blocked-original")
+            Text(T("开启此项，将被屏蔽邮件的原文放在“邮件报告”中，更方便管理，不调用AI。"))
+                .font(.caption).foregroundStyle(.secondary)
             Text(T("垃圾邮件文件夹")).font(.headline)
             if policy.draft.spam_folder_options.isEmpty {
                 Text(T("还没有添加垃圾邮件文件夹。")).font(.callout).foregroundStyle(.secondary)

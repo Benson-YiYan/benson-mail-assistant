@@ -54,7 +54,9 @@ def reader_test(home):
         before = (base/'mail_watch/state.json').read_bytes()
         connection['mail_folder'] = 'Different-folder'
         code, result = execute()
-        assert code == 1 and '不匹配' in result['detail']
+        # The checker now exposes the stable machine-readable diagnostic code
+        # instead of relying on localized text in the subprocess protocol.
+        assert code == 1 and result.get('diagnostic', {}).get('reason') == 'MAIL_PROFILE_STATE_MISMATCH'
         assert (base/'mail_watch/state.json').read_bytes() == before
 
 def language_pack_test(home):

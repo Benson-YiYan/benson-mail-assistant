@@ -6,16 +6,19 @@ struct SenderPolicyRule: Codable, Equatable {
     var mode = "blacklist"
     var addresses: [String] = []
     var skip_spam = false
+    var save_blocked_original = false
     var spam_folders = Self.defaultSpamFolders
     var spam_folder_options = Self.defaultSpamFolders
 
-    enum CodingKeys: String, CodingKey { case mode, addresses, skip_spam, spam_folders, spam_folder_options }
+    enum CodingKeys: String, CodingKey { case mode, addresses, skip_spam, save_blocked_original, spam_folders, spam_folder_options }
     init(mode: String = "blacklist", addresses: [String] = [], skip_spam: Bool = false,
+         save_blocked_original: Bool = false,
          spam_folders: [String]? = nil,
          spam_folder_options: [String]? = nil) {
         self.mode = mode
         self.addresses = addresses
         self.skip_spam = skip_spam
+        self.save_blocked_original = save_blocked_original
         let activeFolders = spam_folders ?? spam_folder_options ?? Self.defaultSpamFolders
         self.spam_folders = activeFolders
         self.spam_folder_options = spam_folder_options ?? activeFolders
@@ -25,6 +28,7 @@ struct SenderPolicyRule: Codable, Equatable {
         mode = try values.decodeIfPresent(String.self, forKey: .mode) ?? "blacklist"
         addresses = try values.decodeIfPresent([String].self, forKey: .addresses) ?? []
         skip_spam = try values.decodeIfPresent(Bool.self, forKey: .skip_spam) ?? false
+        save_blocked_original = try values.decodeIfPresent(Bool.self, forKey: .save_blocked_original) ?? false
         let savedOptions = try values.decodeIfPresent([String].self, forKey: .spam_folder_options)
         spam_folders = try values.decodeIfPresent([String].self, forKey: .spam_folders) ?? savedOptions ?? Self.defaultSpamFolders
         spam_folder_options = savedOptions ?? spam_folders
@@ -34,6 +38,7 @@ struct SenderPolicyRule: Codable, Equatable {
         try values.encode(mode, forKey: .mode)
         try values.encode(addresses, forKey: .addresses)
         try values.encode(skip_spam, forKey: .skip_spam)
+        try values.encode(save_blocked_original, forKey: .save_blocked_original)
         try values.encode(spam_folders, forKey: .spam_folders)
         try values.encode(spam_folder_options, forKey: .spam_folder_options)
     }

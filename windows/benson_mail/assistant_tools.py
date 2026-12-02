@@ -846,6 +846,8 @@ def history_preview(root, request, controller=None):
         for report in _report_files(output):
             try:
                 message = read_metadata(root, report)
+                if _is_blocked_original_report(report, message):
+                    continue
                 if str(message.get('mailbox_key', '')) == identifier and str(message.get('uidvalidity', '')) == validity: done.add(int(message['uid']))
             except (OSError, ValueError, KeyError, TypeError): continue
     if WINDOWS:
@@ -976,6 +978,28 @@ def history_start(root, request, controller=None):
 _SOURCE_INDEX = {}
 _MESSAGE_ID_INDEX = {}
 
+_BLOCKED_ORIGINAL_HEADINGS = {
+    '## 被屏蔽邮件原文',
+    '## Blocked email original',
+    '## Correo bloqueado: original',
+}
+
+
+def _is_blocked_original_report(report, metadata):
+    """Return whether a report contains only a policy-blocked original.
+
+    New exports carry an explicit marker. The first-line fallback keeps
+    pre-marker reports from being mistaken for completed summaries after an
+    upgrade.
+    """
+    if metadata.get('report_type') == 'blocked_original' or metadata.get('blocked_original') is True:
+        return True
+    try:
+        with Path(report).open('r', encoding='utf-8', errors='replace') as stream:
+            return stream.readline().strip() in _BLOCKED_ORIGINAL_HEADINGS
+    except (OSError, UnicodeError):
+        return False
+
 
 def _message_id_key(message):
     identifier = str(message.get('message_id') or '').strip().strip('<>').casefold()
@@ -1050,6 +1074,8 @@ def existing_history_report(root, message):
         for report in _report_files(output):
             try:
                 original = read_metadata(root, report)
+                if _is_blocked_original_report(report, original):
+                    continue
                 digest = _fingerprint(original)
                 if digest:
                     index.setdefault(digest, []).append((str(report), original.get('mailbox_key', '')))

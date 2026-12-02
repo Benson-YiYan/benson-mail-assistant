@@ -445,6 +445,7 @@ class Service:
             for key in sorted(list(pending),key=int):
                 if self.cancel.is_set(): return
                 job=pending[key]
+                raw = None
                 if 'message' not in job:
                     with check_stage('fetch'):
                         raw, received = box.fetch(int(key))
@@ -487,8 +488,19 @@ class Service:
                 from .mail_policy import intercept
                 with check_stage('rules'):
                     skipped = intercept(self.root.parent, job['message'], self.identity, validity, key,
-                                        bypass_sender_rules=bool(job.get('historical')) and not bool(job.get('apply_mail_policy', False)))
+                                        bypass_sender_rules=bool(job.get('historical')) and not bool(job.get('apply_mail_policy', False)),
+                                        details=True, raw=raw)
                 if skipped:
+                    if skipped['save_original']:
+                        original = policy_root / 'blocked_mail' / skipped['id'] / 'message.eml'
+                        if not original.is_file():
+                            with check_stage('fetch'):
+                                raw, _ = box.fetch(int(key))
+                            intercept(policy_root, job['message'], self.identity, validity, key,
+                                      details=True, raw=raw)
+                        with check_stage('report_save'):
+                            path = self._save_blocked_original(key, job, skipped, original.read_bytes())
+                        self.callback({'report':str(path), 'detail':_t('被屏蔽邮件原文已保存')})
                     del pending[key]; self.persist()
                     self.callback({'policy_changed': True})
                     continue
@@ -506,6 +518,25 @@ class Service:
             with check_stage('queue'):
                 cache_record(self.root.parent, job['id'], job)
         else: self.persist()
+    def _save_blocked_original(self, key, job, decision, raw):
+        from .blocked_report import render_original
+        original = decision['message']
+        answer = render_original(original, decision['reason'], self.config.get('ui_language', 'zh'), raw)
+        with EXPORT_LOCK:
+            if 'blocked_report_target' not in job:
+                job['blocked_report_target'] = str(export_report(self.config['output_dir'], original, None, key,
+                                                                 metadata_home=self.root.parent))
+                self.persist()
+            path = export_report(self.config['output_dir'], original, answer, key,
+                                 target=job['blocked_report_target'])
+            # Keep the original report visible while distinguishing it from a
+            # completed AI summary during history backfill deduplication.
+            write_metadata(self.root.parent, path, {**original, 'report_type': 'blocked_original'})
+            if self.config.get('_all_folders_child'):
+                from .assistant_tools import remember_message_id_report
+                remember_message_id_report(self.root.parent, original, path)
+        return path
+
     @localized_method
     def _finish_job(self, key, job, validity, manual=False):
         # Durable jobs from older versions predate the account field. Use the

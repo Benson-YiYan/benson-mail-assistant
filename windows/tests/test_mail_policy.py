@@ -31,6 +31,11 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(block_reason(saved['policy'],{'from':'other@github.com'}))
         with self.assertRaises(ValueError): policy_save(self.root,self.config(addresses=['not address']))
         self.assertEqual(policy_status(self.root)['policy'],saved['policy'])
+    def test_blocked_original_flag_is_validated_and_saved(self):
+        saved=policy_save(self.root,self.config(save_blocked_original=True))
+        self.assertTrue(saved['policy']['save_blocked_original'])
+        self.assertTrue(policy_status(self.root)['policy']['save_blocked_original'])
+        with self.assertRaises(ValueError): policy_save(self.root,self.config(save_blocked_original='yes'))
     def test_service_skips_without_ai_and_manual_override_survives_restart(self):
         box=Box(); calls=[]
         config={'account':'a@example.com','output_dir':str(self.root/'reports')}
@@ -90,6 +95,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(legacy_policy['spam_folders'],defaults)
         self.assertEqual(legacy_policy['spam_folder_options'],defaults)
         self.assertTrue(legacy_policy['skip_spam'])
+        self.assertFalse(legacy_policy['save_blocked_original'])
         (legacy/'state.json').write_text(json.dumps({'policy': {'mode':'blacklist','addresses':[],
             'skip_spam':True,'spam_folders':['Legacy Custom']},'records':{}}))
         migrated=policy_status(self.root)['policy']

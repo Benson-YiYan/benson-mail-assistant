@@ -30,15 +30,17 @@ def report_path(message, root=None):
     title = re.sub(r'[\\/:\x00-\x1f\x7f]', '＿', title).strip(' .')[:80] or '无主题'
     return report_folder(message, root) / (title + '-' + received.strftime('%H-%M') + '.md')
 
-def export(message, answer):
-    config_path = BASE / 'settings.json'
+def export(message, answer, *, base=None):
+    root = pathlib.Path(base) if base is not None else BASE
+    config_path = root / 'settings.json'
     config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
     message = dict(message)
     account = account_for(message, config)
     if account:
         message['mailbox_account'] = account
-    migrate_reports(BASE, config)
-    target = report_path(message)
+    migrate_reports(root, config)
+    output = pathlib.Path(config.get('output_dir') or str(pathlib.Path.home() / 'Documents' / '邮件')).expanduser()
+    target = report_path(message, output)
     target.parent.mkdir(parents=True, exist_ok=True)
     identity = '邮件编号：' + str(message['uid']) + '\n'
     if message.get('mailbox_key'):
@@ -50,7 +52,7 @@ def export(message, answer):
             if existing.exists() and not existing.read_text(encoding='utf-8').startswith(identity):
                 return True
         try:
-            saved = read_metadata(BASE, candidate)
+            saved = read_metadata(root, candidate)
             return str(saved.get('uid')) != str(message['uid']) or saved.get('mailbox_key', '') != message.get('mailbox_key', '')
         except FileNotFoundError:
             return False
@@ -66,7 +68,7 @@ def export(message, answer):
     temp = target.with_suffix('.md.tmp')
     temp.write_text(identity + answer.strip() + '\n', encoding='utf-8')
     temp.replace(target)
-    write_metadata(BASE, target, message)
+    write_metadata(root, target, message)
     return target
 
 if __name__ == '__main__':

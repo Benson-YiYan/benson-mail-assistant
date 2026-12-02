@@ -10,6 +10,8 @@ _TRANSLATIONS = {'\n【部分读取：文字超过长度上限，后续内容未
 _TRANSLATIONS['[授权头已隐藏]'] = ['[authorization header hidden]', '[cabecera de autorización oculta]']
 _TRANSLATIONS['垃圾邮件文件夹名称无效。'] = ['The spam folder name is invalid.', 'El nombre de la carpeta de correo no deseado no es válido.']
 _TRANSLATIONS['垃圾邮件文件夹列表无效。'] = ['The spam folder list is invalid.', 'La lista de carpetas de correo no deseado no es válida.']
+_TRANSLATIONS['被屏蔽邮件原文选项无效。'] = ['Invalid blocked-email original option.', 'La opción de guardar el correo bloqueado original no es válida.']
+_TRANSLATIONS['被屏蔽邮件原文已保存'] = ['Blocked email original saved', 'Se guardó el correo bloqueado original']
 
 _TRANSLATIONS['AI 连接正常。'] = ['AI connection successful.', 'Conexión con la IA correcta.']
 _TRANSLATIONS['AI 连接测试失败，请检查配置。'] = ['AI connection test failed. Check the settings.', 'La prueba de conexión con la IA falló. Revisa la configuración.']

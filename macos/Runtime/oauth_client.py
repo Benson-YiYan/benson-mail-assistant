@@ -383,10 +383,10 @@ def authorize(provider, email, client_id, *, tenant="common", client_secret="", 
     mailbox_proxy = mailbox_proxy or {}
     try:
         if __package__:
-            from .mailbox_config import resolve_proxy
+            from .mailbox_config import normalize_proxy, resolve_proxy
         else:
-            from mailbox_config import resolve_proxy
-        resolved_proxy = resolve_proxy(mailbox_proxy)
+            from mailbox_config import normalize_proxy, resolve_proxy
+        resolved_proxy = resolve_proxy(normalize_proxy(mailbox_proxy))
     except Exception:
         raise ValueError("Mailbox proxy settings are invalid or unavailable.") from None
     mailbox_proxy = {**mailbox_proxy, 'resolved_proxy': resolved_proxy}

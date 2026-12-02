@@ -842,6 +842,8 @@ def history_preview(root, request, controller=None):
         for report in _report_files(output):
             try:
                 message = read_metadata(root, report)
+                if _is_blocked_original_report(report, message):
+                    continue
                 if str(message.get('mailbox_key', '')) == identifier and str(message.get('uidvalidity', '')) == validity: done.add(int(message['uid']))
             except (OSError, ValueError, KeyError, TypeError): continue
     if WINDOWS:
@@ -977,6 +979,38 @@ def history_start(root, request, controller=None):
 
 _SOURCE_INDEX = {}
 
+_BLOCKED_ORIGINAL_HEADINGS = {
+    '## 被屏蔽邮件原文',
+    '## Blocked email original',
+    '## Correo bloqueado: original',
+}
+
+
+def _is_blocked_original_report(report, metadata):
+    """Return whether a report contains only a policy-blocked original.
+
+    New exports carry an explicit marker. The first-line fallback keeps
+    pre-marker reports from being mistaken for completed summaries after an
+    upgrade.
+    """
+    if metadata.get('report_type') == 'blocked_original' or metadata.get('blocked_original') is True:
+        return True
+    try:
+        with Path(report).open('r', encoding='utf-8', errors='replace') as stream:
+            for line in stream:
+                value = line.strip()
+                if not value:
+                    continue
+                # macOS reports begin with fixed identity lines before the
+                # Markdown body. Only its first line is a reliable legacy
+                # marker; searching further could match quoted email text.
+                if value.startswith(('邮件编号：', '邮箱标识：')):
+                    continue
+                return value in _BLOCKED_ORIGINAL_HEADINGS
+            return False
+    except (OSError, UnicodeError):
+        return False
+
 
 def _fingerprint(message):
     body = message.get('body')
@@ -1007,6 +1041,8 @@ def existing_history_report(root, message):
         for report in _report_files(output):
             try:
                 original = read_metadata(root, report)
+                if _is_blocked_original_report(report, original):
+                    continue
                 digest = _fingerprint(original)
                 if digest:
                     index.setdefault(digest, []).append((str(report), original.get('mailbox_key', '')))

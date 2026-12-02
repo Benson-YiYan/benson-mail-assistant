@@ -7,31 +7,62 @@ struct ContentView: View {
     @ObservedObject private var language = AppLanguage.shared
     @ObservedObject private var updater = AppUpdater.shared
     @ObservedObject var store: MailStore
+    @ToolState private var showStatusError = false
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         HSplitView {
-            VStack(alignment: .leading, spacing: 16) {
-                Label(T("邮件小秘书"), systemImage: "envelope.fill").font(.headline).padding(.horizontal, 16).padding(.top, 20)
+            VStack(alignment: .leading, spacing: 0) {
+                Label(T("邮件小秘书"), systemImage: "envelope.fill")
+                    .font(.headline)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
+                    .padding(.bottom, 12)
                 WorkspaceNavigationList(selection: Binding<WorkspacePage?>(get: { store.workspacePage }, set: { if let page = $0 { store.settingsDraft.navigate(page) } }))
-                VStack(alignment: .leading, spacing: 12) {
+                Divider()
+                VStack(alignment: .leading, spacing: 10) {
                     Button(T("打开报告文件夹"), systemImage: "folder") { store.openFolder() }
                     Button(T("退出邮件小秘书"), systemImage: "power") { NSApp.terminate(nil) }
-                    Text(T("无新邮件不调用 AI")).font(.caption).foregroundStyle(.secondary)
-                }.padding(16)
+                    Text(T("无新邮件不调用 AI"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
+                .buttonStyle(.borderless)
+                .padding(16)
             }.frame(minWidth: 175, idealWidth: 190, maxWidth: 230)
             VStack(spacing: 0) {
-                HStack {
+                HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(store.workspacePage.title).font(.title2.bold())
                         HStack { Label(T(store.statusTitle), systemImage: store.statusIcon); Text(T("最近检查：\(T(store.lastCheck))")) }.font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(store.settings.enabled ? T("暂停监听") : T("开始监听"), systemImage: store.settings.enabled ? "pause.fill" : "play.fill") { store.toggle() }.disabled(store.working)
-                    Button(T(store.settings.notifications_enabled ? "暂停系统通知" : "开启系统通知"), systemImage: store.settings.notifications_enabled ? "bell" : "bell.slash") { store.toggleNotifications() }
-                        .help(T("只控制系统通知，邮件监听和总结继续运行。"))
-                    Button(store.checkRequested ? T("检查中…") : T("立即检查"), systemImage: "arrow.clockwise") { store.checkNow() }
+                    HStack(spacing: 8) {
+                        Button { store.toggle() } label: {
+                            Image(systemName: store.settings.enabled ? "pause.fill" : "play.fill")
+                                .frame(width: 20, height: 20)
+                        }
+                        .disabled(store.working)
+                        .help(T(store.settings.enabled ? "暂停监听" : "开始监听"))
+                        .accessibilityLabel(T(store.settings.enabled ? "暂停监听" : "开始监听"))
+                        Button { store.toggleNotifications() } label: {
+                            Image(systemName: store.settings.notifications_enabled ? "bell" : "bell.slash")
+                                .frame(width: 20, height: 20)
+                        }
+                        .help(T(store.settings.notifications_enabled ? "暂停系统通知" : "开启系统通知") + " · " + T("只控制系统通知，邮件监听和总结继续运行。"))
+                        .accessibilityLabel(T(store.settings.notifications_enabled ? "暂停系统通知" : "开启系统通知"))
+                        Button { store.checkNow() } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .frame(width: 20, height: 20)
+                        }
                         .disabled(!store.settings.enabled || store.working || store.checkRequested || store.status.phase == "analyzing" || store.status.phase == "checking")
-                }.padding(18)
+                        .help(T(store.checkRequested ? "检查中…" : "立即检查"))
+                        .accessibilityLabel(T(store.checkRequested ? "检查中…" : "立即检查"))
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
                 if !store.checkFeedback.isEmpty { Text(T(store.checkFeedback)).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.bottom, 8) }
                 if let subject = store.status.current_subject, store.status.phase == "analyzing" {
                     HStack { ProgressView().controlSize(.small); Text(subject).lineLimit(1); Spacer() }.padding(.horizontal, 18).padding(.bottom, 8)
@@ -57,14 +88,39 @@ struct ContentView: View {
                 }.padding(12).background(.blue.opacity(0.08))
             }
             if let error = store.status.error, store.settings.enabled {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(T("连接或分析遇到问题，服务会自动重试。"), systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.orange)
-                    DisclosureGroup(T("查看具体错误")) {
-                        ScrollView { Text(T(error)).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                            .frame(maxHeight: 120)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(T("连接或分析遇到问题，服务会自动重试。"))
+                                .font(.caption)
+                            Text(T(error).components(separatedBy: .newlines).first ?? "")
+                                .font(.system(.caption2, design: .monospaced))
+                                .lineLimit(1)
+                                .help(T(error))
+                        }
+                        Spacer(minLength: 8)
+                        Button(T("查看具体错误"), systemImage: showStatusError ? "chevron.up" : "chevron.down") {
+                            showStatusError.toggle()
+                        }
+                        .buttonStyle(.borderless)
                     }
-                }.padding(.horizontal, 22).padding(.bottom, 12)
+                    if showStatusError {
+                        ScrollView {
+                            Text(T(error))
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 120)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
             }
 
                 Divider()
@@ -96,23 +152,23 @@ struct ContentView: View {
             FilterBar(store: store)
             Divider()
             HSplitView {
-                ReportBrowserView(store: store).frame(minWidth: 235, idealWidth: 290, maxWidth: 380)
-                VStack(alignment: .leading, spacing: 12) {
+                ReportBrowserView(store: store).frame(minWidth: 235, idealWidth: 280, maxWidth: 360)
+                VStack(alignment: .leading, spacing: 10) {
                     if let selected = store.selected {
-                        HStack {
+                        HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(selected.title).font(.headline).lineLimit(2)
                                 Text(selected.receivedLabel).font(.caption).foregroundStyle(.secondary)
                             }
-                            Spacer()
+                            Spacer(minLength: 8)
                             Button(T("复制原文"), systemImage: "doc.on.doc") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(store.reportText, forType: .string)
-                            }
+                            }.labelStyle(.iconOnly).help(T("复制原文"))
                             Button(T("打开报告"), systemImage: "arrow.up.right.square") { NSWorkspace.shared.open(selected.url) }
+                                .labelStyle(.iconOnly).help(T("打开报告"))
                         }
                         ReportActionsView(store: store, conversation: store.reportConversation, report: selected)
-                        Divider()
                         VSplitView {
                             // A split pane must have a stable, concrete root. A transparent
                             // Group exposes the Markdown loading/content branches to NSSplitView.
@@ -125,12 +181,12 @@ struct ContentView: View {
                             }.frame(minHeight: 100, maxHeight: .infinity)
                             ReportConversationView(conversation: store.reportConversation, path: selected.id,
                                                   enterToSend: store.settings.chat_enter_to_send)
-                                .frame(minHeight: 160, idealHeight: 285, maxHeight: .infinity)
+                                .frame(minHeight: 160, idealHeight: 240, maxHeight: .infinity)
                         }
                     } else {
                         ContentUnavailableView(store.reports.isEmpty ? T("等待第一份报告") : T("没有匹配的邮件"), systemImage: "tray", description: Text(store.reports.isEmpty ? T("新来信会自动整理为六项报告。") : T("试试更换关键词，或重置筛选。")))
                     }
-                }.padding(20).frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                }.padding(16).frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
             }
 
         }
@@ -145,7 +201,7 @@ private struct ReportActionsView: View {
     @ToolState private var showReply = false
     @ToolState private var showOriginal = false
     var body: some View {
-        HStack {
+        HStack(spacing: 8) {
             Button(T("重新总结"), systemImage: "sparkles") {
                 let path = report.id
                 Task { await conversation.regenerate(path) { original, url, text in store.applyRegeneratedReport(original, url: url, text: text) } }
@@ -156,8 +212,7 @@ private struct ReportActionsView: View {
             Button(T("原文"), systemImage: "doc.text") { showOriginal = true }
                 .accessibilityIdentifier("mail-report-original")
                 .sheet(isPresented: $showOriginal) { OriginalMailView(report: report).tint(.blue) }
-            Text(T("使用当前语言和 AI 设置，替换这份报告；原邮件不变。"))
-                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            Spacer(minLength: 0)
         }
     }
 }

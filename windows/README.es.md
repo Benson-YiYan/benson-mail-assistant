@@ -6,7 +6,7 @@ Cada correo nuevo se convierte en **aviso, remitente, resumen, acciones, conteni
 
 ## Instalar
 
-Requiere **Windows 10 / 11 x64**. Descarga `BensonMail-Windows-x64-Setup-<versión>.exe` de [GitHub Releases](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest). Comprueba `SHA256SUMS.txt`, ejecútalo y elige ubicación y accesos directos de aplicación y desinstalador en escritorio y menú Inicio. Puede actualizar una instalación existente. Al terminar puedes elegir eliminar el instalador cuando se cierre.
+Requiere **Windows 10 / 11 x64**. Descarga `BensonMail-Windows-x64-Setup-<versión>.exe` de [GitHub Releases](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest). Comprueba `SHA256SUMS.txt`, ejecútalo y elige la ubicación y los accesos directos. Los accesos de la aplicación y del desinstalador que selecciones para el menú Inicio quedan en una misma carpeta con el nombre de la aplicación en el idioma del instalador. Puede actualizar una instalación existente. Al terminar puedes elegir eliminar el instalador cuando se cierre.
 
 El instalador detecta **.NET 8 x64 y Windows App Runtime 1.8 x64 (WinUI 3)**. Reutiliza los compatibles y pide confirmación antes de descargar e instalar los que falten; puede requerir permiso administrativo. Rechazar o fallar la instalación de componentes deja la aplicación anterior sin modificar. Una actualización correcta elimina las copias antiguas de entornos incluidos solo si coinciden rutas registradas y SHA256. Desinstalar no elimina los componentes compartidos del sistema. No necesitas Python ni terminal. API no requiere Codex.
 
@@ -14,9 +14,9 @@ No hay firma de editor del instalador; verifica su origen si Windows avisa. Las 
 
 ## Idiomas
 
-Aplicación, instalador y desinstalador admiten chino simplificado, inglés y español. El instalador detecta chino/español del sistema y usa inglés en los demás casos. Puedes seleccionar Descargar chino simplificado, Descargar inglés y Descargar español.
+El instalador de Windows se muestra en **chino simplificado, inglés o español**. La aplicación también admite **Chinglish**. Puedes elegir cualquiera de los cuatro paquetes e instalarlo sin conexión. Las actualizaciones conservan los idiomas instalados.
 
-En Configuración general puedes cambiar el idioma. Si no está descargado, aparece «No has descargado este idioma. ¿Quieres descargarlo ahora?». Confirma o conserva el actual. Los informes nuevos mantienen las seis secciones y usan el idioma elegido; los anteriores no cambian. Los borradores siguen el idioma del mensaje entrante.
+En Ajustes generales puedes seleccionar un idioma que aún no esté instalado y seguir las indicaciones para instalarlo sin conexión. Si cancelas o hay un error, se conserva el idioma actual. Los informes nuevos mantienen las seis secciones y usan el idioma elegido; los anteriores no cambian. Los borradores siguen el idioma del mensaje entrante.
 
 ## Configuración inicial
 
@@ -47,7 +47,7 @@ Se buscan actualizaciones cada hora o manualmente. Descarga, cancelación, reint
 
 Cerrar la ventana mantiene la supervisión en la bandeja. Pulsa el sobre para restaurar. Salir detiene la sesión actual; el inicio con Windows es opcional.
 
-Desinstala desde su acceso directo o Aplicaciones instaladas de Windows. Si está en ejecución, se pide permiso para cerrarla; espera al fin de procesamiento activo. Los interruptores de conservar configuración e informes tienen etiquetas fijas. Desactivar conservar informes pide otra confirmación antes de borrar. Las credenciales conservadas solo funcionan para el mismo usuario de Windows en el mismo equipo.
+Desinstala desde el acceso directo del escritorio, desde la opción de desinstalación dentro de la carpeta de la aplicación en el menú Inicio o desde Aplicaciones instaladas de Windows. Si está en ejecución, se pide permiso para cerrarla; espera al fin de procesamiento activo. Los interruptores de conservar configuración e informes tienen etiquetas fijas. Desactivar conservar informes pide otra confirmación antes de borrar. Las credenciales conservadas solo funcionan para el mismo usuario de Windows en el mismo equipo.
 
 ## Conexión y datos
 
@@ -105,4 +105,4 @@ El `usage.cost` oficial de OpenRouter se registra en USD. Una API compatible deb
 
 Consultar saldo de cuenta solo se ejecuta al pulsar el botón, admite los endpoints oficiales de DeepSeek y OpenRouter y no genera contenido de IA. El saldo pertenece a toda la cuenta y puede incluir otras aplicaciones; sus cambios no se atribuyen a esta aplicación. OpenRouter exige permisos de administración para consultar el saldo, por lo que puede rechazar una clave normal de inferencia. No sustituyas esa clave por una de administración solo para consultar el saldo. Un error no se presenta como saldo cero.
 
-Chinglish es un idioma adicional incluido para la interfaz, disponible en Ajustes generales. Representa la pronunciación inglesa con caracteres chinos separados por puntos medios, por ejemplo 喵·瑞泼特斯. La interfaz, las guías y los nuevos resúmenes de IA usan esta forma, incluidos los automáticos, históricos, regenerados y múltiples. Se conservan Markdown, direcciones, enlaces, rutas, nombres de archivo, código, fechas y números. Los borradores de respuesta mantienen el idioma del correo recibido. Se conservan los correos originales y los informes existentes; el chat sobre correos sigue en inglés normal.
+Chinglish es un idioma opcional para la interfaz que puedes instalar desde el instalador o en Ajustes generales. Representa la pronunciación inglesa con caracteres chinos separados por puntos medios, por ejemplo 喵·瑞泼特斯. La interfaz, las guías y los nuevos resúmenes de IA usan esta forma, incluidos los automáticos, históricos, regenerados y múltiples. Se conservan Markdown, direcciones, enlaces, rutas, nombres de archivo, código, fechas y números. Los borradores de respuesta mantienen el idioma del correo recibido. Se conservan los correos originales y los informes existentes; el chat sobre correos sigue en inglés normal.

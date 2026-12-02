@@ -16,37 +16,47 @@ struct ReportBrowserView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(T("邮件报告")).font(.headline)
                 Spacer()
-                Button(T("多选总结")) { showMultiSummary = true }
+                Button(T("多选总结"), systemImage: "square.stack.3d.up") { showMultiSummary = true }
                     .disabled(store.reports.allSatisfy { ReportTree.isMultiSummary($0) })
                     .accessibilityIdentifier("multi-summary-open")
                 Toggle(T("报告树"), isOn: $treeEnabled).toggleStyle(.switch).controlSize(.small)
                     .accessibilityIdentifier("report-tree-toggle")
                     .help(store.reportTreeLevels.map(\.label).joined(separator: " → "))
-            }.padding(14)
+            }.padding(.horizontal, 14).padding(.vertical, 12)
             if treeEnabled {
-                ScrollView(.horizontal, showsIndicators: true) {
-                    HStack(spacing: 5) {
-                        Button(T("全部邮箱")) { path = [] }.buttonStyle(.link)
-                        ForEach(Array(path.enumerated()), id: \.offset) { item in
-                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                            Button(folderLabel(item.element, level: item.offset, parent: Array(path.prefix(item.offset)))) { path = Array(path.prefix(item.offset + 1)) }
-                                .buttonStyle(.link)
-                        }
-                    }.lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.vertical, 4)
-                }.padding(.horizontal, 14).padding(.bottom, 8)
                 HStack(spacing: 8) {
-                    Button { if !path.isEmpty { path.removeLast() } } label: {
-                        Image(systemName: "arrow.up").frame(width: 24, height: 24)
-                    }.disabled(path.isEmpty).help(T("上一级")).accessibilityLabel(T("上一级"))
-                        .accessibilityIdentifier("report-tree-up")
-                    Text(path.last.map { folderLabel($0, level: path.count - 1, parent: Array(path.dropLast())) } ?? T("全部邮箱"))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        .help(path.last.map { folderLabel($0, level: path.count - 1, parent: Array(path.dropLast())) } ?? T("全部邮箱"))
-                    Spacer(minLength: 0)
-                }.padding(.horizontal, 14).padding(.bottom, 5)
+                    Button {
+                        if !path.isEmpty { path.removeLast() }
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .frame(width: 20, height: 20)
+                    }
+                    .disabled(path.isEmpty)
+                    .help(T("上一级"))
+                    .accessibilityLabel(T("上一级"))
+                    .accessibilityIdentifier("report-tree-up")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            Button(T("全部邮箱")) { path = [] }.buttonStyle(.link)
+                            ForEach(Array(path.enumerated()), id: \.offset) { item in
+                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                                Button(folderLabel(item.element, level: item.offset, parent: Array(path.prefix(item.offset)))) {
+                                    path = Array(path.prefix(item.offset + 1))
+                                }
+                                .buttonStyle(.link)
+                            }
+                        }
+                        .font(.caption)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
             }
             if treeEnabled && path.count < store.reportTreeLevels.count {
                 List {
@@ -58,7 +68,7 @@ struct ReportBrowserView: View {
                                 Spacer(minLength: 4)
                                 Text("\(folder.count)").font(.caption).foregroundStyle(.secondary)
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                            }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }.padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("report-tree-folder-\(folder.key)")
                     }
                 }.listStyle(.sidebar)

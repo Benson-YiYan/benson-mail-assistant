@@ -207,6 +207,7 @@ sealed partial class MainWindow
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition());
+        if (content is StackPanel stack) stack.Spacing = 4;
         var bubble = Card(content, 12, userMessage: user);
         bubble.MaxWidth = 600;
         bubble.HorizontalAlignment = user ? HorizontalAlignment.Right : HorizontalAlignment.Left;
@@ -214,6 +215,10 @@ sealed partial class MainWindow
         row.Children.Add(bubble);
         return row;
     }
+    static TextBlock ConversationRole(string text) => new() {
+        FontFamily = MailTypography.Font, Text = text, FontSize = 12, Opacity = .7,
+        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+    };
 
     static bool NearChatEnd(ScrollViewer scroll) => scroll.ScrollableHeight - scroll.VerticalOffset < 40;
 
@@ -233,9 +238,9 @@ sealed partial class MainWindow
         chatMessages.Children.Clear();
         if (conversationHistory.ValueKind == JsonValueKind.Array) foreach (var message in conversationHistory.EnumerateArray()) {
             var role = message.TryGetProperty("role", out var r) ? r.GetString() : "assistant";
-            var heading = new TextBlock { FontFamily = MailTypography.Font, Text = L.T(role == "user" ? "我" : role == "system" ? "上下文摘要" : "邮件小秘书"),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
-            var body = new MarkdownReportView { FontFamily = MailTypography.Font, FontSize = 14, ContentSized = true };
+            var heading = ConversationRole(L.T(role == "user" ? "我" : role == "system" ? "上下文摘要" : "邮件小秘书"));
+            var body = new MarkdownReportView { FontFamily = MailTypography.Font, FontSize = 14,
+                ContentSized = true, ContentPadding = new Thickness(0) };
             body.Show(message.TryGetProperty("content", out var text) ? text.GetString() ?? "" : "", true);
             var card = Stack(heading, body);
             if (message.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array) {
@@ -289,19 +294,21 @@ sealed partial class MainWindow
     {
         streamingReply = null; streamingReplyPath = null;
         if (conversationPath == null || !pendingConversations.TryGetValue(conversationPath, out var pending)) return;
-        var sentQuestion = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+        var sentQuestion = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14,
+            ContentPadding = new Thickness(0) };
         sentQuestion.Show(pending.question, true);
-        var sent = Stack(new TextBlock { Text = L.T("我"), FontFamily = MailTypography.Font }, sentQuestion);
+        var sent = Stack(ConversationRole(L.T("我")), sentQuestion);
         if (pending.files.Length > 0) {
             var names = new List<string>(); foreach (var file in pending.files) names.Add(Path.GetFileName(file));
             sent.Children.Add(new TextBlock { Text = string.Join(" · ", names), TextWrapping = TextWrapping.Wrap,
                 FontFamily = MailTypography.Font, Opacity = .65 });
         }
-        streamingReply = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14 };
+        streamingReply = new MarkdownReportView { ContentSized = true, FontFamily = MailTypography.Font, FontSize = 14,
+            ContentPadding = new Thickness(0) };
         streamingReply.Show(pending.partial, true);
         streamingReplyPath = conversationPath;
         chatMessages.Children.Add(ConversationBubble(sent, true));
-        chatMessages.Children.Add(ConversationBubble(Stack(new TextBlock { Text = L.T("邮件小秘书"), FontFamily = MailTypography.Font }, streamingReply), false));
+        chatMessages.Children.Add(ConversationBubble(Stack(ConversationRole(L.T("邮件小秘书")), streamingReply), false));
     }
     void ReceiveChatPartial(JsonElement ev)
     {

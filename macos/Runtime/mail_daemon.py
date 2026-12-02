@@ -222,6 +222,20 @@ def export_report(folder):
     return target
 
 
+def save_blocked_original(message, decision):
+    from blocked_report import render_original
+    original = BASE / 'blocked_mail' / decision['id'] / 'message.eml'
+    if not original.is_file():
+        original = DATA / str(message['uid']) / 'message.eml'
+    raw = original.read_bytes() if original.is_file() else None
+    # Mark this as an original-only report so history backfill will not treat
+    # it as an already completed AI summary.
+    cached = {**decision['message'], 'report_type': 'blocked_original'}
+    from mail_export import export
+    return str(export(cached, render_original(cached, decision['reason'],
+                                              settings().get('ui_language', 'zh'), raw), base=BASE))
+
+
 def analyze(message):
     uid = str(message['uid'])
     with check_stage('status'):
@@ -445,13 +459,23 @@ def check_profiles():
                 for message in messages:
                     if not enabled():
                         break
+                    with check_stage('queue'):
+                        duplicate = duplicate_all_folder_message(message)
+                    if duplicate:
+                        with check_stage('ack'):
+                            run_reader('ack', str(message['uid']))
+                        continue
                     with check_stage('rules'):
                         from mail_policy import intercept
                         skipped = intercept(BASE, message, message.get('mailbox_key', ACTIVE_ID), message.get('uidvalidity', ''),
-                                            message['uid'], bypass_sender_rules=bool(message.get('historical')) and not bool(message.get('apply_mail_policy', False)))
-                    with check_stage('queue'):
-                        duplicate = not skipped and duplicate_all_folder_message(message)
-                    if skipped or duplicate:
+                                            message['uid'], bypass_sender_rules=bool(message.get('historical')) and not bool(message.get('apply_mail_policy', False)),
+                                            details=True)
+                    if skipped:
+                        if skipped['save_original']:
+                            with check_stage('report_save'):
+                                target = save_blocked_original(message, skipped)
+                            remember_all_folder_message(message)
+                            log('blocked original report saved for UID ' + str(message['uid']) + ': ' + target)
                         with check_stage('ack'):
                             run_reader('ack', str(message['uid']))
                         continue

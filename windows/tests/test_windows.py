@@ -80,7 +80,9 @@ class WindowsTests(unittest.TestCase):
             recorded = json.loads(marker.read_text(encoding='utf-8'))
             self.assertEqual(len(recorded['links']), 4)
             self.assertEqual(len(list(desktop.glob('*.lnk'))), 3)
-            self.assertEqual(len(list(programs.glob('*.lnk'))), 2)
+            self.assertFalse(list(programs.glob('*.lnk')))
+            self.assertEqual({p.name for p in (programs / '邮件小秘书').glob('*.lnk')},
+                             {'邮件小秘书.lnk', '卸载邮件小秘书.lnk'})
             Path(recorded['links'][0]).unlink()
             self.assertFalse(platform.ensure_portable_shortcuts(first, marker, desktop, programs))
             self.assertFalse(Path(recorded['links'][0]).exists())
@@ -95,10 +97,9 @@ class WindowsTests(unittest.TestCase):
             finally:
                 pythoncom.CoUninitialize()
             corrupt = programs / 'unrelated-broken.lnk'; corrupt.write_bytes(b'not a shortcut')
-            legacy_folder = programs / '邮件小秘书'; legacy_folder.mkdir()
-            platform.create_shortcut(second, '邮件小秘书', legacy_folder)
+            group = programs / '邮件小秘书'
             remove_shortcuts(second.parent, [desktop, programs])
-            self.assertFalse(legacy_folder.exists())
+            self.assertFalse(group.exists())
             self.assertTrue(corrupt.exists() and collision.exists() and desktop.exists() and programs.exists())
             self.assertEqual(list(desktop.glob('*.lnk')), [collision])
             self.assertEqual(list(programs.glob('*.lnk')), [corrupt])
@@ -121,6 +122,59 @@ class WindowsTests(unittest.TestCase):
             finally:
                 try: winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
                 except FileNotFoundError: pass
+
+class PortableShortcutTests(unittest.TestCase):
+    def test_flat_portable_links_migrate_without_restoring_deleted_links(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        # Real filesystem and migration; replace the Windows-only shortcut COM object.
+        class Shortcut:
+            def QueryInterface(self, _): return self
+            def Load(self, path): self.target = Path(path).read_text(encoding='utf-8')
+            def GetPath(self, _): return self.target, None
+            def SetPath(self, value): self.target = value
+            def SetArguments(self, _): pass
+            def SetWorkingDirectory(self, _): pass
+            def SetDescription(self, _): pass
+            def SetIconLocation(self, *_): pass
+            def Save(self, path, _): Path(path).write_text(self.target, encoding='utf-8')
+
+        shell = SimpleNamespace(CLSID_ShellLink=1, IID_IShellLink=1, SLGP_RAWPATH=1)
+        com = SimpleNamespace(CoInitialize=lambda: None, CoUninitialize=lambda: None,
+                              CoCreateInstance=lambda *_: Shortcut(), CLSCTX_INPROC_SERVER=1,
+                              IID_IPersistFile=1, com_error=OSError)
+        with (tempfile.TemporaryDirectory() as temporary,
+              patch.dict(sys.modules, {'pythoncom': com, 'win32com.shell': SimpleNamespace(shell=shell, shellcon=None)}),
+              patch.object(platform, 'require_windows')):
+            root = Path(temporary)
+            desktop, programs = root / 'Desktop', root / 'Programs'
+            desktop.mkdir(); programs.mkdir()
+            app = root / 'BensonMail-202610170900.exe'
+            uninstall = root / 'Uninstall-BensonMail-202610170900.exe'
+            other = root / 'another-app.exe'
+            for target in (app, uninstall, other):
+                target.touch()
+            ours = programs / '邮件小秘书 (2).lnk'
+            ours.write_text(str(app), encoding='utf-8')
+            collision = programs / '邮件小秘书.lnk'
+            collision.write_text(str(other), encoding='utf-8')
+            desktop_uninstall = desktop / '卸载邮件小秘书.lnk'
+            desktop_uninstall.write_text(str(uninstall), encoding='utf-8')
+            deleted = desktop / '邮件小秘书.lnk', programs / '卸载邮件小秘书.lnk'
+            marker = root / 'desktop-shortcut.json'
+            marker.write_text(json.dumps({'schema': 2, 'launcher': str(app),
+                                          'links': [str(p) for p in (desktop_uninstall, ours, *deleted)]}), encoding='utf-8')
+
+            platform.ensure_portable_shortcuts(app, marker, desktop, programs)
+
+            group = programs / '邮件小秘书'
+            self.assertEqual({p.name for p in group.glob('*.lnk')}, {'邮件小秘书.lnk'})
+            self.assertEqual((group / '邮件小秘书.lnk').read_text(encoding='utf-8'), str(app.resolve()))
+            self.assertEqual(collision.read_text(encoding='utf-8'), str(other))
+            self.assertEqual({p.name for p in desktop.glob('*.lnk')}, {desktop_uninstall.name})
+            self.assertFalse(ours.exists() or any(p.exists() for p in deleted))
+            self.assertFalse(platform.ensure_portable_shortcuts(app, marker, desktop, programs))
 
 class DiscoveryTests(unittest.TestCase):
     def test_installer_marker_prevents_all_automatic_shortcuts(self):

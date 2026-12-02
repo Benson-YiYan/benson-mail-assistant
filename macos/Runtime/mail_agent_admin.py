@@ -106,7 +106,7 @@ def validated_setting(key, value, before):
         identifier, patch = next(iter(value.items()))
         if identifier in before and isinstance(patch, dict) and patch and patch.keys() <= {'enabled', 'read_all_mail'} and all(type(v) is bool for v in patch.values()):
             return {**before, identifier: {**before[identifier], **patch}}
-    if key == 'mail_policy' and isinstance(value, dict) and value.keys() <= {'mode', 'addresses', 'skip_spam', 'spam_folders', 'spam_folder_options'}:
+    if key == 'mail_policy' and isinstance(value, dict) and value.keys() <= {'mode', 'addresses', 'skip_spam', 'save_blocked_original', 'spam_folders', 'spam_folder_options'}:
         return validate_policy({**before, **value})
     if key == 'quiet_hours' and isinstance(value, dict) and value.keys() <= {'enabled', 'start', 'end'}:
         return normalize_preferences({'quiet_hours': {**before, **value}})['quiet_hours']

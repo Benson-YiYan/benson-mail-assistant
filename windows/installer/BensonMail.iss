@@ -65,6 +65,7 @@ english.DesktopUninstall=Create a desktop shortcut for the uninstaller
 english.StartApp=Create a Start menu entry for Email Assistant
 english.StartUninstall=Create a Start menu entry for the uninstaller
 english.RunApp=Open Email Assistant
+english.OpenName=Open Email Assistant
 english.DeleteInstaller=Delete this installer after closing Setup
 english.DedicatedFolder=Please use a dedicated folder named BensonMail. Browse can select its parent folder.
 chinesesimp.AppName=邮件小秘书
@@ -80,6 +81,7 @@ chinesesimp.DesktopUninstall=创建卸载程序的桌面快捷方式
 chinesesimp.StartApp=创建开始菜单项目
 chinesesimp.StartUninstall=创建卸载程序的开始菜单项目
 chinesesimp.RunApp=打开邮件小秘书
+chinesesimp.OpenName=打开邮件小秘书
 chinesesimp.DeleteInstaller=关闭安装程序后删除此安装程序
 chinesesimp.DedicatedFolder=请使用名为 BensonMail 的专用文件夹。“浏览”可选择它所在的位置。
 english.FolderInUse=The selected folder contains other files. Please choose an empty, dedicated BensonMail folder.
@@ -121,6 +123,7 @@ spanish.DesktopUninstall=Crear un acceso directo al desinstalador en el escritor
 spanish.StartApp=Crear una entrada del Asistente de correo electrónico en Inicio
 spanish.StartUninstall=Crear una entrada del desinstalador en Inicio
 spanish.RunApp=Abrir Asistente de correo electrónico
+spanish.OpenName=Abrir Asistente de correo electrónico
 spanish.DeleteInstaller=Eliminar este instalador al cerrar la instalación
 spanish.DedicatedFolder=Usa una carpeta exclusiva llamada BensonMail. Examinar permite elegir su ubicación.
 spanish.FolderInUse=La carpeta seleccionada contiene otros archivos. Elige una carpeta BensonMail vacía y exclusiva.
@@ -131,21 +134,21 @@ spanish.RuntimeRestart=Microsoft requiere reiniciar Windows para terminar de ins
 spanish.RuntimeProgressTitle=Preparando los componentes necesarios
 spanish.RuntimeProgressDescription=Descargando e instalando los componentes de Microsoft que autorizaste.
 spanish.RuntimeProgressText=Espera. Esto puede tardar varios minutos. Acepta la solicitud de permisos de administrador si aparece.
-english.LanguageChoices=Optional interface languages (download required):
-chinesesimp.LanguageChoices=选择界面语言（需要下载）：
-spanish.LanguageChoices=Idiomas opcionales de la interfaz (requieren descarga):
-english.DownloadChinese=Download Simplified Chinese
-english.DownloadEnglish=Download English
-english.DownloadSpanish=Download Spanish
-chinesesimp.DownloadChinese=下载简体中文
-chinesesimp.DownloadEnglish=下载英文
-chinesesimp.DownloadSpanish=下载西班牙文
-spanish.DownloadChinese=Descargar chino simplificado
-spanish.DownloadEnglish=Descargar inglés
-spanish.DownloadSpanish=Descargar español
-english.LanguageDownloadFailed=The %1 language pack could not be downloaded or verified. Retry now? Cancel keeps the application installed; it will ask to download the missing language when you open it.
-chinesesimp.LanguageDownloadFailed=%1语言包下载或校验失败。是否重试？取消后软件仍已安装，打开时会提示下载缺失的语言。
-spanish.LanguageDownloadFailed=No se pudo descargar o verificar el paquete de idioma %1. ¿Reintentar? Si cancelas, la aplicación seguirá instalada y te pedirá descargar el idioma cuando la abras.
+english.LanguageChoices=Interface languages to install (available offline):
+chinesesimp.LanguageChoices=选择要安装的界面语言（离线可用）：
+spanish.LanguageChoices=Idiomas de la interfaz para instalar (disponibles sin conexión):
+english.DownloadChinese=Install Simplified Chinese
+english.DownloadEnglish=Install English
+english.DownloadSpanish=Install Spanish
+english.DownloadChinglish=Install Chinglish
+chinesesimp.DownloadChinese=安装简体中文
+chinesesimp.DownloadEnglish=安装英文
+chinesesimp.DownloadSpanish=安装西班牙文
+chinesesimp.DownloadChinglish=安装英格力士
+spanish.DownloadChinese=Instalar chino simplificado
+spanish.DownloadEnglish=Instalar inglés
+spanish.DownloadSpanish=Instalar español
+spanish.DownloadChinglish=Instalar Chinglish
 
 english.UpdateCancelled=Update cancelled before installation.
 chinesesimp.UpdateCancelled=已在安装开始前取消更新。
@@ -178,6 +181,7 @@ Name: "startuninstall"; Description: "{cm:StartUninstall}"
 Name: "downloadzh"; Description: "{cm:DownloadChinese}"; GroupDescription: "{cm:LanguageChoices}"; Flags: unchecked
 Name: "downloaden"; Description: "{cm:DownloadEnglish}"; Flags: unchecked
 Name: "downloades"; Description: "{cm:DownloadSpanish}"; Flags: unchecked
+Name: "downloadchinglish"; Description: "{cm:DownloadChinglish}"; Flags: unchecked
 
 [InstallDelete]
 Type: files; Name: "{app}\BensonMail-*.exe"
@@ -187,12 +191,16 @@ Type: files; Name: "{app}\Uninstall-BensonMail-*.exe"
 Source: "prerequisites.ps1"; Flags: dontcopy
 Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "installed.json"; DestDir: "{app}"; DestName: ".benson-installed.json"; Flags: ignoreversion
+Source: "{#PackageDir}\_internal\BensonMailLanguagePacks\zh.json"; DestDir: "{app}\languages"; Flags: ignoreversion; Tasks: downloadzh
+Source: "{#PackageDir}\_internal\BensonMailLanguagePacks\en.json"; DestDir: "{app}\languages"; Flags: ignoreversion; Tasks: downloaden
+Source: "{#PackageDir}\_internal\BensonMailLanguagePacks\es.json"; DestDir: "{app}\languages"; Flags: ignoreversion; Tasks: downloades
+Source: "{#PackageDir}\_internal\BensonMailLanguagePacks\chinglish.json"; DestDir: "{app}\languages"; Flags: ignoreversion; Tasks: downloadchinglish
 
 [Icons]
 Name: "{userdesktop}\{code:ShortcutName|desktopapp}"; Filename: "{app}\BensonMail-{#AppVersion}.exe"; WorkingDir: "{app}"; Tasks: desktopapp
 Name: "{userdesktop}\{code:ShortcutName|desktopuninstall}"; Filename: "{app}\Uninstall-BensonMail-{#AppVersion}.exe"; WorkingDir: "{app}"; Tasks: desktopuninstall
-Name: "{userprograms}\{code:ShortcutName|startapp}"; Filename: "{app}\BensonMail-{#AppVersion}.exe"; WorkingDir: "{app}"; Tasks: startapp
-Name: "{userprograms}\{code:ShortcutName|startuninstall}"; Filename: "{app}\Uninstall-BensonMail-{#AppVersion}.exe"; WorkingDir: "{app}"; Tasks: startuninstall
+Name: "{userprograms}\{cm:AppName}\{code:ShortcutName|startapp}"; Filename: "{app}\BensonMail-{#AppVersion}.exe"; WorkingDir: "{app}"; Tasks: startapp
+Name: "{userprograms}\{cm:AppName}\{code:ShortcutName|startuninstall}"; Filename: "{app}\Uninstall-BensonMail-{#AppVersion}.exe"; WorkingDir: "{app}"; Tasks: startuninstall
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\BensonMail"; ValueType: string; ValueName: "DisplayName"; ValueData: "{cm:AppName}"
@@ -639,6 +647,9 @@ begin
   DesktopApp := False; DesktopUninstall := False; StartApp := False; StartUninstall := False;
   FindPreviousTasks(ExpandConstant('{userdesktop}'), True, DesktopApp, DesktopUninstall);
   FindPreviousTasks(ExpandConstant('{userprograms}'), False, StartApp, StartUninstall);
+  FindPreviousTasks(ExpandConstant('{userprograms}\邮件小秘书'), False, StartApp, StartUninstall);
+  FindPreviousTasks(ExpandConstant('{userprograms}\Email Assistant'), False, StartApp, StartUninstall);
+  FindPreviousTasks(ExpandConstant('{userprograms}\Asistente de correo electrónico'), False, StartApp, StartUninstall);
   Tasks := '';
   if not DesktopApp then Tasks := Tasks + '!';
   Tasks := Tasks + 'desktopapp,';
@@ -660,18 +671,30 @@ end;
 
 procedure ApplyLanguageDefaults;
 var
-  Code, Existing: String;
+  Code: String;
 begin
   if LanguageDefaultsApplied then Exit;
   LanguageDefaultsApplied := True;
-  if ExpandConstant('{param:UPDATE|0}') = '1' then Exit;
   if ExpandConstant('{param:TASKS|__unspecified__}') <> '__unspecified__' then Exit;
   Code := 'en';
   if ActiveLanguage = 'chinesesimp' then Code := 'zh';
   if ActiveLanguage = 'spanish' then Code := 'es';
-  Existing := WizardSelectedTasks(False);
-  if Existing <> '' then Existing := Existing + ',';
-  WizardSelectTasks(Existing + 'download' + Code);
+
+  { Updates refresh every language already installed so old UI text does not linger. }
+  if FileExists(AddBackslash(WizardDirValue) + '.benson-installed.json') then
+  begin
+    if FileExists(AddBackslash(WizardDirValue) + 'languages\zh.json') then
+      WizardSelectTasks('downloadzh');
+    if FileExists(AddBackslash(WizardDirValue) + 'languages\en.json') then
+      WizardSelectTasks('downloaden');
+    if FileExists(AddBackslash(WizardDirValue) + 'languages\es.json') then
+      WizardSelectTasks('downloades');
+    if FileExists(AddBackslash(WizardDirValue) + 'languages\chinglish.json') then
+      WizardSelectTasks('downloadchinglish');
+  end;
+
+  { Always include the language selected in this setup, including a first install. }
+  WizardSelectTasks('download' + Code);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -769,25 +792,6 @@ begin
   end;
 end;
 
-procedure DownloadLanguagePack(const Code: String);
-var
-  ExitCode, Response: Integer;
-  Success: Boolean;
-begin
-  if not WizardIsTaskSelected('download' + Code) then Exit;
-  repeat
-    Log('Downloading selected language pack: ' + Code);
-    Success := Exec(ExpandConstant('{app}\MailWorker.exe'),
-      '--home "' + ExpandConstant('{app}') + '" --download-language ' + Code,
-      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExitCode);
-    Success := Success and (ExitCode = 0) and FileExists(ExpandConstant('{app}\languages\') + Code + '.json');
-    if Success then Exit;
-    Log('Language pack download failed: ' + Code + ', exit code ' + IntToStr(ExitCode));
-    if WizardSilent then Exit;
-    Response := MsgBox(FmtMessage(CustomMessage('LanguageDownloadFailed'), [Code]), mbError, MB_RETRYCANCEL);
-  until Response <> IDRETRY;
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
@@ -800,6 +804,12 @@ begin
     { Clear this application's old choices, including names in the other UI language. }
     RemoveOldShortcuts(ExpandConstant('{userdesktop}'));
     RemoveOldShortcuts(ExpandConstant('{userprograms}'));
+    RemoveOldShortcuts(ExpandConstant('{userprograms}\邮件小秘书'));
+    RemoveOldShortcuts(ExpandConstant('{userprograms}\Email Assistant'));
+    RemoveOldShortcuts(ExpandConstant('{userprograms}\Asistente de correo electrónico'));
+    RemoveDir(ExpandConstant('{userprograms}\邮件小秘书'));
+    RemoveDir(ExpandConstant('{userprograms}\Email Assistant'));
+    RemoveDir(ExpandConstant('{userprograms}\Asistente de correo electrónico'));
   end;
   if CurStep = ssPostInstall then
   begin
@@ -811,9 +821,6 @@ begin
       SaveStringToFile(ExpandConstant('{app}\installed-language.txt'), 'es', False)
     else
       SaveStringToFile(ExpandConstant('{app}\installed-language.txt'), 'en', False);
-    DownloadLanguagePack('zh');
-    DownloadLanguagePack('en');
-    DownloadLanguagePack('es');
   end;
   if (CurStep = ssPostInstall) and (ExpandConstant('{param:UPDATE|0}') = '1') then
   begin
@@ -835,9 +842,11 @@ begin
   if (Param = 'desktopapp') or (Param = 'desktopuninstall') then
     Directory := ExpandConstant('{userdesktop}')
   else
-    Directory := ExpandConstant('{userprograms}');
+    Directory := ExpandConstant('{userprograms}\{cm:AppName}');
   if (Param = 'desktopuninstall') or (Param = 'startuninstall') then
     LabelText := CustomMessage('UninstallName')
+  else if Param = 'startapp' then
+    LabelText := CustomMessage('OpenName')
   else
     LabelText := CustomMessage('AppName');
   Number := 1;

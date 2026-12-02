@@ -4,6 +4,7 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -112,20 +113,50 @@ def create_desktop_shortcut(launcher, previous=None, desktop=None):
     return create_shortcut(launcher, '邮件小秘书', desktop, previous)
 
 
-def matching_uninstaller(launcher):
-    """Never pair a versioned app with an uninstaller from a different release."""
-    import re
-    launcher = Path(launcher).resolve()
+def _uninstaller_path(launcher):
     match = re.fullmatch(r'BensonMail-(\d{12})\.exe', launcher.name, re.IGNORECASE)
     name = 'Uninstall-BensonMail-' + match.group(1) + '.exe' if match else 'Uninstall.exe'
-    target = launcher.parent / name
+    return launcher.parent / name
+
+
+def matching_uninstaller(launcher):
+    """Never pair a versioned app with an uninstaller from a different release."""
+    target = _uninstaller_path(Path(launcher).resolve())
     if not target.is_file():
         raise FileNotFoundError('找不到此版本的邮件小秘书卸载程序')
     return target
 
 
+def _owned_shortcuts(folder, label, target, previous):
+    """List only product-named links to this or the recorded previous executable."""
+    import pythoncom
+    from win32com.shell import shell
+    name = re.compile(re.escape(label) + r'(?: \(\d+\))?\.lnk', re.IGNORECASE)
+    targets = {target.resolve()}
+    if previous is not None:
+        targets.add(previous.resolve())
+    owned = []
+    pythoncom.CoInitialize()
+    try:
+        for path in folder.glob('*.lnk'):
+            if not name.fullmatch(path.name) or path.is_symlink() or not path.is_file():
+                continue
+            try:
+                link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER,
+                                                   shell.IID_IShellLink)
+                link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
+                raw = link.GetPath(shell.SLGP_RAWPATH)[0]
+                if raw and Path(raw).is_absolute() and Path(raw).resolve() in targets:
+                    owned.append(path)
+            except (pythoncom.com_error, OSError, ValueError):
+                continue
+    finally:
+        pythoncom.CoUninitialize()
+    return owned
+
+
 def ensure_portable_shortcuts(launcher, marker, desktop=None, programs=None):
-    """Migrate legacy portable installs once. Installed editions use installer choices."""
+    """Group portable Start shortcuts. Installed editions use installer choices."""
     launcher = Path(launcher).resolve()
     if (launcher.parent / '.benson-installed.json').is_file():
         return False
@@ -134,25 +165,43 @@ def ensure_portable_shortcuts(launcher, marker, desktop=None, programs=None):
         recorded = json.loads(marker.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         recorded = {}
-    if recorded.get('schema') == 2 and recorded.get('launcher') == str(launcher):
+    schema = recorded.get('schema') if isinstance(recorded, dict) else None
+    previous = recorded.get('launcher') if isinstance(recorded, dict) else None
+    previous = Path(previous) if isinstance(previous, str) and previous else None
+    if previous is not None:
+        if previous.is_absolute() and re.fullmatch(r'BensonMail(?:-\d{12})?\.exe', previous.name, re.IGNORECASE):
+            previous = previous.resolve()
+        else:
+            previous = None
+    if schema == 3 and previous == launcher:
         return False  # A user deleting a shortcut must not cause it to reappear.
     require_windows()
     from win32com.shell import shell, shellcon
     desktop = Path(desktop or shell.SHGetFolderPath(0, shellcon.CSIDL_DESKTOPDIRECTORY, None, 0))
     programs = Path(programs or shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0))
-    previous = recorded.get('launcher')
-    old_uninstaller = None
-    if previous:
-        import re
-        match = re.fullmatch(r'BensonMail-(\d{12})\.exe', Path(previous).name, re.IGNORECASE)
-        old_uninstaller = Path(previous).parent / ('Uninstall-BensonMail-' + match.group(1) + '.exe' if match else 'Uninstall.exe')
-    uninstaller = matching_uninstaller(launcher)
-    created = []
-    for place in (desktop, programs):
-        created.append(str(create_shortcut(launcher, '邮件小秘书', place, previous)))
-        created.append(str(create_shortcut(uninstaller, '卸载邮件小秘书', place, old_uninstaller)))
+    group = programs / '邮件小秘书'
+    if group.is_symlink() or group.is_junction():
+        raise OSError('邮件小秘书的开始菜单文件夹不能是链接。')
+    items = ((launcher, '邮件小秘书', previous),
+             (matching_uninstaller(launcher), '卸载邮件小秘书', _uninstaller_path(previous) if previous else None))
+    links = []
+    for target, label, old_target in items:
+        if schema == 2 and previous == launcher:
+            links.extend(_owned_shortcuts(desktop, label, target, old_target))
+        else:
+            links.append(create_shortcut(target, label, desktop, old_target))
+    for target, label, old_target in items:
+        flat = _owned_shortcuts(programs, label, target, old_target)
+        grouped = _owned_shortcuts(group, label, target, old_target)
+        # A known portable install with no remaining link for this item may
+        # have had it removed by the user. Only create defaults on first setup.
+        if schema in (2, 3) and not (flat or grouped):
+            continue
+        links.append(create_shortcut(target, label, group, old_target))
+        for path in flat:
+            path.unlink(missing_ok=True)
     from .core import save_json
-    save_json(marker, {'schema': 2, 'launcher': str(launcher), 'links': created})
+    save_json(marker, {'schema': 3, 'launcher': str(launcher), 'links': [str(link) for link in links]})
     return True
 
 

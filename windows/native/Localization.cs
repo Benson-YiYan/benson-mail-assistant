@@ -93,16 +93,6 @@ internal static class L
             }
             return true;
         } catch { }
-        // Chinglish ships in the app so the experimental interface works offline
-        // before its optional data-only pack has been published.
-        if (code == "chinglish" && fallbackExact.TryGetValue(code, out var labels)) {
-            if (activate) {
-                exact.Clear(); templates.Clear();
-                foreach (var pair in labels) exact[pair.Key] = pair.Value;
-                templates.AddRange(fallbackTemplates[code]); Code = code;
-            }
-            return true;
-        }
         return false;
     }
     internal static void Initialize()

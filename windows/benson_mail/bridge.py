@@ -780,7 +780,12 @@ def run(launcher=None, fixture=None):
             try: record_diagnostic(controller.root, command, error)
             except Exception: pass
             detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else f'{type(error).__name__}：操作失败，请检查设置与文件权限。'
-            emit({'id': request.get('id'), 'ok': False, 'error': detail})
+            response = {'id': request.get('id'), 'ok': False, 'error': detail}
+            if command == 'download_language':
+                from .language_packs import LanguagePackError
+                if isinstance(error, LanguagePackError):
+                    response['error_code'] = error.error_code
+            emit(response)
 
     def generate(request, command, data, key):
         try:

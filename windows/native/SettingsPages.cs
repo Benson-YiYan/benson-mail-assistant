@@ -74,6 +74,7 @@ sealed partial class MainWindow
             ["seconds"] = interval.Text,
             ["mail_policy"] = new { mode = senderPolicyMode.SelectedIndex == 1 ? "whitelist" : "blacklist",
                 addresses = senderPolicyAddressValues.ToArray(), skip_spam = senderPolicySpam.IsOn,
+                save_blocked_original = senderPolicyOriginalReport.IsChecked == true,
                 spam_folders = senderPolicySpamFolderValues.Where(senderPolicySpamFolderEnabled.Contains).ToArray(),
                 spam_folder_options = senderPolicySpamFolderValues.ToArray() }
         };
@@ -125,6 +126,8 @@ sealed partial class MainWindow
         foreach (var combo in new[] { mailProvider, mailSecurity, mailAuth, oauthModeChoice, mailProxy.Mode, provider, senderPolicyMode, languageChoice })
             combo.SelectionChanged += (_, _) => RefreshSettingsDirty();
         foreach (var toggle in new[] { startup, notificationsSetting, quietEnabled, senderPolicySpam, chatEnterToSendSetting, readAllMail, gmailAiConsent, agentAutoWeb }) toggle.Toggled += (_, _) => RefreshSettingsDirty();
+        senderPolicyOriginalReport.Checked += (_, _) => RefreshSettingsDirty();
+        senderPolicyOriginalReport.Unchecked += (_, _) => RefreshSettingsDirty();
     }
     async Task LoadPageDraft(string page)
     {
@@ -160,9 +163,19 @@ sealed partial class MainWindow
     async Task SaveSettingsPage(string page)
     {
         var host = settingsPageHosts[page];
+        var resumeMonitoring = false;
         host.IsEnabled = false; navigation.IsEnabled = false;
         try {
             var values = SettingsValues(page);
+            if (page == "mail") {
+                var current = await bridge.Call("config");
+                resumeMonitoring = current.TryGetProperty("running", out var active) && active.GetBoolean();
+                if (resumeMonitoring) {
+                    detail.Text = L.T("正在暂停监听…");
+                    await Call("pause");
+                    running = false;
+                }
+            }
             if (page == "general") {
                 await bridge.Call("validate_settings_page", new { page, values });
                 var code = L.LanguageAt(languageChoice.SelectedIndex);
@@ -178,7 +191,19 @@ sealed partial class MainWindow
             }
             detail.Text = L.T("本页设置已保存。");
         }
-        finally { host.IsEnabled = true; navigation.IsEnabled = true; }
+        finally {
+            if (resumeMonitoring) {
+                detail.Text = L.T("正在恢复监听…");
+                try {
+                    await Call("start");
+                    running = true; status.Text = L.T("运行中");
+                    toggle.Content = L.T("暂停监听");
+                } catch (Exception error) {
+                    detail.Text = L.T(error.Message);
+                }
+            }
+            host.IsEnabled = true; navigation.IsEnabled = true;
+        }
     }
     async Task<bool> ConfirmLeaveSettings(string page)
     {

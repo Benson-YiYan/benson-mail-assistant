@@ -13,8 +13,20 @@ struct WorkspaceNavigationRow: View {
     // language itself, rather than relying on its parent's body being rebuilt.
     @ObservedObject private var language = AppLanguage.shared
     let page: WorkspacePage
+    let selected: Bool
     var body: some View {
-        Label(page.title, systemImage: page.icon)
+        Label {
+            Text(page.title).fontWeight(selected ? .semibold : .regular)
+        } icon: {
+            Image(systemName: page.icon)
+                .foregroundStyle(selected ? Color.blue : Color.secondary)
+                .frame(width: 20)
+        }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(selected ? Color.blue.opacity(0.18) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6))
             .id(page.id + ":" + language.code)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(page.title)
@@ -25,11 +37,19 @@ struct WorkspaceNavigationRow: View {
 struct WorkspaceNavigationList: View {
     @Binding var selection: WorkspacePage?
     var body: some View {
-        List(selection: $selection) {
-            ForEach(WorkspacePage.allCases) { page in
-                WorkspaceNavigationRow(page: page).tag(page)
+        ScrollView {
+            VStack(spacing: 3) {
+                ForEach(WorkspacePage.allCases) { page in
+                    Button { selection = page } label: {
+                        WorkspaceNavigationRow(page: page, selected: selection == page)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == page ? .isSelected : [])
+                }
             }
-        }.listStyle(.sidebar)
+            .padding(.horizontal, 8)
+            .padding(.top, 8)
+        }
     }
 }
 

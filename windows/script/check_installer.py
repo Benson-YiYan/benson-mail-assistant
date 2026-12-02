@@ -18,6 +18,7 @@ from benson_mail.uninstall import cleanup_installation, remove_shortcuts
 
 REGISTRATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BensonMail"
 TASKS = ("desktopapp", "desktopuninstall", "startapp", "startuninstall")
+PACK_TASKS = ("downloadzh", "downloaden", "downloades", "downloadchinglish")
 
 
 def registration():
@@ -95,13 +96,20 @@ def main():
     places = (desktop, programs)
     def shortcut_paths(language):
         name, uninstall = ('邮件小秘书', '卸载邮件小秘书') if language == 'chinesesimp' else ('Asistente de correo electrónico', 'Desinstalar Asistente de correo electrónico') if language == 'spanish' else ('Email Assistant', 'Uninstall Email Assistant')
+        launch = ('打开邮件小秘书' if language == 'chinesesimp' else
+                  'Abrir Asistente de correo electrónico' if language == 'spanish' else 'Open Email Assistant')
         return {
             'desktopapp': desktop / (name + '.lnk'),
             'desktopuninstall': desktop / (uninstall + '.lnk'),
-            'startapp': programs / (name + '.lnk'),
-            'startuninstall': programs / (uninstall + '.lnk'),
+            'startapp': programs / name / (launch + '.lnk'),
+            'startuninstall': programs / name / (uninstall + '.lnk'),
         }
     all_links = {*shortcut_paths('english').values(), *shortcut_paths('chinesesimp').values(), *shortcut_paths('spanish').values()}
+    groups = {path.parent for path in all_links if path.parent != desktop}
+    old_links = {programs / label for label in (
+        '邮件小秘书.lnk', '卸载邮件小秘书.lnk', 'Email Assistant.lnk', 'Uninstall Email Assistant.lnk',
+        'Asistente de correo electrónico.lnk', 'Desinstalar Asistente de correo electrónico.lnk')}
+    all_links |= old_links
     assert registration() is None, "Use a disposable runner without an existing Mail Secretary installation"
     assert not platform.has_autostart(), "Use a runner without a real Mail Secretary startup entry"
     assert not any(path.exists() for path in all_links), "Existing user shortcuts must be left untouched"
@@ -112,14 +120,16 @@ def main():
     program = fixture / "BensonMail"
     try:
         selections = [TASKS, *((task,) for task in TASKS), ()]
-        for number, selected in enumerate(selections):
+        pack_selections = [PACK_TASKS, *((task,) for task in PACK_TASKS), ()]
+        for number, (selected, selected_packs) in enumerate(zip(selections, pack_selections)):
             label = "all" if len(selected) == 4 else selected[0] if selected else "none"
             language = "chinesesimp" if number == 0 else "spanish" if number == 2 else "english"
             links = shortcut_paths(language)
             log = evidence / f"installer-{label}.log"
             process = subprocess.run([
                 str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
-                "/LANG=" + language, "/DIR=" + str(program), "/TASKS=" + ",".join(task if task in selected else "!" + task for task in TASKS),
+                "/LANG=" + language, "/DIR=" + str(program),
+                "/TASKS=" + ",".join(task if task in selected + selected_packs else "!" + task for task in TASKS + PACK_TASKS),
                 "/LOG=" + str(log),
             ], cwd=tempfile.gettempdir(), timeout=180)
             assert process.returncode == 0, f"Installer failed for {label}: {process.returncode}"
@@ -127,6 +137,15 @@ def main():
             uninstaller = program / f"Uninstall-BensonMail-{version}.exe"
             assert launcher.is_file() and uninstaller.is_file() and (program / "MailWorker.exe").is_file()
             assert (program / "_internal").is_dir()
+            for task in PACK_TASKS:
+                code = task.removeprefix("download")
+                bundled = program / "_internal" / "BensonMailLanguagePacks" / f"{code}.json"
+                installed_pack = program / "languages" / f"{code}.json"
+                catalog = json.loads(bundled.read_bytes())
+                assert (catalog["platform"], catalog["language"]) == ("windows", code), bundled
+                assert installed_pack.is_file() == (task in selected_packs), f"{label}: wrong installed language {code}"
+                if task in selected_packs:
+                    assert installed_pack.read_bytes() == bundled.read_bytes()
             marker = json.loads((program / ".benson-installed.json").read_text(encoding="utf-8-sig"))
             assert marker.get("installed") is True
             installed = registration()
@@ -142,7 +161,7 @@ def main():
             for task, path in links.items():
                 assert path.is_file() == (task in selected), f"First start overrode selected task {task}"
             cases.append({"tasks": list(selected), "language": language, "installed": True, "shortcuts": True,
-                          "first_start_preserves_choices": True})
+                          "first_start_preserves_choices": True, "languages_installed": list(selected_packs)})
             if number == 1:
                 ready = fixture / "exit-pipe-parent.ready"
                 ack = fixture / "exit-pipe-client.result"
@@ -158,7 +177,7 @@ def main():
                 finally:
                     if parent.poll() is None:
                         parent.terminate(); parent.wait(timeout=15)
-            if number in (1, len(selections) - 1):
+            if number in (0, len(selections) - 1):
                 # A real executable from the installed product holds the application's mutex.
                 # Setup must wait for it, preserve selections and keep the same directory.
                 # Installer updates must leave existing configuration and generated reports byte-for-byte intact.
@@ -170,7 +189,16 @@ def main():
                 report_fixture.parent.mkdir(exist_ok=True)
                 preserved_report = b"Synthetic existing report to retain"
                 report_fixture.write_bytes(preserved_report)
+                refreshed_pack = program / "languages" / "chinglish.json"
+                bundled_pack = program / "_internal" / "BensonMailLanguagePacks" / "chinglish.json"
+                if number == 0:
+                    refreshed_pack.write_text('{"old": true}', encoding="utf-8")
                 ready = fixture / f"update-parent-{number}.ready"
+                if number == 0:
+                    # Simulate the previous installer, which wrote the launcher
+                    # and uninstaller directly into Programs.
+                    links["startapp"].rename(programs / "邮件小秘书.lnk")
+                    links["startuninstall"].rename(programs / "卸载邮件小秘书.lnk")
                 parent = subprocess.Popen([str(launcher), "--update-handoff-test", str(ready)],
                     cwd=tempfile.gettempdir(), creationflags=subprocess.CREATE_NO_WINDOW)
                 try:
@@ -187,8 +215,13 @@ def main():
                     assert Path(registration()["InstallLocation"]).resolve() == program.resolve()
                     for task, path in links.items():
                         assert path.is_file() == (task in selected), f"Update changed shortcut selection: {task}"
+                    assert not (programs / "邮件小秘书.lnk").exists()
+                    assert not (programs / "卸载邮件小秘书.lnk").exists()
                     assert config_fixture.read_bytes() == preserved_config, "Update changed saved configuration"
                     assert report_fixture.read_bytes() == preserved_report, "Update changed existing reports"
+                    if number == 0:
+                        assert refreshed_pack.read_bytes() == bundled_pack.read_bytes(), \
+                            "Update did not refresh an installed optional language"
                     checks.append(f"In-app update preserves configuration and generated report bytes for {label} choices")
                     checks.append(f"In-app update waits for native parent/mutex, preserves installation directory and {label} shortcut choices")
                 finally:
@@ -197,15 +230,22 @@ def main():
             if number == 0:
                 # Reinstall into the same directory with all four choices cancelled,
                 # including a language change: old Chinese links must disappear.
+                unrelated_target = fixture / "Other.exe"
+                unrelated_target.write_bytes(b"not part of Mail Assistant")
+                unrelated_link = platform.create_shortcut(unrelated_target, "邮件小秘书", programs)
                 reinstall = subprocess.run([
                     str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
                     "/LANG=english", "/DIR=" + str(program), "/TASKS=" + ",".join("!" + task for task in TASKS),
                     "/LOG=" + str(evidence / "installer-reinstall-none.log"),
                 ], cwd=tempfile.gettempdir(), timeout=180)
                 assert reinstall.returncode == 0
-                assert not any(path.exists() for path in all_links), f"Reinstall kept shortcuts cancelled by user: {[str(path) for path in all_links if path.exists()]}"
+                assert not any(path.exists() for path in all_links - {unrelated_link}), f"Reinstall kept shortcuts cancelled by user: {[str(path) for path in all_links - {unrelated_link} if path.exists()]}"
                 run_first_start_worker(program, fixture)
-                assert not any(path.exists() for path in all_links)
+                assert not any(path.exists() for path in all_links - {unrelated_link})
+                inspect_link(unrelated_link, unrelated_target)
+                unrelated_link.unlink()
+                assert all((program / "languages" / (task.removeprefix("download") + ".json")).is_file()
+                           for task in PACK_TASKS), "Reinstall removed an already installed language"
                 checks.append("Reinstall with every choice cancelled removes old shortcuts across UI languages")
             data = fixture / "user-data"
             data.mkdir(exist_ok=True)
@@ -232,10 +272,13 @@ def main():
             assert not program.exists() and not data.exists()
             assert registration() is None
             assert not any(path.exists() for path in all_links)
+            assert not any(group.exists() for group in groups), "Empty Start menu application groups should be removed"
             assert all(place.is_dir() for place in places), "Shared Desktop/Programs folders must remain"
         checks += [
             "Silent installer installs its versioned app, uninstaller, worker and ownership marker",
             "All four Desktop/Start menu choices tested independently, together and all disabled",
+            "Only selected languages are installed; all four are available from the offline payload",
+            "Legacy Start menu entries migrate into a shared application group; unrelated shortcuts are kept",
             "Created shortcuts resolve to matching versioned executables with no arguments and correct working directory",
             "Actual packaged first start honors installer choices without recreating unselected shortcuts",
             "Installed Apps registration contains matching install location, version and native uninstall command",

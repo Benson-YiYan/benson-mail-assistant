@@ -436,6 +436,33 @@ class AssistantToolTests(unittest.TestCase):
         self.assertEqual(Path(tools.existing_history_report(self.root,incoming)),self.report)
         incoming['body']='Different source body with same subject and timestamp'
         self.assertIsNone(tools.existing_history_report(self.root,incoming))
+
+    def test_blocked_original_reports_do_not_complete_history_dedup(self):
+        from datetime import datetime, timezone
+        from email.message import EmailMessage
+
+        profile={'account':'owner@example.invalid','host':'imap.example.invalid'}
+        from benson_mail.mailbox_config import mailbox_id
+        identifier=mailbox_id(profile)
+        blocked=dict(self.mail, uid='8', uidvalidity='12', mailbox_key=identifier,
+                     received='2026-10-01T10:00:00+08:00')
+        incoming=dict(blocked, historical=True)
+        client=self.mailbox()
+        with patch.object(tools,'_mailbox',return_value=(identifier,client)):
+            for marker in ({'report_type':'blocked_original'}, {}):
+                client.uid.side_effect=[
+                    ('OK',[b'8']),
+                    ('OK',[(b'8 (UID 8 INTERNALDATE "01-Oct-2026 10:00:00 +0000" BODY[HEADER.FIELDS (SUBJECT FROM DATE)] {42}',
+                            b'Subject: Question\r\nFrom: Sender <sender@example.invalid>\r\n\r\n')]),
+                ]
+                metadata={**blocked, **marker}
+                self.report.write_text('## Blocked email original\n\nOriginal body',encoding='utf-8')
+                self.report.with_suffix('.mail.json').write_text(json.dumps(metadata))
+                tools._SOURCE_INDEX.clear()
+                self.assertIsNone(tools.existing_history_report(self.root,incoming))
+                preview=tools.history_preview(self.root,{'from':'2026-10-01','to':'2026-10-10'})
+                self.assertEqual(preview['already_summarized'],0)
+                self.assertEqual([row['uid'] for row in preview['messages']],[8])
     def test_history_uidvalidity_change_cannot_queue_old_messages(self):
         client=self.mailbox()
         with patch.object(tools,'_mailbox',return_value=('fixture',client)):

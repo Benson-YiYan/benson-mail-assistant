@@ -165,7 +165,8 @@ def remove_shortcuts(folder, places=None):
                     link.unlink()
                     removed_parents.add(link.parent)
             for parent in sorted(removed_parents, key=lambda p: len(p.parts), reverse=True):
-                if parent != root and parent.name in ('邮件小秘书', 'BensonMail', 'Mail Secretary'):
+                if parent != root and parent.name in ('邮件小秘书', 'Email Assistant', 'Asistente de correo electrónico',
+                                                       'BensonMail', 'Mail Secretary'):
                     try:
                         parent.rmdir()
                     except OSError:

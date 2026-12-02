@@ -247,10 +247,10 @@ sealed partial class MainWindow : Window
         BorderThickness = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
     readonly List<(string source, TextBlock label)> navigationLabels = new();
     readonly Grid pages = new() { Padding = new Thickness(24, 12, 24, 20) };
-    readonly Grid reportPage = new() { RowSpacing = 16 };
+    readonly Grid reportPage = new() { RowSpacing = 12 };
     readonly Grid mailPage = new();
     readonly Grid aiPage = new();
-    readonly TextBlock pageTitle = new() { Text = L.T("邮件报告"), FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+    readonly TextBlock pageTitle = new() { Text = L.T("邮件报告"), FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     readonly TextBlock reportCount = new() { Opacity = .65, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock status = new() { Text = L.T("已暂停"), FontSize = 23, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     readonly TextBlock detail = new() { Text = L.T("正在加载设置…"), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
@@ -498,7 +498,7 @@ sealed partial class MainWindow : Window
     static Border Card(UIElement content, double padding = 18, bool userMessage = false)
     {
         var card = new Border { Child = content, Padding = new Thickness(padding),
-            CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+            CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1) };
         void Update()
         {
             var dark = card.ActualTheme == ElementTheme.Dark;
@@ -537,10 +537,8 @@ sealed partial class MainWindow : Window
         void NavigationColors()
         {
             var dark = navigation.ActualTheme == ElementTheme.Dark;
-            var fill = new SolidColorBrush(Windows.UI.Color.FromArgb(dark ? (byte)22 : (byte)13,
-                dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0));
-            var hover = new SolidColorBrush(Windows.UI.Color.FromArgb(dark ? (byte)30 : (byte)20,
-                dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0));
+            var fill = new SolidColorBrush(Windows.UI.Color.FromArgb(dark ? (byte)38 : (byte)22, 0, 95, 184));
+            var hover = new SolidColorBrush(Windows.UI.Color.FromArgb(dark ? (byte)26 : (byte)15, 0, 95, 184));
             foreach (var key in new[] { "ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed" })
                 navigation.Resources[key] = Desktop.HighContrast
                     ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 95, 184)) : fill;
@@ -570,36 +568,53 @@ sealed partial class MainWindow : Window
             Directory.CreateDirectory(path); Open(path);
         }), Action(L.T("使用指南"), OpenQuickStartGuide), Action(L.T("退出邮件小秘书"), Exit), Note(L.T("无新邮件，不调用 AI。")));
         navigation.SelectionChanged += async (_, _) => { if (initialized) await Guard(() => NavigateSettings(navigation.SelectedIndex)); else if (navigation.SelectedIndex >= 0) { currentPageIndex = navigation.SelectedIndex; ShowPage(currentPageIndex); } };
-        var sidebar = new Grid { Padding = new Thickness(12, 12, 12, 16), RowSpacing = 24 };
+        var sidebar = new Grid { Padding = new Thickness(12, 12, 12, 16), RowSpacing = 16 };
         sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sidebar.Children.Add(brand);
         Grid.SetRow(navigation, 1); sidebar.Children.Add(navigation);
         Grid.SetRow(footer, 2); sidebar.Children.Add(footer);
-        var shell = new Grid { RowSpacing = 16 };
+        var shell = new Grid { RowSpacing = 12 };
         shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         shell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         shell.Children.Add(pageTitle);
-        status.FontSize = 16;
+        status.FontSize = 14;
         detail.FontSize = 12; detail.Opacity = .7;
         var service = new Grid { ColumnSpacing = 16 };
         service.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         service.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        service.Children.Add(Stack(status, detail, migrationWarning));
+        var serviceText = Stack(status, detail, migrationWarning);
+        serviceText.Spacing = 3;
+        service.Children.Add(serviceText);
         toggle.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         var serviceActions = Row(toggle, notificationToggle, check); serviceActions.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(serviceActions, 1); service.Children.Add(serviceActions);
-        var serviceCard = Card(service, 16); Grid.SetRow(serviceCard, 1); shell.Children.Add(serviceCard);
+        Grid.SetRow(service, 1); shell.Children.Add(service);
         Grid.SetRow(pages, 2); shell.Children.Add(pages);
         pages.Padding = new Thickness(0);
         pages.Children.Add(reportPage); pages.Children.Add(mailPage); pages.Children.Add(aiPage); pages.Children.Add(generalPage); pages.Children.Add(mailAgentPage);
         BuildMailAgent();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(188) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        layout.Children.Add(sidebar);
-        var main = new Border { Child = shell, Padding = new Thickness(28, 16, 24, 20) };
+        var sidebarSurface = new Border { Child = sidebar, BorderThickness = new Thickness(0, 0, 1, 0) };
+        void UpdateSidebarSurface()
+        {
+            if (Desktop.HighContrast) {
+                sidebarSurface.Background = null;
+                sidebarSurface.BorderBrush = null;
+                return;
+            }
+            var dark = sidebarSurface.ActualTheme == ElementTheme.Dark;
+            sidebarSurface.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(dark ? (byte)13 : (byte)76, 255, 255, 255));
+            sidebarSurface.BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(dark ? (byte)22 : (byte)16,
+                dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0));
+        }
+        sidebarSurface.Loaded += (_, _) => UpdateSidebarSurface();
+        sidebarSurface.ActualThemeChanged += (_, _) => UpdateSidebarSurface();
+        layout.Children.Add(sidebarSurface);
+        var main = new Border { Child = shell, Padding = new Thickness(20, 16, 20, 16) };
         Grid.SetColumn(main, 1); layout.Children.Add(main);
         provider.Items.Add(L.T("API · 无需安装 Codex")); provider.Items.Add(L.T("Codex · 已安装并登录")); provider.Items.Add(L.T("DeepSeek Harness · 使用已安装的应用"));
         provider.SelectionChanged += (_, _) => {
@@ -722,7 +737,7 @@ sealed partial class MainWindow : Window
             { search.Text = sender.Text = ""; from.Date = to.Date = null; attachment.SelectedIndex = 0; await Refresh(); }),
             reportCount)) };
         dates.Width = 600;
-        var toolbar = new Grid { ColumnSpacing = 8 };
+        var toolbar = new Grid { ColumnSpacing = 6 };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -753,8 +768,8 @@ sealed partial class MainWindow : Window
             if (initialized) await Guard(async () => { await bridge.Call("report_view", new { report_tree = false }); });
         };
         pane.Children.Add(toolbar);
-        var reading = new Grid { ColumnSpacing = 12 };
-        reading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
+        var reading = new Grid { ColumnSpacing = 10 };
+        reading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
         reading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         reports.BorderThickness = new Thickness(0);
         reportTreeUp = Action(L.T("上一级"), () => {
@@ -776,18 +791,21 @@ sealed partial class MainWindow : Window
         reportBrowser.Children.Add(Stack(reportPathScroll, reportFolderHeader));
         Grid.SetRow(reports, 1); reportBrowser.Children.Add(reports);
         Grid.SetRow(reportFolderScroll, 1); reportBrowser.Children.Add(reportFolderScroll);
-        reading.Children.Add(Card(reportBrowser, 4));
+        reading.Children.Add(Card(reportBrowser, 6));
         RenderReportRows();
-        var article = new Grid { RowSpacing = 12 };
+        var article = new Grid { RowSpacing = 8 };
         article.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         article.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        article.Children.Add(Stack(Heading(L.T("邮件报告")), Row(Action(L.T("打开报告"), () =>
-            { if (SelectedReport is Report report) Open(report.path); return Task.CompletedTask; }), retryReport, Action(L.T("回复"), ReplyDraft), Action(L.T("原文"), ShowOriginalMail), Action(L.T("复制原文"), CopyOriginalMail), conversationProgress)));
+        var articleTools = Stack(Heading(L.T("邮件报告")), Row(Action(L.T("打开报告"), () =>
+            { if (SelectedReport is Report report) Open(report.path); return Task.CompletedTask; }), retryReport, Action(L.T("回复"), ReplyDraft), Action(L.T("原文"), ShowOriginalMail), Action(L.T("复制原文"), CopyOriginalMail), conversationProgress));
+        articleTools.Spacing = 6;
+        article.Children.Add(articleTools);
         preview.BorderThickness = new Thickness(0);
         preview.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         preview.FontSize = 14;
+        preview.ContentPadding = new Thickness(0);
         var conversation = BuildReportConversation(); Grid.SetRow(conversation, 1); article.Children.Add(conversation);
-        var articleCard = Card(article); Grid.SetColumn(articleCard, 1); reading.Children.Add(articleCard);
+        var articleCard = Card(article, 12); Grid.SetColumn(articleCard, 1); reading.Children.Add(articleCard);
         Grid.SetRow(reading, 1); pane.Children.Add(reading);
         ScrollViewer.SetVerticalScrollBarVisibility(preview, ScrollBarVisibility.Auto);
         reports.SelectionChanged += async (_, _) => await Guard(async () =>
@@ -1967,9 +1985,9 @@ sealed partial class MainWindow : Window
     {
         if (L.TryLoad(code)) return true;
         var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
-            Title = L.Bootstrap("下载语言包", "Download language pack", "Descargar paquete de idioma"),
-            Content = L.Bootstrap("你没有下载这个语言，是否现在下载？", "You have not downloaded this language. Download it now?", "No has descargado este idioma. ¿Quieres descargarlo ahora?"),
-            PrimaryButtonText = L.Bootstrap("下载", "Download", "Descargar"), CloseButtonText = L.Bootstrap("取消", "Cancel", "Cancelar"), DefaultButton = ContentDialogButton.Primary };
+            Title = L.Bootstrap("安装语言包", "Install language pack", "Instalar paquete de idioma"),
+            Content = L.Bootstrap("尚未安装这个语言，是否现在安装？", "This language is not installed. Install it now?", "Este idioma no está instalado. ¿Quieres instalarlo ahora?"),
+            PrimaryButtonText = L.Bootstrap("安装", "Install", "Instalar"), CloseButtonText = L.Bootstrap("取消", "Cancel", "Cancelar"), DefaultButton = ContentDialogButton.Primary };
         var decision = testResult != null && languagePromptFixture != null
             ? await languagePromptFixture(dialog) : await dialog.ShowAsync();
         if (decision != ContentDialogResult.Primary) return false;
@@ -1977,13 +1995,13 @@ sealed partial class MainWindow : Window
         try {
             while (true) {
                 try {
-                    detail.Text = L.Bootstrap("正在下载语言包…", "Downloading language pack…", "Descargando paquete de idioma…");
+                    detail.Text = L.Bootstrap("正在安装语言包…", "Installing language pack…", "Instalando paquete de idioma…");
                     await bridge.Call("download_language", new { code });
                     if (!L.TryLoad(code)) throw new IOException(L.Bootstrap("语言包校验失败，请重试。", "Language pack verification failed. Please retry.", "No se pudo verificar el paquete de idioma. Inténtalo de nuevo."));
                     return true;
                 } catch (Exception error) {
                     var retry = new ContentDialog { XamlRoot = layout.XamlRoot,
-                        Title = L.Bootstrap("语言包下载失败", "Language download failed", "Error al descargar el idioma"),
+                        Title = L.Bootstrap("语言包安装失败", "Language installation failed", "Error al instalar el idioma"),
                         Content = error.Message, PrimaryButtonText = L.Bootstrap("重试", "Retry", "Reintentar"),
                         CloseButtonText = L.Bootstrap("取消", "Cancel", "Cancelar"), DefaultButton = ContentDialogButton.Primary };
                     if (await retry.ShowAsync() != ContentDialogResult.Primary) return false;
@@ -2466,7 +2484,7 @@ sealed partial class MainWindow : Window
             var promptCount = 0;
             languagePromptFixture = dialog => {
                 promptCount++;
-                Check(dialog.Content?.ToString() == "你没有下载这个语言，是否现在下载？", "Missing language presents the requested download confirmation");
+                Check(dialog.Content?.ToString() == "尚未安装这个语言，是否现在安装？", "Missing language presents the requested installation confirmation");
                 return Task.FromResult(ContentDialogResult.None);
             };
             try { await ChangeLanguage("not-installed-fixture"); }

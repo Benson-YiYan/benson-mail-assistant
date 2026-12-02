@@ -6,7 +6,7 @@ Each new email becomes six useful sections: **notice, sender, summary, actions, 
 
 ## Install
 
-Requires **Windows 10 / 11, x64**. Download `BensonMail-Windows-x64-Setup-<version>.exe` from [GitHub Releases](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest), run it, choose the installation folder and shortcuts, then open the app. The final page can optionally delete the downloaded installer after it closes.
+Requires **Windows 10 / 11, x64**. Download `BensonMail-Windows-x64-Setup-<version>.exe` from [GitHub Releases](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest), run it, choose the installation folder and shortcuts, then open the app. Selected app and uninstall shortcuts share one Start menu folder named in the language used by Setup. The final page can optionally delete the downloaded installer after it closes.
 Installers are available from the public releases. Existing users can also use **Check for updates**. Version numbers use the actual build time in Beijing time: `yyyyMMddHHmm`. Each release includes `SHA256SUMS.txt` to verify the installer.
 No Python or terminal setup is needed. API mode does not require Codex. Setup checks **.NET 8 (x64)** and **Windows App Runtime 1.8 (x64, providing WinUI 3)**. Missing components are listed for explicit confirmation before download and installation; compatible installed components are reused. Shared component installation may require administrator approval. Declining or a failed prerequisite installation leaves the old application untouched. Successful upgrades remove obsolete bundled runtime copies only when their recorded paths and SHA256 match. Uninstalling the app keeps system shared runtimes. The installer is not publisher code-signed; check its source if Windows displays a warning.
 
@@ -42,7 +42,7 @@ Report folders contain report documents only. Original-email indexes and extract
 
 Updates are checked every hour and on request. Download, cancel, retry and verification happen inside the app; installation requires your action. Settings, reports and shortcut choices are preserved.
 Closing the window keeps monitoring in the tray. Use the envelope to restore it. Exiting stops the current session; Windows sign-in startup is optional.
-Uninstall from its shortcut or Windows Installed apps. A running app requires confirmation to exit; wait for active mail processing to finish. Settings and reports have separate retention switches, and report deletion needs confirmation. Retained credentials only work for the same Windows user on the same computer.
+Uninstall from the desktop shortcut, the uninstall item in the app’s Start menu folder, or Windows Installed apps. A running app requires confirmation to exit; wait for active mail processing to finish. Settings and reports have separate retention switches, and report deletion needs confirmation. Retained credentials only work for the same Windows user on the same computer.
 
 ## Connection problems
 
@@ -60,9 +60,9 @@ Source is in `windows/` on the main branch. See the [development guide](docs/DEV
 
 ## Languages and language packs
 
-The interface, installer and uninstaller support **Simplified Chinese, English and Spanish**. First use selects Chinese for Chinese system languages, Spanish for Spanish system languages and English otherwise. You can change it in General settings. Windows Setup offers **Download Simplified Chinese**, **Download English** and **Download Spanish**.
+Windows Setup is displayed in **Simplified Chinese, English or Spanish**. The app also supports **Chinglish**. Choose any of the four packs to install offline during Setup. Upgrades retain already installed languages.
 
-Only installed language packs can be used. Choosing a missing language asks “You have not downloaded this language. Download it now?” Confirm to download; cancelling or a failed download keeps the current language. Enable **Report tree** to browse mailbox → date → sender → report; use **Up one level** to go back, or switch it off for the flat list. Search and filters apply in both views. New reports use the selected language with the same six analysis requirements; existing reports are not translated. The product name is **Email Assistant** in English and **Asistente de correo electrónico** in Spanish.
+Select a missing language in General settings and follow the prompt to install it offline. Cancelling or a failed installation keeps the current language. Enable **Report tree** to browse mailbox → date → sender → report; use **Up one level** to go back, or switch it off for the flat list. Search and filters apply in both views. New reports use the selected language with the same six analysis requirements; existing reports are not translated. The product name is **Email Assistant** in English and **Asistente de correo electrónico** in Spanish.
 
 ## Mailbox proxies
 
@@ -114,4 +114,4 @@ Official OpenRouter `usage.cost` is recorded in USD. Compatible APIs must explic
 
 Query account balance runs only when clicked, supports official DeepSeek and OpenRouter endpoints, and does not generate AI content. Balances belong to the entire provider account and may include other applications; balance changes cannot be attributed to this app. OpenRouter balance queries require management permissions, so a normal inference key may be refused. Do not replace an inference key with a management key merely to query balances. A failed query is not displayed as a zero balance.
 
-Chinglish is an additional, bundled interface language available in General settings. English words are rendered as playful Chinese sounds separated by middle dots, for example 喵·瑞泼特斯. Interface labels, guides and newly generated AI email summaries use these sounds, including automatic, historical, regenerated and multi-email summaries. Markdown, addresses, links, paths, filenames, code, dates and numbers are preserved. Copyable reply drafts retain the incoming message language. Original mail and existing reports are preserved; email chat still uses normal English.
+Chinglish is an optional interface language you can install in Setup or General settings. English words are rendered as playful Chinese sounds separated by middle dots, for example 喵·瑞泼特斯. Interface labels, guides and newly generated AI email summaries use these sounds, including automatic, historical, regenerated and multi-email summaries. Markdown, addresses, links, paths, filenames, code, dates and numbers are preserved. Copyable reply drafts retain the incoming message language. Original mail and existing reports are preserved; email chat still uses normal English.

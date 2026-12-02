@@ -89,7 +89,8 @@ def main():
             print(json.dumps(result, ensure_ascii=False))
             return 0
         except (LanguagePackError, OSError, IndexError) as error:
-            print(json.dumps({'ok': False, 'error': str(error)}, ensure_ascii=False))
+            print(json.dumps({'ok': False, 'error': str(error),
+                              'error_code': getattr(error, 'error_code', type(error).__name__)}, ensure_ascii=False))
             return 1
     parser = argparse.ArgumentParser()
     parser.add_argument('--bridge', action='store_true', required=True)

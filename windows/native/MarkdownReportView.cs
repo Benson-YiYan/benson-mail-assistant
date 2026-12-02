@@ -22,6 +22,7 @@ internal sealed class MarkdownReportView : UserControl
         HorizontalContentAlignment = HorizontalAlignment.Stretch };
     public MarkdownReportView() { Content = scroller; }
     public bool ContentSized { get; set; }
+    public Thickness ContentPadding { get; set; } = new Thickness(12);
     string text = "";
     bool markdown = true;
     public string Text { get => text; set => Show(value, markdown); }
@@ -36,7 +37,7 @@ internal sealed class MarkdownReportView : UserControl
     {
         text = value; markdown = isMarkdown;
         HeadingCount = TableCount = LinkCount = CodeCount = ListCount = BoldCount = QuoteCount = 0;
-        var stack = new StackPanel { Spacing = 12, Padding = new Thickness(12) };
+        var stack = new StackPanel { Spacing = 12, Padding = ContentPadding };
         if (isMarkdown) Blocks(Markdown.Parse(value, Pipeline), stack);
         else stack.Children.Add(Plain(value));
         if (ContentSized) { scroller.Content = null; Content = stack; }
