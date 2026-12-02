@@ -178,6 +178,8 @@ sealed partial class MainWindow
         };
         Refresh();
         var showing = dialog.ShowAsync();
+        baseline = JsonSerializer.Serialize(Data());
+        Refresh();
         opened?.Invoke(dialog);
         await showing;
     }
