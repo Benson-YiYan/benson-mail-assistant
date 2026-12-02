@@ -280,13 +280,13 @@ sealed partial class MainWindow
         }
         Grid.SetColumn(chatPane, 1);
         mailAgentPage.Children.Add(chatPane);
-        agentQuestion.KeyDown += async (_, e) => {
+        agentQuestion.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(async (_, e) => {
             if (!chatEnterToSendSetting.IsOn || e.Key != Windows.System.VirtualKey.Enter
                 || Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
                     .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
             e.Handled = true;
             await AgentUi(SendAgentMessage);
-        };
+        }), true);
     }
 
     void AgentUpdateModes() {

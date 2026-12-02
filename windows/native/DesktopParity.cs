@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace BensonMail;
 
@@ -69,12 +70,52 @@ sealed partial class MainWindow
     }
     async Task ShowRuntimeLog()
     {
-        var result = await bridge.Call("runtime_log");
-        var text = LocalizedRuntimeLog(JsonText(result, "text"));
-        if (string.IsNullOrWhiteSpace(text)) text = L.Bootstrap("暂无运行记录。", "No runtime records yet.", "Todavía no hay registros.");
-        await new ContentDialog { XamlRoot = layout.XamlRoot, Title = L.T("运行记录"),
-            Content = Scroll(new TextBlock { Text = text, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap }),
-            CloseButtonText = L.T("关闭"), MinWidth = 420, MaxWidth = 900 }.ShowAsync();
+        var log = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 13,
+            IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(0, 0, 8, 0) };
+        var entries = Scroll(log);
+        var refresh = new Button { Content = L.Bootstrap("刷新", "Refresh", "Actualizar") };
+        var close = new Button { Content = L.T("关闭"), HorizontalAlignment = HorizontalAlignment.Right };
+        var footer = new Grid { ColumnSpacing = 12 };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.Children.Add(refresh);
+        Grid.SetColumn(close, 1); footer.Children.Add(close);
+        var dialogBody = new Grid { Width = Math.Min(700, Math.Max(420, layout.ActualWidth - 70)),
+            Height = Math.Min(460, Math.Max(300, layout.ActualHeight - 90)), RowSpacing = 12 };
+        dialogBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        dialogBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        dialogBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        dialogBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        dialogBody.Children.Add(Heading(L.T("运行记录")));
+        Grid.SetRow(entries, 1); dialogBody.Children.Add(entries);
+        var status = Note("");
+        status.IsTextSelectionEnabled = true;
+        status.Visibility = Visibility.Collapsed;
+        Grid.SetRow(status, 2); dialogBody.Children.Add(status);
+        Grid.SetRow(footer, 3); dialogBody.Children.Add(footer);
+        var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Content = dialogBody, FontFamily = MailTypography.Font };
+        dialog.Resources["ContentDialogMaxWidth"] = dialogBody.Width + 64;
+        dialog.Resources["ContentDialogMinWidth"] = dialogBody.Width + 48;
+
+        async Task Refresh()
+        {
+            refresh.IsEnabled = false;
+            status.Visibility = Visibility.Collapsed;
+            try {
+                var result = await bridge.Call("runtime_log");
+                var text = LocalizedRuntimeLog(JsonText(result, "text"));
+                log.Text = string.IsNullOrWhiteSpace(text)
+                    ? L.Bootstrap("暂无运行记录。", "No runtime records yet.", "Todavía no hay registros.") : text;
+                entries.ChangeView(null, 0, null, true);
+            } catch (Exception error) {
+                status.Text = L.T(error.Message);
+                status.Visibility = Visibility.Visible;
+            } finally { refresh.IsEnabled = true; }
+        }
+        refresh.Click += async (_, _) => await Refresh();
+        close.Click += (_, _) => dialog.Hide();
+        await Refresh();
+        await dialog.ShowAsync();
     }
     static string LocalizedRuntimeLog(string text)
     {

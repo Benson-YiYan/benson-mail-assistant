@@ -32,191 +32,236 @@ sealed partial class MainWindow
         "reply" => AT("自动回复", "Automatic reply", "Respuesta automática"),
         _ => key
     };
-    static string DescribeAgentRule(JsonElement rule)
-    {
-        var action = RuleAction(JsonText(rule, "action"));
-        var value = JsonText(rule, "value");
-        var condition = value.Length == 0
-            ? AT("所有来信", "All incoming mail", "Todo el correo entrante")
-            : RuleField(JsonText(rule, "field")) + " " + RuleComparison(JsonText(rule, "comparison")) + " " + value;
-        var prefix = rule.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.False
-            ? AT("已停用 · ", "Disabled · ", "Desactivada · ") : "";
-        return prefix + condition + " → " + action;
-    }
+    sealed record RuleEditor(FrameworkElement View, Func<object> Data, Func<bool> Valid, Button Up, Button Down, Button Delete);
 
-    static string RuleFingerprint(IEnumerable<JsonElement> rules) => JsonSerializer.Serialize(rules.Select(rule => new {
-        field = JsonText(rule, "field"), comparison = JsonText(rule, "comparison"), value = JsonText(rule, "value"),
-        action = JsonText(rule, "action"), destination = JsonText(rule, "destination"), tone = JsonText(rule, "tone"),
-        instructions = JsonText(rule, "instructions"),
-        enabled = rule.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True,
-        remind = rule.TryGetProperty("remind", out var r) && r.ValueKind == JsonValueKind.True
-    }));
+    async Task ShowAgentRules() => await ShowAgentRules(await AgentCall("rules"));
 
-    async Task ShowAgentRules()
+    async Task ShowAgentRules(JsonElement result, Action<ContentDialog>? opened = null)
     {
-        var result = await AgentCall("rules");
-        var rules = AgentItems(result, "rules").ToList();
-        var baseline = RuleFingerprint(rules);
-        while (true) {
-            var entries = new ListView { MaxHeight = 280, MinHeight = 75 };
-            foreach (var rule in rules) entries.Items.Add(DescribeAgentRule(rule));
-            if (rules.Count > 0) entries.SelectedIndex = 0;
-            var operation = new ComboBox { Header = AT("操作", "Action", "Acción") };
-            foreach (var label in new[] { AT("新建规则", "New rule", "Nueva regla"),
-                AT("编辑所选规则", "Edit selected rule", "Editar regla"),
-                AT("删除所选规则", "Delete selected rule", "Eliminar regla"),
-                AT("预览匹配邮件", "Preview matching mail", "Previsualizar coincidencias"),
-                AT("查看执行记录", "View rule history", "Ver historial de reglas"),
-                AT("审核待发送回复", "Review pending replies", "Revisar respuestas pendientes")
-            }) operation.Items.Add(label);
-            operation.SelectedIndex = 0;
-            var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
-                Title = AT("来信自动规则", "Incoming mail rules", "Reglas de correo entrante"),
-                Content = Stack(entries, operation), PrimaryButtonText = AT("继续", "Continue", "Continuar"),
-                SecondaryButtonText = AT("保存", "Save", "Guardar"), IsSecondaryButtonEnabled = RuleFingerprint(rules) != baseline,
-                CloseButtonText = AT("关闭", "Close", "Cerrar") };
-            var decision = await dialog.ShowAsync();
-            if (decision == ContentDialogResult.Secondary) {
-                await AgentCall("rules_save", ("rules", rules));
-                baseline = RuleFingerprint(rules);
-                continue;
-            }
-            if (decision != ContentDialogResult.Primary) {
-                if (RuleFingerprint(rules) == baseline || await AgentConfirm(
-                    AT("放弃未保存的来信规则？", "Discard unsaved incoming rules?", "¿Descartar las reglas sin guardar?"), "")) return;
-                continue;
-            }
-            var index = entries.SelectedIndex;
-            switch (operation.SelectedIndex) {
-                case 0:
-                case 1:
-                    var edit = operation.SelectedIndex == 1;
-                    if (edit && index < 0) break;
-                    var rule = await EditAgentRule(edit ? rules[index] : default);
-                    if (rule == null) break;
-                    var row = JsonSerializer.SerializeToElement(rule);
-                    if (edit) rules[index] = row;
-                    else rules.Add(row);
-                    break;
-                case 2:
-                    if (index < 0 || !await AgentConfirm(AT("删除规则", "Delete rule", "Eliminar regla"), DescribeAgentRule(rules[index]))) break;
-                    rules.RemoveAt(index);
-                    break;
-                case 3:
-                    var preview = await AgentCall("rules_preview", ("rules", index >= 0 ? new[] { rules[index] } : rules.ToArray()));
-                    var rows = AgentItems(preview, "matches").Select(item =>
-                        JsonText(item, "mailbox") + " · " + JsonText(item, "subject") + " → " + RuleAction(JsonText(item, "action")));
-                    await ShowRuleInfo(AT("匹配预览", "Match preview", "Vista previa"), rows,
-                        AT("暂无匹配邮件。", "No matching mail.", "No hay coincidencias."));
-                    break;
-                case 4:
-                    var history = await AgentCall("rules_log");
-                    var events = AgentItems(history, "entries").Select(item =>
-                        string.Join(" · ", new[] { JsonText(item, "time"), JsonText(item, "mailbox"), JsonText(item, "subject"),
-                            RuleAction(JsonText(item, "action")), JsonText(item, "status"), JsonText(item, "error") }.Where(line => line.Length > 0)));
-                    await ShowRuleInfo(AT("规则执行记录", "Rule history", "Historial de reglas"), events,
-                        AT("暂无执行记录。", "No rule activity.", "Aún no hay actividad."));
-                    break;
-                case 5:
-                    await ShowAgentPendingReplies();
-                    break;
-            }
+        var rules = new List<RuleEditor>();
+        var rows = new StackPanel { Spacing = 8, Padding = new Thickness(0, 0, 8, 0) };
+        var entries = Scroll(rows);
+        var empty = Note(AT("还没有来信规则", "No incoming mail rules", "Aún no hay reglas de correo entrante"));
+        var matches = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        var matchScroll = Scroll(matches);
+        matchScroll.MaxHeight = 120;
+        matchScroll.Visibility = Visibility.Collapsed;
+        var status = Note("");
+        status.IsTextSelectionEnabled = true;
+        status.Visibility = Visibility.Collapsed;
+        var busy = false;
+        var allowDiscard = false;
+        var baseline = "";
+        var add = new Button { Content = Row(new SymbolIcon(Symbol.Add), new TextBlock {
+            Text = AT("添加规则", "Add rule", "Añadir regla"), VerticalAlignment = VerticalAlignment.Center }) };
+        var preview = new Button { Content = AT("试跑", "Preview matches", "Simular reglas") };
+        var close = new Button { Content = AT("关闭", "Close", "Cerrar") };
+        var save = new Button { Content = AT("保存", "Save", "Guardar"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var keepEditing = new Button { Content = AT("继续编辑", "Keep editing", "Seguir editando") };
+        var discard = new Button { Content = AT("放弃更改", "Discard changes", "Descartar cambios") };
+        var confirmation = Stack(Note(AT("放弃未保存的来信规则？", "Discard unsaved rules?", "¿Descartar las reglas sin guardar?")), Row(keepEditing, discard));
+        confirmation.Visibility = Visibility.Collapsed;
+
+        var header = new Grid { ColumnSpacing = 8 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(Heading(AT("来信规则", "Incoming mail rules", "Reglas de correo entrante")));
+        Grid.SetColumn(add, 1); header.Children.Add(add);
+        var footer = new Grid { ColumnSpacing = 8 };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var progress = new ProgressRing { Width = 18, Height = 18, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+        footer.Children.Add(Row(progress, preview));
+        var footerActions = Row(close, save);
+        Grid.SetColumn(footerActions, 1); footer.Children.Add(footerActions);
+        var rulesBody = new Grid();
+        rulesBody.Children.Add(entries);
+        rulesBody.Children.Add(empty);
+        var content = new Grid { Width = Math.Min(720, Math.Max(480, layout.ActualWidth - 64)),
+            Height = Math.Min(550, Math.Max(340, layout.ActualHeight - 90)), RowSpacing = 12 };
+        var sections = new UIElement[] { header, rulesBody, matchScroll, status, confirmation, footer };
+        for (var index = 0; index < sections.Length; index++) {
+            content.RowDefinitions.Add(new RowDefinition { Height = index == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            Grid.SetRow(sections[index], index); content.Children.Add(sections[index]);
         }
-    }
+        var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Content = content, FontFamily = MailTypography.Font };
+        dialog.Resources["ContentDialogMaxWidth"] = content.Width + 64;
+        dialog.Resources["ContentDialogMinWidth"] = content.Width + 48;
 
-    async Task ShowAgentPendingReplies()
-    {
-        while (true) {
-            var snapshot = await AgentCall("rules_pending");
-            var drafts = AgentItems(snapshot, "drafts").ToArray();
-            var title = AT("回复审核", "Reply review", "Revisión de respuestas");
-            if (drafts.Length == 0) {
-                await ShowRuleInfo(title, Array.Empty<string>(), AT("没有待审核的回复。", "No replies awaiting review.", "No hay respuestas pendientes."));
-                return;
-            }
-            var list = new ListView { MaxHeight = 290 };
-            foreach (var item in drafts) list.Items.Add(JsonText(item, "mailbox") + " · " + JsonText(item, "subject"));
-            list.SelectedIndex = 0;
-            var select = new ContentDialog { XamlRoot = layout.XamlRoot, Title = title, Content = list,
-                PrimaryButtonText = AT("查看", "View", "Ver"), CloseButtonText = AT("关闭", "Close", "Cerrar") };
-            if (await select.ShowAsync() != ContentDialogResult.Primary || list.SelectedIndex < 0) return;
-            var draft = drafts[list.SelectedIndex];
-            var recipient = new TextBox { Header = AT("收件人", "Recipient", "Destinatario"), Text = JsonText(draft, "recipient") };
-            var subject = new TextBox { Header = AT("主题", "Subject", "Asunto"), Text = JsonText(draft, "subject") };
-            var body = new TextBox { Header = AT("正文", "Message body", "Cuerpo del mensaje"), Text = JsonText(draft, "body"),
-                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 150 };
-            var attachments = AgentItems(draft, "attachments").Select(item => item.GetString() ?? "").ToList();
-            var attachmentEditor = MailAttachmentPicker(attachments);
-            var status = Note("");
-            var save = new Button { Content = AT("保存草稿", "Save draft", "Guardar borrador") };
-            var editorContent = Stack(Note(AT("发件邮箱", "Sending mailbox", "Buzón remitente") + ": " + JsonText(draft, "mailbox")),
-                recipient, subject, body, attachmentEditor, Row(save, status));
-            var editor = new ContentControl { Content = editorContent, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            var review = new ContentDialog { XamlRoot = layout.XamlRoot,
-                Title = AT("审核邮件草稿", "Review email draft", "Revisar borrador"),
-                Content = new ScrollViewer { MaxHeight = 410, Content = editor },
-                PrimaryButtonText = AT("确认发送", "Confirm send", "Confirmar envío"),
-                SecondaryButtonText = AT("丢弃", "Discard", "Descartar"),
-                CloseButtonText = AT("稍后处理", "Review later", "Revisar más tarde"),
-                DefaultButton = ContentDialogButton.Close };
-            var id = JsonText(draft, "id"); var conversation = JsonText(draft, "conversation_id");
-            object Edits() => new { recipient = recipient.Text, subject = subject.Text, body = body.Text, attachments = attachments.ToArray() };
-            bool valid() => !string.IsNullOrWhiteSpace(recipient.Text) && !string.IsNullOrWhiteSpace(subject.Text) && !string.IsNullOrWhiteSpace(body.Text);
-            void update() => save.IsEnabled = review.IsPrimaryButtonEnabled = valid();
-            recipient.TextChanged += (_, _) => update(); subject.TextChanged += (_, _) => update(); body.TextChanged += (_, _) => update();
-            var saving = false;
-            review.Closing += (_, args) => { if (saving) args.Cancel = true; };
-            save.Click += async (_, _) => {
-                saving = true; editor.IsEnabled = false; review.IsPrimaryButtonEnabled = false;
-                try {
-                    await AgentCall("rules_draft_save", ("id", id), ("conversation_id", conversation), ("edits", Edits()));
-                    status.Text = AT("草稿已保存", "Draft saved", "Borrador guardado");
-                } catch (Exception error) { status.Text = error.Message; }
-                finally { saving = false; editor.IsEnabled = true; update(); }
-            };
-            update();
-            var decision = await review.ShowAsync();
-            if (decision != ContentDialogResult.None)
-                await AgentCall("rules_review", ("id", id), ("conversation_id", conversation),
-                    ("confirmed", decision == ContentDialogResult.Primary), ("edits", Edits()));
-        }
-    }
-
-    async Task ShowRuleInfo(string title, IEnumerable<string> rows, string empty)
-    {
-        var text = string.Join("\n", rows);
-        await new ContentDialog { XamlRoot = layout.XamlRoot, Title = title,
-            Content = new ScrollViewer { MaxHeight = 320, Content = new TextBlock {
-                Text = text.Length == 0 ? empty : text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
-            } },
-            CloseButtonText = AT("关闭", "Close", "Cerrar")
-        }.ShowAsync();
-    }
-
-    async Task<Dictionary<string, object?>?> EditAgentRule(JsonElement rule)
-    {
-        static ComboBox Choice(string header, string[] keys, Func<string, string> label, string value, int fallback)
+        object[] Data() => rules.Select(rule => rule.Data()).ToArray();
+        bool Dirty() => JsonSerializer.Serialize(Data()) != baseline;
+        void Refresh()
         {
-            var choice = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var valid = rules.All(rule => rule.Valid());
+            save.IsEnabled = !busy && valid && Dirty();
+            preview.IsEnabled = !busy && valid;
+            add.IsEnabled = !busy && rules.Count < 100;
+            close.IsEnabled = entries.IsEnabled = !busy;
+            empty.Visibility = rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            progress.IsActive = busy;
+            progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            for (var index = 0; index < rules.Count; index++) {
+                rules[index].Up.IsEnabled = index > 0;
+                rules[index].Down.IsEnabled = index < rules.Count - 1;
+            }
+        }
+        void Status(string message)
+        {
+            status.Text = message;
+            status.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        void Changed()
+        {
+            Status("");
+            matchScroll.Visibility = Visibility.Collapsed;
+            confirmation.Visibility = Visibility.Collapsed;
+            Refresh();
+        }
+        void Move(RuleEditor editor, int offset)
+        {
+            var index = rules.IndexOf(editor);
+            var target = index + offset;
+            if (target < 0 || target >= rules.Count) return;
+            rules.RemoveAt(index); rules.Insert(target, editor);
+            rows.Children.RemoveAt(index); rows.Children.Insert(target, editor.View);
+            Changed();
+        }
+        void Append(JsonElement value)
+        {
+            var editor = BuildAgentRuleEditor(value, Changed);
+            editor.Up.Click += (_, _) => Move(editor, -1);
+            editor.Down.Click += (_, _) => Move(editor, 1);
+            editor.Delete.Click += (_, _) => {
+                rules.Remove(editor);
+                rows.Children.Remove(editor.View);
+                Changed();
+            };
+            rules.Add(editor);
+            rows.Children.Add(editor.View);
+        }
+        async Task Perform(bool persist)
+        {
+            busy = true;
+            confirmation.Visibility = Visibility.Collapsed;
+            Refresh();
+            Status("");
+            try {
+                var data = Data();
+                var response = await AgentCall(persist ? "rules_save" : "rules_preview", ("rules", data));
+                if (persist) {
+                    baseline = JsonSerializer.Serialize(data);
+                    Status(AT("已保存来信规则", "Incoming mail rules saved", "Reglas guardadas"));
+                } else {
+                    var labels = AgentItems(response, "matches").Select(item => string.Join(" · ", new[] {
+                        JsonText(item, "mailbox"), JsonText(item, "subject"), RuleAction(JsonText(item, "action")) })).ToArray();
+                    matches.Text = labels.Length > 0 ? string.Join("\n", labels) :
+                        AT("没有匹配的邮件", "No matching messages", "No hay correos que coincidan");
+                    matchScroll.Visibility = Visibility.Visible;
+                }
+            } catch (Exception error) { Status(L.T(error.Message)); }
+            finally { busy = false; Refresh(); }
+        }
+
+        foreach (var rule in AgentItems(result, "rules")) Append(rule);
+        baseline = JsonSerializer.Serialize(Data());
+        add.Click += (_, _) => { Append(default); Changed(); };
+        preview.Click += async (_, _) => await Perform(false);
+        save.Click += async (_, _) => await Perform(true);
+        close.Click += (_, _) => {
+            if (!Dirty()) dialog.Hide();
+            else confirmation.Visibility = Visibility.Visible;
+        };
+        keepEditing.Click += (_, _) => confirmation.Visibility = Visibility.Collapsed;
+        discard.Click += (_, _) => { allowDiscard = true; dialog.Hide(); };
+        dialog.Closing += (_, args) => {
+            args.Cancel = busy || (!allowDiscard && Dirty());
+            if (args.Cancel && !busy) confirmation.Visibility = Visibility.Visible;
+        };
+        Refresh();
+        if (opened != null) dialog.Opened += (_, _) => opened(dialog);
+        await dialog.ShowAsync();
+    }
+
+    async Task CaptureAgentRules(Action<bool, string> check, Action? capture)
+    {
+        using var fixture = JsonDocument.Parse("""
+            { "rules": [
+                { "enabled": true, "field": "subject", "comparison": "contains", "value": "合同", "action": "move", "destination": "合同" },
+                { "enabled": true, "field": "sender", "comparison": "contains", "value": "example.invalid", "action": "reply", "tone": "简明、礼貌", "remind": true }
+            ] }
+            """);
+        ContentDialog? opened = null;
+        var dialogTask = ShowAgentRules(fixture.RootElement, dialog => opened = dialog);
+        try {
+            for (var attempt = 0; opened == null && !dialogTask.IsCompleted && attempt < 30; attempt++) await Task.Delay(50);
+            if (dialogTask.IsFaulted) await dialogTask;
+            check(opened != null, "Incoming mail rules opens in the packaged UI");
+            layout.UpdateLayout();
+            if (opened?.Content is Grid content && content.Children[1] is Grid rulesBody &&
+                rulesBody.Children[0] is ScrollViewer { Content: StackPanel rows } && content.Children[5] is Grid footer &&
+                footer.Children[1] is StackPanel controls && controls.Children[1] is Button save) {
+                check(rows.Children.Count == 2 && !save.IsEnabled && footer.ActualHeight > 0,
+                    "Incoming rules use inline editors and leave Save disabled until an edit");
+                capture?.Invoke();
+            } else check(false, "Incoming rules layout has inline rows and a fixed action footer");
+        } finally {
+            if (opened == null && !dialogTask.IsCompleted) await Task.WhenAny(dialogTask, Task.Delay(1000));
+            opened?.Hide();
+        }
+        if (opened != null || dialogTask.IsCompleted) await dialogTask;
+    }
+
+    RuleEditor BuildAgentRuleEditor(JsonElement rule, Action changed)
+    {
+        static ComboBox Choice(string name, string[] keys, Func<string, string> label, string value, int fallback)
+        {
+            var choice = new ComboBox { VerticalAlignment = VerticalAlignment.Center };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, name);
             foreach (var key in keys) choice.Items.Add(label(key));
             var index = Array.IndexOf(keys, value);
             choice.SelectedIndex = index < 0 ? fallback : index;
             return choice;
         }
+        static Button IconButton(Symbol symbol, string label)
+        {
+            var button = new Button { Content = new SymbolIcon(symbol), MinWidth = 34, MinHeight = 32, Padding = new Thickness(6) };
+            ToolTipService.SetToolTip(button, label);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
+            return button;
+        }
+        static TextBox Input(string label, string value)
+        {
+            var field = new TextBox { PlaceholderText = label, Text = value, MaxLength = 4000, VerticalAlignment = VerticalAlignment.Center };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(field, label);
+            return field;
+        }
         bool Flag(string name, bool fallback) => rule.ValueKind == JsonValueKind.Object && rule.TryGetProperty(name, out var flag)
             ? flag.ValueKind == JsonValueKind.True : fallback;
-        var action = Choice(AT("来信处理", "Incoming action", "Acción para entradas"), AgentRuleActions, RuleAction, JsonText(rule, "action"), 0);
-        var field = Choice(AT("匹配字段", "Match field", "Campo"), AgentRuleFields, RuleField, JsonText(rule, "field"), 0);
+        var actionLabel = AT("执行", "Action", "Acción");
+        var action = Choice(actionLabel, AgentRuleActions, RuleAction, JsonText(rule, "action"), 0);
+        var whenLabel = AT("当", "When", "Cuando");
+        var field = Choice(whenLabel, AgentRuleFields, RuleField, JsonText(rule, "field"), 1);
         var compare = Choice(AT("匹配方式", "Match type", "Tipo de coincidencia"), AgentRuleComparisons, RuleComparison, JsonText(rule, "comparison"), 1);
-        var value = new TextBox { Header = AT("匹配文字", "Match text", "Texto de coincidencia"), Text = JsonText(rule, "value") };
-        var destination = new TextBox { Header = AT("目标文件夹或路径", "Destination folder or path", "Carpeta o ruta de destino"), Text = JsonText(rule, "destination") };
-        var tone = new TextBox { Header = AT("语气（可选）", "Tone (optional)", "Tono (opcional)"), Text = JsonText(rule, "tone") };
-        var instructions = new TextBox { Header = AT("回复要求（可选）", "Reply instructions (optional)", "Instrucciones de respuesta (opcional)"),
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Text = JsonText(rule, "instructions") };
-        var enabled = new CheckBox { Content = AT("启用规则", "Enable rule", "Activar regla"), IsChecked = Flag("enabled", true) };
-        var remind = new CheckBox { Content = AT("自动回复前提醒", "Notify before automatic replies", "Avisar antes de responder"), IsChecked = Flag("remind", false) };
+        var value = Input(AT("匹配内容", "Match text", "Texto a buscar"), JsonText(rule, "value"));
+        var destination = Input("", JsonText(rule, "destination"));
+        var tone = Input(AT("语气（选填）", "Tone (optional)", "Tono (opcional)"), JsonText(rule, "tone"));
+        var instructions = Input(AT("回复要求（选填）", "Reply instructions (optional)", "Instrucciones (opcionales)"), JsonText(rule, "instructions"));
+        instructions.AcceptsReturn = true;
+        instructions.TextWrapping = TextWrapping.Wrap;
+        instructions.MaxHeight = 90;
+        var enabled = new CheckBox { Content = AT("启用", "Enabled", "Activada"), IsChecked = Flag("enabled", true) };
+        var remind = new CheckBox { Content = AT("自动回复前提醒", "Notify before automatically replying", "Avisar antes de responder"), IsChecked = Flag("remind", true) };
         var all = new CheckBox { Content = AT("自动回复所有邮件", "Automatically reply to all mail", "Responder a todos los correos"),
             IsChecked = JsonText(rule, "action") == "reply" && value.Text.Length == 0 };
+        var up = IconButton(Symbol.Up, AT("上移", "Move up", "Subir"));
+        var down = IconButton(Symbol.Down, AT("下移", "Move down", "Bajar"));
+        var delete = IconButton(Symbol.Delete, AT("删除", "Delete", "Eliminar"));
+        var header = new Grid { ColumnSpacing = 8 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(enabled);
+        var controls = Row(up, down, delete);
+        Grid.SetColumn(controls, 1); header.Children.Add(controls);
         var browse = new Button { Content = AT("浏览…", "Browse…", "Examinar…") };
         browse.Click += async (_, _) => {
             var picker = new Windows.Storage.Pickers.FolderPicker();
@@ -225,38 +270,53 @@ sealed partial class MainWindow
             var folder = await picker.PickSingleFolderAsync();
             if (folder != null) destination.Text = folder.Path;
         };
-        var target = Stack(destination, browse);
-        var conditions = Stack(field, compare, value);
-        var respondent = Stack(all, tone, instructions, remind);
-        var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
-            Title = AT("编辑来信规则", "Edit incoming mail rule", "Editar regla de correo"),
-            Content = new ScrollViewer { MaxHeight = 490, Content = Stack(enabled, action, respondent, conditions, target) },
-            PrimaryButtonText = AT("应用", "Apply", "Aplicar"), CloseButtonText = AT("取消", "Cancel", "Cancelar") };
+        var target = new Grid { ColumnSpacing = 8 };
+        target.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        target.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        target.Children.Add(destination);
+        Grid.SetColumn(browse, 1); target.Children.Add(browse);
+        var conditions = new Grid { ColumnSpacing = 8 };
+        for (var index = 0; index < 3; index++) conditions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        conditions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        conditions.Children.Add(new TextBlock { Text = whenLabel, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(field, 1); conditions.Children.Add(field);
+        Grid.SetColumn(compare, 2); conditions.Children.Add(compare);
+        Grid.SetColumn(value, 3); conditions.Children.Add(value);
+        var respondent = Stack(tone, instructions, remind);
+        var execution = Row(new TextBlock { Text = actionLabel, VerticalAlignment = VerticalAlignment.Center }, action);
+        string ActionKey() => AgentRuleActions[action.SelectedIndex];
         void RefreshForm()
         {
-            var key = AgentRuleActions[action.SelectedIndex];
-            respondent.Visibility = key == "reply" ? Visibility.Visible : Visibility.Collapsed;
+            var key = ActionKey();
+            all.Visibility = respondent.Visibility = key == "reply" ? Visibility.Visible : Visibility.Collapsed;
             conditions.Visibility = key == "reply" && all.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
             target.Visibility = key is "move" or "save" or "attachments" ? Visibility.Visible : Visibility.Collapsed;
             browse.Visibility = key is "save" or "attachments" ? Visibility.Visible : Visibility.Collapsed;
-            dialog.IsPrimaryButtonEnabled = (conditions.Visibility == Visibility.Collapsed || value.Text.Trim().Length > 0)
-                && (target.Visibility == Visibility.Collapsed || destination.Text.Trim().Length > 0);
+            destination.PlaceholderText = key == "move" ? AT("邮箱文件夹", "Mail folder", "Carpeta de correo") :
+                AT("保存位置", "Save location", "Ubicación");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(destination, destination.PlaceholderText);
         }
-        action.SelectionChanged += (_, _) => RefreshForm();
-        all.Checked += (_, _) => RefreshForm(); all.Unchecked += (_, _) => RefreshForm();
-        value.TextChanged += (_, _) => RefreshForm(); destination.TextChanged += (_, _) => RefreshForm();
+        void UpdateForm()
+        {
+            RefreshForm();
+            changed();
+        }
         RefreshForm();
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
-        var result = rule.ValueKind == JsonValueKind.Object
-            ? JsonSerializer.Deserialize<Dictionary<string, object?>>(rule.GetRawText())!
-            : new Dictionary<string, object?>();
-        result["enabled"] = enabled.IsChecked == true;
-        result["field"] = AgentRuleFields[field.SelectedIndex];
-        result["comparison"] = AgentRuleComparisons[compare.SelectedIndex];
-        result["action"] = AgentRuleActions[action.SelectedIndex];
-        result["value"] = action.SelectedIndex == 4 && all.IsChecked == true ? "" : value.Text.Trim();
-        result["destination"] = target.Visibility == Visibility.Visible ? destination.Text.Trim() : "";
-        result["tone"] = tone.Text.Trim(); result["instructions"] = instructions.Text.Trim(); result["remind"] = remind.IsChecked == true;
-        return result;
+        action.SelectionChanged += (_, _) => UpdateForm();
+        all.Checked += (_, _) => UpdateForm(); all.Unchecked += (_, _) => UpdateForm();
+        enabled.Checked += (_, _) => changed(); enabled.Unchecked += (_, _) => changed();
+        remind.Checked += (_, _) => changed(); remind.Unchecked += (_, _) => changed();
+        field.SelectionChanged += (_, _) => changed(); compare.SelectionChanged += (_, _) => changed();
+        foreach (var text in new[] { value, destination, tone, instructions }) text.TextChanged += (_, _) => changed();
+        object Data() => new {
+            enabled = enabled.IsChecked == true,
+            field = AgentRuleFields[field.SelectedIndex], comparison = AgentRuleComparisons[compare.SelectedIndex],
+            action = ActionKey(), value = ActionKey() == "reply" && all.IsChecked == true ? "" : value.Text.Trim(),
+            destination = destination.Text.Trim(), tone = tone.Text.Trim(), instructions = instructions.Text.Trim(),
+            remind = remind.IsChecked == true
+        };
+        bool Valid() => (conditions.Visibility == Visibility.Collapsed || !string.IsNullOrWhiteSpace(value.Text))
+            && (target.Visibility == Visibility.Collapsed || !string.IsNullOrWhiteSpace(destination.Text));
+        return new RuleEditor(Card(Stack(header, execution, all, conditions, respondent, target), 10), Data, Valid, up, down, delete);
     }
 }

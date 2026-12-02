@@ -12,17 +12,34 @@ namespace BensonMail;
 
 sealed partial class MainWindow
 {
-    ContentControl MailAttachmentPicker(List<string> paths)
+    ContentControl MailAttachmentPicker(List<string> paths, Action? changed = null, bool horizontalFiles = false)
     {
         var files = Stack();
         var add = new Button { Content = AT("添加附件", "Add attachments", "Añadir adjuntos") };
+        UIElement fileList = files;
+        if (horizontalFiles) {
+            files.Orientation = Orientation.Horizontal;
+            fileList = new ScrollViewer { Content = files, HorizontalScrollMode = ScrollMode.Enabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        }
         void RefreshFiles() {
             files.Children.Clear();
             foreach (var path in paths) {
                 var remove = new Button { Content = AT("移除", "Remove", "Quitar") };
-                remove.Click += (_, _) => { paths.Remove(path); RefreshFiles(); };
-                files.Children.Add(Row(Note(Path.GetFileName(path)), remove));
+                remove.Click += (_, _) => { paths.Remove(path); RefreshFiles(); changed?.Invoke(); };
+                var name = Path.GetFileName(path);
+                if (horizontalFiles) {
+                    var label = Note(name);
+                    label.MaxWidth = 170;
+                    label.TextWrapping = TextWrapping.NoWrap;
+                    label.TextTrimming = TextTrimming.CharacterEllipsis;
+                    remove.Content = Row(new SymbolIcon(Symbol.Cancel), label);
+                    ToolTipService.SetToolTip(remove, AT("移除", "Remove", "Quitar") + " " + name);
+                    files.Children.Add(remove);
+                } else files.Children.Add(Row(Note(name), remove));
             }
+            fileList.Visibility = paths.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             add.IsEnabled = paths.Count < 10;
         }
         add.Click += async (_, _) => {
@@ -32,9 +49,12 @@ sealed partial class MainWindow
             foreach (var file in await picker.PickMultipleFilesAsync())
                 if (paths.Count < 10 && !paths.Contains(file.Path)) paths.Add(file.Path);
             RefreshFiles();
+            changed?.Invoke();
         };
         RefreshFiles();
-        return new ContentControl { Content = Stack(add, files), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var panel = Stack(add, fileList);
+        if (horizontalFiles) panel.Spacing = 4;
+        return new ContentControl { Content = panel, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     }
 
     async Task ReplyDraft()

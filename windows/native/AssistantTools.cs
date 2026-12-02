@@ -85,7 +85,7 @@ sealed partial class MainWindow
     {
         notificationsEnabled = !config.TryGetProperty("notifications_enabled", out var enabled) || enabled.GetBoolean();
         notificationsSetting.IsOn = notificationsEnabled;
-        notificationToggle.Content = L.T(notificationsEnabled ? "暂停系统通知" : "开启系统通知");
+        RefreshServiceButtons();
         if (config.TryGetProperty("quiet_hours", out var quiet)) {
             quietEnabled.IsOn = quiet.TryGetProperty("enabled", out var active) && active.GetBoolean();
             quietStart.Text = JsonText(quiet, "start", "22:00"); quietEnd.Text = JsonText(quiet, "end", "08:00");
@@ -99,7 +99,7 @@ sealed partial class MainWindow
             quiet_hours = new { enabled = appliedQuietEnabled, start = appliedQuietStart, end = appliedQuietEnd } });
         if (enabled.HasValue) notificationsEnabled = enabled.Value;
         if (!wasDirty) { notificationsSetting.IsOn = notificationsEnabled; AcceptSettingsBaseline("general"); }
-        notificationToggle.Content = L.T(notificationsEnabled ? "暂停系统通知" : "开启系统通知");
+        RefreshServiceButtons();
     }
     bool NativeNotificationsAllowed()
     {

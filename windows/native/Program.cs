@@ -351,7 +351,7 @@ sealed partial class MainWindow : Window
         File.WriteAllText(LegalConsentPath, JsonSerializer.Serialize(new { accepted = true, version = "2026-11-28", accepted_utc = DateTimeOffset.UtcNow }));
     }
     readonly Microsoft.UI.Dispatching.DispatcherQueueTimer updateTimer;
-    Flyout filters = null!;
+    FrameworkElement reportFilters = null!;
     bool initialized, running, exiting, exitRequested, detailIsUserSubject;
     long reportGeneration, previewGeneration;
     Report? SelectedReport => (reports.SelectedItem as ListViewItem)?.Tag as Report;
@@ -444,7 +444,6 @@ sealed partial class MainWindow : Window
         });
         L.Apply(Content as UIElement, reports, savedMailboxes);
         ApplyFeatureLabels();
-        L.Apply(filters.Content as UIElement);
         layout.Loaded += async (_, _) => await Initialize();
     }
     static TextBlock Note(string text) => new() { FontFamily = MailTypography.Font, Text = text, TextWrapping = TextWrapping.Wrap, Opacity = .7, FontSize = 12 };
@@ -532,6 +531,23 @@ sealed partial class MainWindow : Window
         mailAgentPage.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
         pageTitle.Text = index == 0 ? L.T("邮件报告") : index == 1 ? L.T("邮箱与检查") : index == 2 ? L.T("AI 服务") : index == 4 ? AgentLabel : L.T("通用设置");
     }
+    void SelectWorkspacePage(int page) => navigation.SelectedItem = navigation.Items.OfType<ListViewItem>()
+        .First(item => item.Tag is int index && index == page);
+
+    void RefreshServiceButtons()
+    {
+        void Label(Button button, Symbol icon, string text)
+        {
+            if (button.Content is SymbolIcon existing) existing.Symbol = icon;
+            else button.Content = new SymbolIcon(icon);
+            ToolTipService.SetToolTip(button, text);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
+        }
+        Label(toggle, running ? Symbol.Pause : Symbol.Play, L.T(running ? "暂停监听" : "开始监听"));
+        Label(notificationToggle, notificationsEnabled ? Symbol.Volume : Symbol.Mute, L.T(notificationsEnabled ? "暂停系统通知" : "开启系统通知"));
+        Label(check, Symbol.Refresh, L.T("立即检查"));
+    }
+
     void BuildLeft()
     {
         void NavigationColors()
@@ -549,14 +565,15 @@ sealed partial class MainWindow : Window
         var brand = Row(new SymbolIcon(Symbol.Mail) { Margin = new Thickness(4, 0, 0, 0) },
             new TextBlock { FontFamily = MailTypography.Font, Text = L.T("邮件小秘书"), FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center });
-        foreach (var (source, symbol) in new[] { ("邮件报告", Symbol.Mail), ("邮箱与检查", Symbol.Setting), ("AI 服务", Symbol.Message), ("通用设置", Symbol.Setting), ("小秘书", Symbol.Message) })
+        foreach (var (page, source, symbol) in new[] { (0, "邮件报告", Symbol.Mail), (4, "小秘书", Symbol.Message),
+            (1, "邮箱与检查", Symbol.Mail), (2, "AI 服务", Symbol.Message), (3, "通用设置", Symbol.Setting) })
         {
             var indicator = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2),
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 95, 184)),
                 Opacity = 0, VerticalAlignment = VerticalAlignment.Center };
             var label = new TextBlock { FontFamily = MailTypography.Font, Text = source == "小秘书" ? AgentLabel : L.T(source), VerticalAlignment = VerticalAlignment.Center };
             navigationLabels.Add((source, label));
-            var item = new ListViewItem { Content = Row(indicator, new SymbolIcon(symbol) { Width = 20 }, label),
+            var item = new ListViewItem { Tag = page, Content = Row(indicator, new SymbolIcon(symbol) { Width = 20 }, label),
                 Padding = new Thickness(8, 10, 10, 10), CornerRadius = new CornerRadius(4),
                 Margin = new Thickness(0, 2, 0, 2), HorizontalContentAlignment = HorizontalAlignment.Stretch };
             navigation.SelectionChanged += (_, _) => indicator.Opacity = item.IsSelected ? 1 : 0;
@@ -566,8 +583,12 @@ sealed partial class MainWindow : Window
         {
             var config = await bridge.Call("config"); var path = JsonText(config, "output_dir");
             Directory.CreateDirectory(path); Open(path);
-        }), Action(L.T("使用指南"), OpenQuickStartGuide), Action(L.T("退出邮件小秘书"), Exit), Note(L.T("无新邮件，不调用 AI。")));
-        navigation.SelectionChanged += async (_, _) => { if (initialized) await Guard(() => NavigateSettings(navigation.SelectedIndex)); else if (navigation.SelectedIndex >= 0) { currentPageIndex = navigation.SelectedIndex; ShowPage(currentPageIndex); } };
+        }), Action(L.T("退出邮件小秘书"), Exit), Note(L.T("无新邮件，不调用 AI。")));
+        navigation.SelectionChanged += async (_, _) => {
+            if ((navigation.SelectedItem as ListViewItem)?.Tag is not int page) return;
+            if (initialized) await Guard(() => NavigateSettings(page));
+            else { currentPageIndex = page; ShowPage(page); }
+        };
         var sidebar = new Grid { Padding = new Thickness(12, 12, 12, 16), RowSpacing = 16 };
         sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -579,19 +600,28 @@ sealed partial class MainWindow : Window
         shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         shell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        shell.Children.Add(pageTitle);
-        status.FontSize = 14;
+        status.FontSize = 12;
+        status.Opacity = .72;
         detail.FontSize = 12; detail.Opacity = .7;
         var service = new Grid { ColumnSpacing = 16 };
         service.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         service.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var serviceText = Stack(status, detail, migrationWarning);
+        var serviceText = Stack(pageTitle, status);
         serviceText.Spacing = 3;
         service.Children.Add(serviceText);
-        toggle.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        foreach (var button in new[] { toggle, notificationToggle, check }) {
+            Secondary(button);
+            button.Width = 42;
+            button.Height = 34;
+            button.Padding = new Thickness(0);
+            button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        }
+        RefreshServiceButtons();
         var serviceActions = Row(toggle, notificationToggle, check); serviceActions.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(serviceActions, 1); service.Children.Add(serviceActions);
-        Grid.SetRow(service, 1); shell.Children.Add(service);
+        shell.Children.Add(service);
+        var feedback = Stack(detail, migrationWarning); feedback.Spacing = 4;
+        Grid.SetRow(feedback, 1); shell.Children.Add(feedback);
         Grid.SetRow(pages, 2); shell.Children.Add(pages);
         pages.Padding = new Thickness(0);
         pages.Children.Add(reportPage); pages.Children.Add(mailPage); pages.Children.Add(aiPage); pages.Children.Add(generalPage); pages.Children.Add(mailAgentPage);
@@ -617,12 +647,6 @@ sealed partial class MainWindow : Window
         var main = new Border { Child = shell, Padding = new Thickness(20, 16, 20, 16) };
         Grid.SetColumn(main, 1); layout.Children.Add(main);
         provider.Items.Add(L.T("API · 无需安装 Codex")); provider.Items.Add(L.T("Codex · 已安装并登录")); provider.Items.Add(L.T("DeepSeek Harness · 使用已安装的应用"));
-        provider.SelectionChanged += (_, _) => {
-            var api = provider.SelectedIndex == 0;
-            apiBase.Visibility = model.Visibility = apiKey.Visibility = api ? Visibility.Visible : Visibility.Collapsed;
-            cliModel.Visibility = cliReasoning.Visibility = api ? Visibility.Collapsed : Visibility.Visible;
-            harnessPath.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-        };
         mailSecurity.Items.Add("SSL/TLS"); mailSecurity.Items.Add("STARTTLS"); mailSecurity.SelectedIndex = 0;
         mailAuth.Items.Add("password"); mailAuth.Items.Add("oauth2"); mailAuth.SelectedIndex = 0;
         oauthModeChoice.Items.Add(L.T("浏览器登录")); oauthModeChoice.Items.Add(L.T("手动访问令牌"));
@@ -680,31 +704,57 @@ sealed partial class MainWindow : Window
         mailPage.Children.Add(SettingsPage(Stack(
             Card(Stack(Heading(L.T("管理邮箱")), savedMailboxes,
                 Row(Action(L.T("添加邮箱"), AddMailboxDraft), Action(L.T("启用／暂停此邮箱"), ToggleMailboxDraft), Action(L.T("移除此邮箱"), RemoveMailboxDraft)),
-                Note(L.T("邮箱的添加、移除、启用及连接修改会在保存本页后一起生效。")))),
-            BuildSenderPolicy(),
-            HistoryBackfillCard(),
-            DiagnosticsCard(),
-            Card(Stack(Heading(L.T("邮箱连接")), mailProvider, account, mailHost,
+                mailProvider, account, mailHost,
                 oauthModeChoice, mailSecret, CredentialHelp(SelectedMainProviderId),
                 oauthPermissionNote, oauthConfigurationNotice, oauthLoginButton, gmailAiConsent, gmailAiConsentNote,
                 Action(L.T("高级连接与代理选项"), () => { advanced.Visibility = advanced.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; return Task.CompletedTask; }), advanced,
-                Note(L.T("Gmail 浏览器登录无需开启 IMAP；Outlook／Microsoft 365 浏览器登录需要开启 IMAP。其他邮箱按服务商要求使用密码或客户端授权码。")))),
-            Card(Stack(Heading(L.T("检查频率")), interval, Action(L.T("打开运行记录"), ShowRuntimeLog)))),
-            SettingsSaveBar("mail", mailSaveButton, Action(L.T("测试邮箱连接"), () => TestSavedSettings("mail")))));
-        aiPage.Children.Add(SettingsPage(Stack(Card(Stack(Heading(L.T("选择您喜欢的 AI")), provider, apiBase, model, apiKey, cliModel, cliReasoning, harnessPath,
-            Row(Action(L.T("检测 Harness"), async () => { var found = await Call("harness_detect", new { path = harnessPath.Text }); harnessPath.Text = found.GetString() ?? ""; }), Action(L.T("浏览 Harness……"), PickHarness)),
-            codexPath, Row(Action(L.T("查找 Codex"), async () => { var found = await Call("codex_detect", new { }); codexPath.Text = found.GetString() ?? ""; }), Action(L.T("浏览 Codex……"), PickCodex)),
-            Note(AT("留空使用工具默认设置。", "Leave blank to use the tool defaults.", "Deja estos campos en blanco para usar la configuración predeterminada.")),
+                Note(L.T("Gmail 浏览器登录无需开启 IMAP；Outlook／Microsoft 365 浏览器登录需要开启 IMAP。其他邮箱按服务商要求使用密码或客户端授权码。")),
+                Action(L.T("测试邮箱连接"), () => TestSavedSettings("mail")),
+                Note(L.T("邮箱的添加、移除、启用及连接修改会在保存本页后一起生效。")))),
+            BuildSenderPolicy(),
+            Card(Stack(Heading(AT("检查与报告", "Checks and reports", "Comprobaciones e informes")), interval, Action(L.T("打开运行记录"), ShowRuntimeLog))),
+            HistoryBackfillCard()), SettingsSaveBar("mail", mailSaveButton)));
+        var apiSettings = Stack(apiBase, model, apiKey);
+        var codexSettings = Stack(codexPath, Row(
+            Action(L.T("查找 Codex"), async () => { var found = await Call("codex_detect", new { }); codexPath.Text = found.GetString() ?? ""; }),
+            Action(L.T("浏览 Codex……"), PickCodex)));
+        var harnessSettings = Stack(harnessPath, Row(
+            Action(L.T("检测 Harness"), async () => { var found = await Call("harness_detect", new { path = harnessPath.Text }); harnessPath.Text = found.GetString() ?? ""; }),
+            Action(L.T("浏览 Harness……"), PickHarness)));
+        var cliSettings = Stack(cliModel, cliReasoning,
+            Note(AT("留空使用工具默认设置。", "Leave blank to use the tool defaults.", "Deja estos campos en blanco para usar la configuración predeterminada.")));
+        void SelectAiFields()
+        {
+            apiSettings.Visibility = provider.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+            codexSettings.Visibility = provider.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            harnessSettings.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            cliSettings.Visibility = provider.SelectedIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        provider.SelectionChanged += (_, _) => SelectAiFields();
+        SelectAiFields();
+        aiPage.Children.Add(SettingsPage(Stack(
+            Card(Stack(Heading(L.T("选择您喜欢的 AI")), provider, apiSettings, codexSettings, harnessSettings, cliSettings,
+                Note(L.T("来信及可读取的附件文字交给所选 AI，整理为六项报告。Harness 使用用户已安装的应用及其登录、模型配置，不捆绑或下载运行时。请先在 Harness 中配置；测试连接会发送少量文字。")),
+                Action(L.T("测试 AI 连接"), () => TestSavedSettings("ai")))),
+            UsageSettingsCard(),
+            Card(Stack(Heading(L.T("总结提示词")),
             summaryPrompt, Row(summaryPromptReset = Action(L.Bootstrap("恢复默认", "Restore default", "Restablecer valor predeterminado"), ResetSummaryPrompt)),
             summaryPromptDescription = Note(L.Bootstrap("留空使用内置默认提示词；自定义内容会作为补充要求，并与六项报告格式一起发送给 AI。",
                 "Leave blank to use the built-in prompt. Custom text is added as extra instructions and sent with the six-section report format.",
-                "Déjalo en blanco para usar las instrucciones predeterminadas. El texto personalizado se agrega como requisito adicional junto con el formato de seis secciones.")),
-            Note(L.T("来信及可读取的附件文字交给所选 AI，整理为六项报告。Harness 使用用户已安装的应用及其登录、模型配置，不捆绑或下载运行时。请先在 Harness 中配置；测试连接会发送少量文字。")))),
-            Card(Stack(Heading(L.T("对邮件提问")), chatEnterToSendSetting)), Card(Stack(Heading(AgentLabel), agentAutoWeb, AgentApprovalList())), UsageSettingsCard()),
-            SettingsSaveBar("ai", aiSaveButton, Action(L.T("测试 AI 连接"), () => TestSavedSettings("ai")))));
+                "Déjalo en blanco para usar las instrucciones predeterminadas. El texto personalizado se agrega como requisito adicional junto con el formato de seis secciones.")))),
+            Card(Stack(Heading(AgentLabel), agentAutoWeb, AgentApprovalList())),
+            Card(Stack(Heading(L.T("对邮件提问")), chatEnterToSendSetting))), SettingsSaveBar("ai", aiSaveButton)));
         var generalSave = Action(L.T("保存设置"), () => SaveSettingsPage("general")); generalSave.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        generalPage.Children.Add(SettingsPage(Stack(Card(Stack(languageChoice, Note(L.T("语言选择在保存本页后生效。")), startup, folder, Action(L.T("浏览……"), PickFolder))),
-            NotificationSettingsCard(), Card(Stack(Heading(L.T("软件更新")), Note(L.T("当前版本：" + UpdateClient.InstalledVersion)), Row(updateButton, backgroundUpdateProgress, backgroundUpdateOpen), updateStatus, updateFallbackButton, Note(L.T("每小时自动检查更新；仅提示下载，不会自动安装。"))))), SettingsSaveBar("general", generalSave)));
+        generalPage.Children.Add(SettingsPage(Stack(
+            Card(Stack(Heading(L.T("界面语言")), languageChoice, Note(L.T("语言选择在保存本页后生效。")))),
+            Card(Stack(Heading(L.T("报告保存位置")), folder, Action(L.T("浏览……"), PickFolder))),
+            Card(Stack(Heading(AT("启动与运行", "Startup and background operation", "Inicio y funcionamiento en segundo plano")), startup)),
+            NotificationSettingsCard(), DiagnosticsCard(),
+            Card(Stack(Heading(L.T("软件更新")), Note(L.T("当前版本：" + UpdateClient.InstalledVersion)),
+                Row(updateButton, backgroundUpdateProgress, backgroundUpdateOpen), updateStatus, updateFallbackButton,
+                Note(L.T("每小时自动检查更新；仅提示下载，不会自动安装。")))),
+            Card(Stack(Heading(L.T("帮助")), Row(Action(L.T("使用指南"), OpenQuickStartGuide), Action(L.T("如何获取授权码？"), OpenAccountGuide))))),
+            SettingsSaveBar("general", generalSave)));
         BindSettingsDrafts();
         backgroundUpdateOpen.Click += async (_, _) => await Guard(async () => { if (pendingUpdate != null) await ShowUpdateDownload(pendingUpdate); });
         notificationToggle.Click += async (_, _) => await Guard(async () => { notificationToggle.IsEnabled = false; try { await SaveNotificationPreferences(!notificationsEnabled); } finally { notificationToggle.IsEnabled = true; } });
@@ -728,31 +778,35 @@ sealed partial class MainWindow : Window
         pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         pane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         attachment.Items.Add(L.T("全部")); attachment.Items.Add(L.T("有附件")); attachment.Items.Add(L.T("无附件")); attachment.SelectedIndex = 0;
-        var dates = new Grid { ColumnSpacing = 8 };
-        for (int i = 0; i < 4; i++) dates.ColumnDefinitions.Add(new ColumnDefinition());
-        dates.Children.Add(Stack(sender, KnownSenderButton())); Grid.SetColumn(from, 1); dates.Children.Add(from);
-        Grid.SetColumn(to, 2); dates.Children.Add(to); Grid.SetColumn(attachment, 3); dates.Children.Add(attachment);
-        filters = new Flyout { Content = Stack(new TextBlock { FontFamily = MailTypography.Font, Text = L.T("筛选邮件"), FontSize = 18 }, dates,
-            Row(Action(L.T("应用筛选"), async () => { await Refresh(); if (!exitRequested) filters.Hide(); }), Action(L.T("重置"), async () =>
-            { search.Text = sender.Text = ""; from.Date = to.Date = null; attachment.SelectedIndex = 0; await Refresh(); }),
-            reportCount)) };
-        dates.Width = 600;
+        var filterRow = new Grid { ColumnSpacing = 8 };
+        filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (var i = 0; i < 3; i++) filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var reset = Action(L.T("重置"), async () => {
+            search.Text = sender.Text = ""; from.Date = to.Date = null; attachment.SelectedIndex = 0;
+            await Refresh();
+        });
+        var knownSender = KnownSenderButton();
+        foreach (var control in new FrameworkElement[] { knownSender, reset }) control.VerticalAlignment = VerticalAlignment.Bottom;
+        filterRow.Children.Add(sender);
+        Grid.SetColumn(knownSender, 1); filterRow.Children.Add(knownSender);
+        Grid.SetColumn(attachment, 2); filterRow.Children.Add(attachment);
+        Grid.SetColumn(reset, 3); filterRow.Children.Add(reset);
+        var dates = Row(from, to);
+        reportFilters = Stack(filterRow, dates);
+        reportFilters.Visibility = Visibility.Collapsed;
         var toolbar = new Grid { ColumnSpacing = 6 };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.Children.Add(search);
         filterButton = new Button { FontFamily = MailTypography.Font, Content = Row(new SymbolIcon(Symbol.Filter) { Width = 16 },
-            new TextBlock { FontFamily = MailTypography.Font, Text = L.T("筛选") }),
-            Flyout = filters };
+            new TextBlock { FontFamily = MailTypography.Font, Text = L.T("筛选") }) };
+        filterButton.Click += (_, _) => reportFilters.Visibility = reportFilters.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible;
         Secondary(filterButton);
         Grid.SetColumn(filterButton, 1); toolbar.Children.Add(filterButton);
-        var refreshButton = Action(L.T("刷新"), async () => await Refresh()); Grid.SetColumn(refreshButton, 2); toolbar.Children.Add(refreshButton);
+        Grid.SetColumn(reportCount, 2); toolbar.Children.Add(reportCount);
         multiSummaryButton = Action(L.Bootstrap("多选总结", "Summarize selected", "Resumir selección"), MultiSummary);
-        Grid.SetColumn(multiSummaryButton, 3); toolbar.Children.Add(multiSummaryButton);
-        Grid.SetColumn(reportTree, 4); toolbar.Children.Add(reportTree);
         reportTree.Checked += async (_, _) => {
             var selected = SelectedReport;
             reportTreePath.Clear();
@@ -767,7 +821,7 @@ sealed partial class MainWindow : Window
             var selected = SelectedReport?.path; reportTreePath.Clear(); RenderReportRows(selected);
             if (initialized) await Guard(async () => { await bridge.Call("report_view", new { report_tree = false }); });
         };
-        pane.Children.Add(toolbar);
+        pane.Children.Add(Stack(toolbar, reportFilters));
         var reading = new Grid { ColumnSpacing = 10 };
         reading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
         reading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -788,7 +842,7 @@ sealed partial class MainWindow : Window
         reportFolderHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         reportFolderHeader.Children.Add(reportTreeUp);
         Grid.SetColumn(reportCurrentFolder, 1); reportFolderHeader.Children.Add(reportCurrentFolder);
-        reportBrowser.Children.Add(Stack(reportPathScroll, reportFolderHeader));
+        reportBrowser.Children.Add(Stack(Row(reportTree, multiSummaryButton), reportPathScroll, reportFolderHeader));
         Grid.SetRow(reports, 1); reportBrowser.Children.Add(reports);
         Grid.SetRow(reportFolderScroll, 1); reportBrowser.Children.Add(reportFolderScroll);
         reading.Children.Add(Card(reportBrowser, 6));
@@ -823,10 +877,15 @@ sealed partial class MainWindow : Window
                 }
             }
         });
-        search.TextChanged += (_, _) =>
+        void QueueReportRefresh()
         {
             if (initialized && !exitRequested) { searchTimer.Stop(); searchTimer.Start(); }
-        };
+        }
+        search.TextChanged += (_, _) => QueueReportRefresh();
+        sender.TextChanged += (_, _) => QueueReportRefresh();
+        from.DateChanged += (_, _) => QueueReportRefresh();
+        to.DateChanged += (_, _) => QueueReportRefresh();
+        attachment.SelectionChanged += (_, _) => QueueReportRefresh();
     }
     void SetUpdateCheckStatus(string text, bool failed = false)
     {
@@ -1183,7 +1242,7 @@ sealed partial class MainWindow : Window
         try
         {
             await Call(stopping ? "pause" : "start");
-            if (!stopping) { running = true; status.Text = L.T("运行中"); toggle.Content = L.T("暂停监听"); }
+            if (!stopping) { running = true; status.Text = L.T("运行中"); RefreshServiceButtons(); }
         }
         finally { if (!exitRequested) toggle.IsEnabled = true; }
     }
@@ -1272,29 +1331,28 @@ sealed partial class MainWindow : Window
     }
     Task SaveMail() => SaveSettingsPage("mail");
     Task SaveAI() => SaveSettingsPage("ai");
-    async Task PickHarness()
+    Task PickHarness() => PickLauncher(harnessPath);
+    Task PickCodex() => PickLauncher(codexPath);
+    async Task PickLauncher(TextBox field)
     {
         var picker = new Windows.Storage.Pickers.FileOpenPicker();
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         picker.FileTypeFilter.Add(".exe"); picker.FileTypeFilter.Add(".cmd");
         var picked = await picker.PickSingleFileAsync();
-        if (picked != null && !exitRequested) harnessPath.Text = picked.Path;
+        if (picked != null && !exitRequested) field.Text = picked.Path;
     }
     async Task PickFolder()
+    {
+        var path = await PickFolderPath();
+        if (path != null) folder.Text = path;
+    }
+    async Task<string?> PickFolderPath()
     {
         var picker = new Windows.Storage.Pickers.FolderPicker();
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         picker.FileTypeFilter.Add("*");
         var picked = await picker.PickSingleFolderAsync();
-        if (picked != null && !exitRequested) folder.Text = picked.Path;
-    }
-    async Task PickCodex()
-    {
-        var picker = new Windows.Storage.Pickers.FileOpenPicker();
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-        picker.FileTypeFilter.Add(".exe"); picker.FileTypeFilter.Add(".cmd");
-        var picked = await picker.PickSingleFileAsync();
-        if (picked != null && !exitRequested) codexPath.Text = picked.Path;
+        return exitRequested ? null : picked?.Path;
     }
     static Report ParseReport(JsonElement row)
     {
@@ -1595,7 +1653,7 @@ sealed partial class MainWindow : Window
         {
             var rawStatus = state.GetString();
             status.Text = L.T(rawStatus);
-            if (rawStatus == "已暂停") { running = false; toggle.Content = L.T("开始监听"); check.IsEnabled = true; }
+            if (rawStatus == "已暂停") { running = false; RefreshServiceButtons(); check.IsEnabled = true; }
             else if (rawStatus is "正在检查" or "正在分析") check.IsEnabled = false;
             else if (rawStatus == "需要检查") check.IsEnabled = true;
         }
@@ -1651,7 +1709,7 @@ sealed partial class MainWindow : Window
                 mailPresets.Add(preset.Clone());
                 mailProvider.Items.Add(L.T(preset.GetProperty("name").GetString()));
             }
-            navigation.SelectedIndex = 0;
+            SelectWorkspacePage(0);
             string Text(string key) => config.TryGetProperty(key, out var value) ? value.GetString() ?? "" : "";
             harnessPath.Text = Text("harness_path"); account.Text = Text("account"); folder.Text = Text("output_dir"); apiBase.Text = Text("api_base"); model.Text = Text("api_model");
             var presetId = Text("mail_provider");
@@ -1684,7 +1742,7 @@ sealed partial class MainWindow : Window
                 await Onboard();
             else if (config.TryGetProperty("enabled", out var enabled) && enabled.GetBoolean())
             {
-                await Call("start"); running = true; toggle.Content = L.T("暂停监听"); status.Text = L.T("运行中");
+                await Call("start"); running = true; RefreshServiceButtons(); status.Text = L.T("运行中");
             }
             updateStatus.Text = UpdateInstall.PreviousOutcome();
             updateTimer.Start();
@@ -1842,16 +1900,66 @@ sealed partial class MainWindow : Window
         });
         UpdateFirstRunOAuth();
         var advanced = Stack(Row(port, encryption), username, loginSummary, mailboxFolder, firstRunProxy.Panel); advanced.Visibility = Visibility.Collapsed;
-        var dialog = new ContentDialog { FontFamily = MailTypography.Font, XamlRoot = layout.XamlRoot, Title = L.T(addingMailbox ? "添加邮箱" : "欢迎使用邮件小秘书"),
-            PrimaryButtonText = L.T("保存邮箱"), CloseButtonText = L.T(addingMailbox ? "取消" : "稍后填写"),
-            Content = new ScrollViewer { MaxHeight = 400, Content = Stack(presetChoice, address, host, firstRunOAuthModeChoice, secret,
-                CredentialHelp(FirstRunProviderId),
-                firstRunPermissionNote,
-                firstRunOAuthLogin,
-                Action(L.T("高级连接与代理选项"), () => { advanced.Visibility = advanced.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; return Task.CompletedTask; }), advanced,
-                firstRunConfigurationNotice,
-                Note(L.T("Gmail 浏览器登录无需开启 IMAP；Outlook／Microsoft 365 浏览器登录需要开启 IMAP。其他邮箱按服务商要求使用密码或客户端授权码。")), error) } };
-        dialog.Closed += (_, _) => { firstRunDialogOpen = false; firstRunOAuthCancellation?.Cancel(); };
+        var mailboxFields = Stack(presetChoice, address, host, firstRunOAuthModeChoice, secret,
+            CredentialHelp(FirstRunProviderId), firstRunPermissionNote, firstRunOAuthLogin,
+            Action(L.T("高级连接与代理选项"), () => { advanced.Visibility = advanced.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; return Task.CompletedTask; }),
+            advanced, firstRunConfigurationNotice,
+            Note(L.T("Gmail 浏览器登录无需开启 IMAP；Outlook／Microsoft 365 浏览器登录需要开启 IMAP。其他邮箱按服务商要求使用密码或客户端授权码。")));
+        var onboardingAI = addingMailbox ? null : new OnboardingAI(this);
+        var reportPath = new TextBlock { Text = folder.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        var onboardingBusy = false;
+        async Task RunOnboardingAction(Func<Task> action)
+        {
+            if (onboardingBusy) return;
+            onboardingBusy = true;
+            error.Text = "";
+            try { await action(); }
+            catch (Exception ex) { error.Text = L.T(ex.Message); }
+            finally { onboardingBusy = false; }
+        }
+        async Task SaveOnboardingAI()
+        {
+            if (onboardingAI == null) return;
+            await bridge.Call("save_settings_page", new { page = "ai", values = onboardingAI.Values() });
+            onboardingAI.Key.Password = "";
+            await LoadPageDraft("ai");
+            error.Text = L.T("本页设置已保存。");
+        }
+        UIElement dialogFields = mailboxFields;
+        if (onboardingAI != null)
+        {
+            var saveMailbox = Action(L.T("保存邮箱"), () => RunOnboardingAction(async () => {
+                await SaveOnboarding();
+                error.Text = L.T("本页设置已保存。");
+            }));
+            var saveAI = Action(L.T("保存 AI 设置"), () => RunOnboardingAction(SaveOnboardingAI));
+            var testAI = Action(L.T("测试 AI 连接"), () => RunOnboardingAction(async () => {
+                await SaveOnboardingAI();
+                var result = await bridge.Call("test_ai");
+                error.Text = L.T(result.GetString());
+            }));
+            var browse = Action(L.T("浏览……"), async () => {
+                var path = await PickFolderPath();
+                if (path != null) reportPath.Text = path;
+            });
+            dialogFields = Stack(
+                Note(L.T("连接邮箱、选好 AI，即可自动整理新来信。无需安装 Python 或其他开发工具。")),
+                Card(Stack(Heading(L.T("1 · 连接邮箱")), mailboxFields, saveMailbox), 12),
+                Card(Stack(Heading(L.T("2 · 选择 AI")), onboardingAI.Panel, Row(saveAI, testAI)), 12),
+                Card(Stack(Heading(L.T("3 · 报告保存位置")), reportPath, browse), 12),
+                Note(L.T("首次检查只记录现有邮件，之后的新来信才会生成报告。没有新邮件时不调用 AI。")));
+        }
+        var setupScroll = Scroll(dialogFields);
+        setupScroll.MaxHeight = addingMailbox ? 400 : 475;
+        var dialog = new ContentDialog { FontFamily = MailTypography.Font, XamlRoot = layout.XamlRoot,
+            Title = L.T(addingMailbox ? "添加邮箱" : "欢迎使用邮件小秘书"),
+            PrimaryButtonText = L.T(addingMailbox ? "保存邮箱" : "完成配置并开始监听"),
+            CloseButtonText = L.T(addingMailbox ? "取消" : "稍后配置"), Content = Stack(setupScroll, error) };
+        dialog.Closed += (_, _) => {
+            firstRunDialogOpen = false;
+            firstRunOAuthCancellation?.Cancel();
+            if (onboardingAI != null) onboardingAI.Key.Password = "";
+        };
         async Task SaveOnboarding()
         {
             if (!System.Net.Mail.MailAddress.TryCreate(address.Text.Trim(), out var parsedAddress) ||
@@ -1887,16 +1995,41 @@ sealed partial class MainWindow : Window
         }
         dialog.PrimaryButtonClick += async (_, e) =>
         {
+            if (onboardingBusy || firstRunOAuthSigningIn) { e.Cancel = true; return; }
             var deferral = e.GetDeferral();
-            try { await SaveOnboarding(); }
+            onboardingBusy = true;
+            try {
+                if (onboardingAI != null) {
+                    await bridge.Call("validate_settings_page", new { page = "ai", values = onboardingAI.Values() });
+                    await bridge.Call("validate_settings_page", new { page = "general", values = new { output_dir = reportPath.Text } });
+                }
+                await SaveOnboarding();
+                if (onboardingAI != null) {
+                    await SaveOnboardingAI();
+                    await bridge.Call("save_settings_page", new { page = "general", values = new { output_dir = reportPath.Text } });
+                    folder.Text = reportPath.Text;
+                    AcceptSettingsBaseline("general");
+                    if (!running) await ToggleService();
+                }
+            }
             catch (Exception ex) { e.Cancel = true; error.Text = L.T(ex.Message); }
-            finally { deferral.Complete(); }
+            finally { onboardingBusy = false; deferral.Complete(); }
         };
         var showing = dialog.ShowAsync();
         if (testing)
         {
             await Task.Delay(400);
             if (!dialog.IsLoaded) throw new InvalidOperationException("First-run account dialog did not render");
+            if (onboardingAI == null || !onboardingAI.Panel.IsLoaded || !onboardingAI.Key.IsLoaded)
+                throw new InvalidOperationException("First-run AI configuration did not render");
+            onboardingAI.UseFixtureAPI("https://onboarding.example.invalid/v1", "fixture-ai-model", "synthetic-onboarding-api-key");
+            await SaveOnboardingAI();
+            var savedAI = await bridge.Call("config");
+            if (JsonText(savedAI, "ai_provider") != "api" || JsonText(savedAI, "api_base") != "https://onboarding.example.invalid/v1" ||
+                JsonText(savedAI, "api_model") != "fixture-ai-model" || onboardingAI.Key.Password.Length != 0 ||
+                savedAI.TryGetProperty("key", out _))
+                throw new InvalidOperationException("First-run AI save did not persist endpoint and model or clear the API key field");
+            Program.Trace("Passed: First-run AI settings use the normal settings save and clear the API key field");
             presetChoice.SelectedIndex = mailPresets.FindIndex(p => p.GetProperty("id").GetString() == "custom");
             host.Text = "imap.first-run.example.invalid"; port.Text = "1993";
             if (presetChoice.SelectedIndex < 0 || !host.IsLoaded || !port.IsLoaded ||
@@ -2044,11 +2177,11 @@ sealed partial class MainWindow : Window
                 label.Language = L.Locale;
             }
             if (currentPageIndex == 4) pageTitle.Text = AgentLabel;
+            RefreshServiceButtons();
             ApplyFeatureLabels();
             RenderMigrationWarning();
             savedMailboxes.Header = savedMailboxes.Header is string mailboxHeader ? L.T(mailboxHeader) : savedMailboxes.Header;
             if (!detailIsUserSubject) detail.Text = L.T(detail.Text);
-            L.Apply(filters.Content as UIElement);
             RefreshMailLogin(account, mailUsername, mailLoginSummary);
             Title = L.T("邮件小秘书"); tray.Text = Title;
             foreach (var item in tray.Commands) item.Text = L.T(item.Text);
@@ -2150,7 +2283,7 @@ sealed partial class MainWindow : Window
             while (account.Text != "second@example.invalid" && DateTime.UtcNow < switchDeadline) await Task.Delay(25);
             Check(account.Text == "second@example.invalid" && mailHost.Text == "imap.second.invalid",
                 "Selecting a different saved mailbox loads its own connection without overwriting the other account");
-            navigation.SelectedIndex = 1; await Task.Delay(150);
+            SelectWorkspacePage(1); await Task.Delay(150);
             Check(mailProxy.Value == "direct", "Existing mailbox without proxy fields retains direct connection by default");
             var proxyAdvanced = (StackPanel)mailProxy.Panel.Parent;
             proxyAdvanced.Visibility = Visibility.Visible;
@@ -2243,7 +2376,7 @@ sealed partial class MainWindow : Window
             Check(OptionalMailUsername("mixed@example.invalid", "MIXED@example.invalid") == "" &&
                 OptionalMailUsername("mixed@example.invalid", "DOMAIN\\custom-user") == "DOMAIN\\custom-user",
                 "Case-only default email logins are optional while distinct custom logins are preserved");
-            navigation.SelectedIndex = 0; await Task.Delay(50);
+            SelectWorkspacePage(0); await Task.Delay(50);
             var savedPreset = mailProvider.SelectedIndex;
             mailProvider.SelectedIndex = mailPresets.FindIndex(p => p.GetProperty("id").GetString() == "outlook");
             Check(oauthLoginButton.Visibility == Visibility.Visible && mailSecret.Visibility == Visibility.Collapsed &&
@@ -2410,17 +2543,17 @@ sealed partial class MainWindow : Window
                 "Fluent navigation and full height reader preserve both report and chat with a visible divider");
             Check(ConversationComposerVisible(),
                 "Chat input and all send/attachment buttons stay fully inside the visible window and reader");
-            filters.ShowAt(filterButton);
+            reportFilters.Visibility = Visibility.Visible;
             await Task.Delay(400);
             Check(from.ActualHeight > 0 && from.ActualHeight < 100 && to.ActualHeight > 0 && to.ActualHeight < 100,
-                "Filter flyout renders compact date pickers");
-            filters.Hide();
+                "Inline report filters render compact date pickers");
+            reportFilters.Visibility = Visibility.Collapsed;
             bool Visible(Button button)
             {
                 var point = button.TransformToVisual(layout).TransformPoint(new Windows.Foundation.Point(0, 0));
                 return button.ActualHeight > 0 && point.Y >= 0 && point.Y + button.ActualHeight <= layout.ActualHeight;
             }
-            navigation.SelectedIndex = 1;
+            SelectWorkspacePage(1);
             await Task.Delay(400);
             layout.UpdateLayout();
             Check(Visible(mailSaveButton), "Mail save button visible without scrolling");
@@ -2429,7 +2562,7 @@ sealed partial class MainWindow : Window
                 var path = Program.Args[screenArg + 1];
                 Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-mailbox.png"));
             }
-            navigation.SelectedIndex = 2;
+            SelectWorkspacePage(2);
             await Task.Delay(400);
             layout.UpdateLayout();
             Check(Visible(aiSaveButton), "AI save button visible without scrolling");
@@ -2438,7 +2571,7 @@ sealed partial class MainWindow : Window
                 var path = Program.Args[screenArg + 1];
                 Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-settings.png"));
             }
-            navigation.SelectedIndex = 4;
+            SelectWorkspacePage(4);
             await Task.Delay(400);
             layout.UpdateLayout();
             Check(mailAgentPage.Visibility == Visibility.Visible && mailAgentPage.ColumnDefinitions.Count == 2 &&
@@ -2470,7 +2603,15 @@ sealed partial class MainWindow : Window
             agentWorkspaceDialog?.Hide();
             await workspaceTask;
             agentWorkspaceFixture = null;
-            navigation.SelectedIndex = 0;
+            await VerifyReplyReviewLayout(Check, screenArg < 0 ? null : name => {
+                var path = Program.Args[screenArg + 1];
+                Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-" + name + ".png"));
+            });
+            await CaptureAgentRules(Check, screenArg < 0 ? null : () => {
+                var path = Program.Args[screenArg + 1];
+                Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-incoming-rules.png"));
+            });
+            SelectWorkspacePage(0);
             Check(L.Detect("zh-Hant-TW") == "zh" && L.Detect("zh-CN") == "zh" && L.Detect("es-MX") == "es" && L.Detect("en-US") == "en", "Chinese and Spanish system languages select their languages; other languages select English");
             var rawPreview = preview.Text; var rawAccount = account.Text; var rawHost = mailHost.Text;
             var rawModel = model.Text; var rawFolder = folder.Text; var wasRunning = running;
@@ -2493,7 +2634,7 @@ sealed partial class MainWindow : Window
             Check(status.Text == "Paused" && check.IsEnabled, "Translated display preserves raw protocol status handling");
             await ReportsReady(1);
             Check(((Report)((ListViewItem)reports.Items[0]).Tag).title == "模拟合同检查", "English interface preserves original Chinese email subject");
-            navigation.SelectedIndex = 1; await Task.Delay(300);
+            SelectWorkspacePage(1); await Task.Delay(300);
             if (screenArg >= 0) Capture(Path.Combine(Path.GetDirectoryName(Program.Args[screenArg + 1])!, "native-english-settings.png"));
             await Onboard(true);
             var spanishPreview = preview.Text; var spanishAccount = account.Text; var spanishRunning = running;
@@ -2525,7 +2666,7 @@ sealed partial class MainWindow : Window
             Check(promptCount == 1 && L.Code == "zh" && languageChoice.SelectedIndex == 0 && config.GetProperty("ui_language").GetString() == "zh",
                 "Cancelling missing language leaves UI selection and saved preference unchanged without network");
             Check(Title == "邮件小秘书" && account.Header?.ToString() == "邮箱地址", "Switching back to Chinese restores labels");
-            navigation.SelectedIndex = 0;
+            SelectWorkspacePage(0);
             Program.Trace("Opening first-run dialog");
             await SettingsPagesSelfTest(Check);
             await Onboard(true);

@@ -167,19 +167,18 @@ sealed partial class MainWindow
         host.IsEnabled = false; navigation.IsEnabled = false;
         try {
             var values = SettingsValues(page);
-            if (page == "mail") {
-                var current = await bridge.Call("config");
-                resumeMonitoring = current.TryGetProperty("running", out var active) && active.GetBoolean();
-                if (resumeMonitoring) {
-                    detail.Text = L.T("正在暂停监听…");
-                    await Call("pause");
-                    running = false;
-                }
-            }
             if (page == "general") {
                 await bridge.Call("validate_settings_page", new { page, values });
                 var code = L.LanguageAt(languageChoice.SelectedIndex);
                 if (!await EnsureLanguage(code)) return;
+            }
+            var liveConfig = await bridge.Call("config");
+            if (liveConfig.TryGetProperty("running", out var wasRunning) && wasRunning.GetBoolean()) {
+                detail.Text = L.T("正在暂停监听…");
+                await Call("pause");
+                resumeMonitoring = true;
+                running = false;
+                RefreshServiceButtons();
             }
             await Call("save_settings_page", new { page, values });
             if (page == "general") await ChangeLanguage(values["ui_language"]?.ToString() ?? "en", persist: false);
@@ -187,7 +186,7 @@ sealed partial class MainWindow
             if (page == "mail") {
                 var config = await bridge.Call("config");
                 running = config.TryGetProperty("running", out var active) && active.GetBoolean();
-                toggle.Content = L.T(running ? "暂停监听" : "开始监听");
+                RefreshServiceButtons();
             }
             detail.Text = L.T("本页设置已保存。");
         }
@@ -197,7 +196,7 @@ sealed partial class MainWindow
                 try {
                     await Call("start");
                     running = true; status.Text = L.T("运行中");
-                    toggle.Content = L.T("暂停监听");
+                    RefreshServiceButtons();
                 } catch (Exception error) {
                     detail.Text = L.T(error.Message);
                 }
@@ -220,7 +219,7 @@ sealed partial class MainWindow
         if (navigatingSettings || target < 0 || target == currentPageIndex) return;
         navigatingSettings = true;
         try {
-            if (!await ConfirmLeaveSettings(PageKey(currentPageIndex))) { navigation.SelectedIndex = currentPageIndex; return; }
+            if (!await ConfirmLeaveSettings(PageKey(currentPageIndex))) { SelectWorkspacePage(currentPageIndex); return; }
             currentPageIndex = target; ShowPage(target);
             if (target == 4) await RefreshAgent();
         }
