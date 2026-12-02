@@ -71,7 +71,7 @@ sealed partial class MainWindow
                 "Chinglish preserves email addresses and technical error codes");
             // Run the real language-change handler over the existing settings cards,
             // report/chat controls and tray. Dictionary coverage alone misses stale UI.
-            var chineseLabels = new[] { "管理邮箱", "邮箱连接", "检查频率", "选择您喜欢的 AI", "系统通知与免打扰", "历史邮件补总结", "诊断包", "费用单价" };
+            var chineseLabels = new[] { "管理邮箱", "选择您喜欢的 AI", "系统通知与免打扰", "历史邮件补总结", "诊断包", "费用单价", "总结提示词", "报告保存位置" };
             bool HasText(UIElement? element, string text)
             {
                 if (element == null || element == reports || element == savedMailboxes || element == chatMessages) return false;
@@ -113,8 +113,8 @@ sealed partial class MainWindow
                     sendQuestion.Content?.ToString() == L.T("发送问题") &&
                     conversationHeading.Text == L.T("对邮件提问") &&
                     restoreConversation.Content?.ToString() == L.T("加载对话") &&
-                    notificationToggle.Content?.ToString() == L.T(notificationsEnabled ? "暂停系统通知" : "开启系统通知") &&
-                    this.check.Content?.ToString() == L.T("立即检查"),
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(notificationToggle) == L.T(notificationsEnabled ? "暂停系统通知" : "开启系统通知") &&
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(this.check) == L.T("立即检查"),
                     "Existing report/chat actions and check button refresh to " + language);
                 check(updateFallbackButton.Content?.ToString() == L.T("前往 GitHub 下载最新版") &&
                     tray.Text == L.T("邮件小秘书") && account.Header?.ToString() == L.T("邮箱地址"),
