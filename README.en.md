@@ -20,7 +20,7 @@ Windows and Mac packages in one release may have different version numbers. Veri
 
 - **Windows:** run Setup and choose the installation folder and shortcuts. Existing installations can be upgraded in place.
 - **Mac:** open the matching DMG and drag the app into Applications. Check your processor in About This Mac.
-- Windows Setup checks .NET 8 and Windows App Runtime 1.8 (WinUI 3), asks for confirmation before downloading missing components, and reuses compatible installations. Mac includes its required runtime. Neither platform requires Python or Homebrew setup.
+- Windows Setup checks .NET 8 and Windows App Runtime 1.8 (WinUI 3), asks for confirmation before downloading missing components, shows actual transfer progress in a responsive window with cancellation, and reuses compatible installations. Mac includes its required runtime. Neither platform requires Python or Homebrew setup.
 - Installers are not publisher code-signed, and the Mac app is not Apple-notarized. Verify the download source and follow the operating system's approval controls if prompted.
 
 ## Get started
@@ -107,7 +107,7 @@ The legacy update address `benson-mail-updates/main/manifest.json` remains avail
 
 ## MailAgent
 
-Select a mailbox in the conversation, then ask MailAgent to find or read messages. You can also select specific emails or upload files to discuss. For troubleshooting, ask MailAgent to check the runtime logs; it can use the app’s retained records and available diagnostics on follow-up questions.
+Ask MailAgent to find or read messages directly. When no mailbox is specified, it can search message bodies across configured accounts that are allowed to send content to AI; an explicit selection limits access to those accounts. Gmail still follows each account’s AI-consent switch. You can also select specific emails or upload files to discuss. The Require/Forbid controls for web search, workspace references and file generation constrain that turn. For troubleshooting, ask MailAgent to check the runtime logs; it can use the app’s retained records and available diagnostics on follow-up questions.
 
 When asking MailAgent to send an email, name the files to attach. You can also ask it to save a selected email original, report, or upload to the workspace. If approval is enabled, mail drafts go to Reply Review and other actions go to Pending Actions. Manage credentials, connection destinations, and MailAgent’s own settings manually.
 

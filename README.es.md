@@ -18,7 +18,7 @@ Descarga un instalador de la [última versión](https://github.com/Benson-YiYan/
 
 Los paquetes de una misma publicación pueden tener números de versión distintos. Los números corresponden a la hora real de compilación en Pekín, `yyyyMMddHHmm`. Verifica las descargas mediante `SHA256SUMS.txt`.
 
-- **Windows:** ejecuta el instalador, elige ubicación y accesos directos. Puede actualizar instalaciones existentes. Detecta .NET 8 y Windows App Runtime 1.8 (WinUI 3), reutiliza los compatibles y solicita confirmación antes de descargar componentes que falten. Su instalación puede pedir permisos de administrador. No se necesita Python; el modo API tampoco necesita Codex.
+- **Windows:** ejecuta el instalador, elige ubicación y accesos directos. Puede actualizar instalaciones existentes. Detecta .NET 8 y Windows App Runtime 1.8 (WinUI 3), reutiliza los compatibles y solicita confirmación antes de descargar componentes que falten. La ventana muestra el progreso real de la descarga y permite cancelarla. Su instalación puede pedir permisos de administrador. No se necesita Python; el modo API tampoco necesita Codex.
 - **macOS:** comprueba el procesador en menú Apple → Acerca de este Mac, abre el DMG correspondiente, arrastra la aplicación a Aplicaciones y ábrela allí. Incluye el entorno necesario; no se requiere Python ni Homebrew.
 - Los instaladores de Windows no tienen firma de editor. La aplicación Mac tiene firma ad-hoc, sin Developer ID ni certificación notarial de Apple. Verifica origen y SHA256. Si macOS la bloquea, intenta abrir una vez y busca Abrir igualmente en Ajustes del Sistema → Privacidad y seguridad. Confirma si se ofrece. No desactives Gatekeeper globalmente; consulta al administrador de un equipo gestionado.
 
@@ -104,7 +104,7 @@ La dirección antigua `benson-mail-updates/main/manifest.json` sigue disponible.
 
 ## Asistente de correo
 
-Selecciona un buzón en la conversación y pide al asistente que busque o lea mensajes. También puedes seleccionar correos concretos o subir archivos para hacer preguntas sobre ellos. Para investigar un fallo, pídele que revise el registro de actividad; puede usar los registros que conserva la aplicación y los diagnósticos disponibles al responder preguntas de seguimiento.
+El asistente puede buscar o leer mensajes directamente. Si no especificas un buzón, busca el cuerpo en las cuentas configuradas que permiten enviar contenido a la IA; una selección explícita limita el acceso a esas cuentas. Gmail sigue respetando el consentimiento de IA de cada cuenta. También puedes seleccionar correos concretos o subir archivos para hacer preguntas sobre ellos. Los controles Obligatorio/Prohibido de búsqueda web, referencias del espacio de trabajo y generación de archivos se aplican a ese turno. Para investigar un fallo, pídele que revise el registro de actividad; puede usar los registros que conserva la aplicación y los diagnósticos disponibles al responder preguntas de seguimiento.
 
 Cuando le pidas enviar un correo, indica qué archivos debe adjuntar. También puedes pedirle que guarde en el espacio de trabajo el original de un correo seleccionado, un informe o un archivo subido. Si la aprobación está activada, los borradores van a Revisión de respuestas y las demás operaciones a Acciones pendientes. Las credenciales, los destinos de conexión y la configuración del propio asistente se gestionan manualmente.
 

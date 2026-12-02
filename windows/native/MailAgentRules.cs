@@ -70,7 +70,7 @@ sealed partial class MainWindow
         var footer = new Grid { ColumnSpacing = 8 };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var progress = new ProgressRing { Width = 18, Height = 18, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+        var progress = new ConversationBusyIndicator();
         footer.Children.Add(Row(progress, preview));
         var footerActions = Row(close, save);
         Grid.SetColumn(footerActions, 1); footer.Children.Add(footerActions);
@@ -99,7 +99,6 @@ sealed partial class MainWindow
             close.IsEnabled = entries.IsEnabled = !busy;
             empty.Visibility = rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             progress.IsActive = busy;
-            progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             for (var index = 0; index < rules.Count; index++) {
                 rules[index].Up.IsEnabled = index > 0;
                 rules[index].Down.IsEnabled = index < rules.Count - 1;
@@ -178,8 +177,9 @@ sealed partial class MainWindow
             if (args.Cancel && !busy) confirmation.Visibility = Visibility.Visible;
         };
         Refresh();
-        if (opened != null) dialog.Opened += (_, _) => opened(dialog);
-        await dialog.ShowAsync();
+        var showing = dialog.ShowAsync();
+        opened?.Invoke(dialog);
+        await showing;
     }
 
     async Task CaptureAgentRules(Action<bool, string> check, Action? capture)

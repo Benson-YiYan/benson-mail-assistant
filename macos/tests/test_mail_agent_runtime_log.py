@@ -240,3 +240,16 @@ class MailAgentTurnTests(unittest.TestCase):
         self.assertIn('等待你确认', result['answer'])
         self.assertEqual(saved['proposal']['kind'], 'workspace_generate')
         self.assertEqual(saved['mailboxes_used'], ['person@example.invalid'])
+        upload = self.root.resolve() / 'fixture.txt'
+        upload.write_text('fixture')
+        sources = self.agent._turn_sources(self.root, [], [upload], None)
+        generate = {'answer': 'x', 'proposal': {'kind': 'workspace_generate',
+                                                  'path': 'blocked.md', 'content': 'blocked'}}
+        save = {'answer': 'x', 'proposal': {'kind': 'workspace_save',
+                                             'path': '', 'source_ids': ['upload.1']}}
+        self.assertIsNone(self.agent._proposal(
+            self.root, self.config, json.dumps(generate), '', None,
+            sources=sources, write_allowed=False)[1])
+        self.assertIsNone(self.agent._proposal(
+            self.root, self.config, json.dumps(save), '', None,
+            sources=sources, write_allowed=False)[1])
