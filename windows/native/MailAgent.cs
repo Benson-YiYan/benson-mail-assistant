@@ -22,6 +22,7 @@ sealed partial class MainWindow
     readonly Button agentMailbox = new();
     readonly Button agentReport = new();
     Button? agentReviewButton;
+    ContentDialog? agentWorkspaceDialog;
     readonly HashSet<string> selectedAgentMailboxes = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> selectedAgentReports = new(StringComparer.Ordinal);
     readonly TextBox agentQuestion = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72 };
@@ -614,11 +615,15 @@ sealed partial class MainWindow
                 AT("在资源管理器中打开", "Show in File Explorer", "Mostrar en el Explorador")
             }) operations.Items.Add(name);
             operations.SelectedIndex = 0;
-            var dialog = new ContentDialog { XamlRoot = layout.XamlRoot,
+            var dialog = agentWorkspaceDialog = new ContentDialog { XamlRoot = layout.XamlRoot,
                 Title = AT("工作区", "Workspace", "Espacio de trabajo"),
                 Content = Stack(Note(Path.Combine(basePath, folderPath)), choices, operations),
                 PrimaryButtonText = AT("执行", "Run", "Ejecutar"), CloseButtonText = AT("关闭", "Close", "Cerrar") };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            try {
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            } finally {
+                agentWorkspaceDialog = null;
+            }
             var selection = choices.SelectedIndex >= 0 ? entries[choices.SelectedIndex] : default;
             var itemPath = selection.ValueKind != JsonValueKind.Undefined ? JsonText(selection, "path") : "";
             string Inside(string name) => folderPath.Length == 0 ? name : folderPath + "/" + name;

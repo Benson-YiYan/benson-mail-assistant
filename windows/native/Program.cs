@@ -2438,6 +2438,26 @@ sealed partial class MainWindow : Window
                 var path = Program.Args[screenArg + 1];
                 Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-settings.png"));
             }
+            navigation.SelectedIndex = 4;
+            await Task.Delay(400);
+            layout.UpdateLayout();
+            Check(mailAgentPage.Visibility == Visibility.Visible && mailAgentPage.ColumnDefinitions.Count == 2 &&
+                agentConversation.ActualWidth >= 150 && agentScroll.ActualWidth > 300,
+                "MailAgent renders as a conversation list beside the persisted chat pane");
+            if (screenArg >= 0) {
+                var path = Program.Args[screenArg + 1];
+                Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-mailagent.png"));
+            }
+            var workspaceTask = ShowAgentWorkspace();
+            await Task.Delay(500);
+            layout.UpdateLayout();
+            Check(agentWorkspaceDialog != null, "MailAgent workspace dialog opens in the packaged UI");
+            if (screenArg >= 0) {
+                var path = Program.Args[screenArg + 1];
+                Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-workspace.png"));
+            }
+            agentWorkspaceDialog?.Hide();
+            await workspaceTask;
             navigation.SelectedIndex = 0;
             Check(L.Detect("zh-Hant-TW") == "zh" && L.Detect("zh-CN") == "zh" && L.Detect("es-MX") == "es" && L.Detect("en-US") == "en", "Chinese and Spanish system languages select their languages; other languages select English");
             var rawPreview = preview.Text; var rawAccount = account.Text; var rawHost = mailHost.Text;
