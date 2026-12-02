@@ -89,7 +89,8 @@ sealed partial class MainWindow
                 var sidebarControls = navigationLabels.ConvertAll(item => item.label);
                 await ChangeLanguage(language);
                 check(navigationLabels.Count == 5 && navigationLabels.TrueForAll(item =>
-                    item.label.Text == L.T(item.source) && item.label.Language == L.Locale &&
+                    item.label.Text == (item.source == "小秘书" ? AgentLabel : L.T(item.source)) &&
+                    item.label.Language == L.Locale &&
                     sidebarControls.Contains(item.label) && item.label.IsLoaded) &&
                     navigation.SelectedIndex == navigationSelection && currentPageIndex == currentWorkspace &&
                     question.Text == unfinishedQuestion,
