@@ -201,6 +201,7 @@ sealed partial class MainWindow
             for (var attempt = 0; opened == null && !dialogTask.IsCompleted && attempt < 30; attempt++) await Task.Delay(50);
             if (dialogTask.IsFaulted) await dialogTask;
             check(opened != null, "Incoming mail rules opens in the packaged UI");
+            await Task.Delay(350);
             opened?.UpdateLayout();
             if (opened?.Content is Grid content && content.Children[1] is Grid rulesBody &&
                 rulesBody.Children[0] is ScrollViewer { Content: StackPanel rows } && content.Children[5] is Grid footer &&
@@ -208,7 +209,8 @@ sealed partial class MainWindow
                 check(rows.Children.Count == 2, "Incoming rules render both inline editors");
                 check(!save.IsEnabled, "Incoming rules leave Save disabled until an edit");
                 capture?.Invoke();
-                check(footer.Visibility == Visibility.Visible && ReferenceEquals(footer.Parent, content),
+                check(footer.Visibility == Visibility.Visible && footer.ActualHeight > 0 &&
+                    ReferenceEquals(footer.Parent, content),
                     "Incoming rules keep the action footer mounted in the dialog");
             } else check(false, "Incoming rules layout has inline rows and a fixed action footer");
         } finally {
