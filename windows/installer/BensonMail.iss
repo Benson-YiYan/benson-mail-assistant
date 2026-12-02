@@ -56,7 +56,7 @@ english.AppName=Email Assistant
 english.StorageTitle=Storage locations
 english.ReportDirectory=Mail report location:
 english.WorkspaceDirectory=MailAgent workspace location:
-english.StorageHint=If you do not know what these are, or this is your first time using Email Assistant, leave these fields blank.
+english.StorageHint=If you do not know what these are, or this is your first time using Email Assistant, keep the suggested defaults.
 english.StorageInvalid=Select locations outside the application and its configuration directories.
 english.UninstallName=Uninstall Email Assistant
 english.ShortcutChoices=Choose shortcuts (each option is independent):
@@ -72,7 +72,7 @@ chinesesimp.AppName=邮件小秘书
 chinesesimp.StorageTitle=资料保存位置
 chinesesimp.ReportDirectory=邮件报告保存位置：
 chinesesimp.WorkspaceDirectory=小秘书工作区位置：
-chinesesimp.StorageHint=如果你不知道它们是什么，或者第一次使用邮件小秘书，请忽略。
+chinesesimp.StorageHint=如果你不知道它们是什么，或者第一次使用邮件小秘书，请保留建议的默认位置。
 chinesesimp.StorageInvalid=请选择程序目录和配置目录之外的位置。
 chinesesimp.UninstallName=卸载邮件小秘书
 chinesesimp.ShortcutChoices=选择快捷方式（四项可分别勾选）：
@@ -114,7 +114,7 @@ spanish.AppName=Asistente de correo electrónico
 spanish.StorageTitle=Ubicaciones de almacenamiento
 spanish.ReportDirectory=Ubicación de los informes:
 spanish.WorkspaceDirectory=Ubicación del espacio de trabajo:
-spanish.StorageHint=Si no sabes qué son o es tu primera vez usando Asistente de correo electrónico, deja estos campos en blanco.
+spanish.StorageHint=Si no sabes qué son o es tu primera vez usando Asistente de correo electrónico, conserva las ubicaciones sugeridas.
 spanish.StorageInvalid=Selecciona ubicaciones fuera de las carpetas de la aplicación y de su configuración.
 spanish.UninstallName=Desinstalar Asistente de correo electrónico
 spanish.ShortcutChoices=Elige los accesos directos (cada opción es independiente):
@@ -234,6 +234,8 @@ begin
     '', CustomMessage('StorageHint'), False, '');
   StoragePage.Add(CustomMessage('ReportDirectory'));
   StoragePage.Add(CustomMessage('WorkspaceDirectory'));
+  StoragePage.Values[0] := ExpandConstant('{userdocs}\邮件');
+  StoragePage.Values[1] := ExpandConstant('{userdocs}\MailAgent');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
