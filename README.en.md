@@ -129,7 +129,7 @@ Under **Mailbox & checks** (Mac) or **Email and checks** (Windows) → Block ema
 
 All skipped emails, including those skipped by spam rules, stay in the same local Skipped mail list and are grouped by sender. Summarize one or several with the current language and AI settings. This is a one-time override and does not change the rules; failures keep the records. Delete record removes only the local record, never the original email. Rules apply to newly checked messages and do not remove existing reports.
 
-To keep skipped messages visible in “Mail reports”, enable “Use blocked email originals in Mail Reports” and save the blocking settings. Messages skipped by sender or spam rules will then create a readable local original-email report; this does not call AI or change the original message in the mailbox. The option is off by default. Reports use the current interface language and include the sender, recipient, subject, date, receiving mailbox, body and attachment names. Turning it off stops reports for newly skipped messages; existing reports are not deleted automatically.
+To keep skipped messages visible in “Mail reports”, enable “Use original blocked emails as reports” and save the blocking settings. Messages skipped by sender or spam rules will then create a readable local original-email report; this does not call AI or change the original message in the mailbox. The option is off by default. Reports use the current interface language and include the sender, recipient, subject, date, receiving mailbox, body and attachment names. Turning it off stops reports for newly skipped messages; existing reports are not deleted automatically.
 
 Drag the divider between the report and the email conversation to resize both areas.
 

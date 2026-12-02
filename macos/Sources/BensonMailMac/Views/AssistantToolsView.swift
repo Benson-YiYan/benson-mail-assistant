@@ -189,6 +189,54 @@ struct OriginalMailView: View {
     }
 }
 
+struct MailLinksView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    let tools: AssistantTools
+    let report: Report
+    @ToolState private var links: [String] = []
+    @ToolState private var loading = true
+    @ToolState private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(MA("邮件中的链接", "Links in this email", "Enlaces de este correo")).font(.title2.bold())
+                Spacer()
+                Button(T("关闭")) { dismiss() }
+            }
+            if loading {
+                ProgressView()
+            } else if !error.isEmpty {
+                Text(error)
+            } else if links.isEmpty {
+                Text(MA("在本地保存的邮件原文中没有找到网页链接。", "No web links were found in the saved email.", "No se encontraron enlaces web en el correo guardado."))
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(links, id: \.self) { link in
+                            if let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
+                                Button { openURL(url) } label: {
+                                    Text(link).multilineTextAlignment(.leading)
+                                }.buttonStyle(.link)
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(22).frame(width: 620, height: 340, alignment: .topLeading)
+        .task {
+            if let result = await tools.perform("report_links", ["path": report.id]) {
+                links = result["links"] as? [String] ?? []
+            } else {
+                error = MA("无法读取邮件链接，请重试。", "Could not read email links. Try again.", "No se pudieron leer los enlaces del correo. Inténtalo de nuevo.")
+            }
+            loading = false
+        }
+    }
+}
+
 struct QuietHoursControl: View {
     @ObservedObject var store: MailStore
     @ObservedObject private var language = AppLanguage.shared

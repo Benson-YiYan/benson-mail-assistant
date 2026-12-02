@@ -852,7 +852,7 @@ sealed partial class MainWindow : Window
         article.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         article.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var articleTools = Stack(Heading(L.T("邮件报告")), Row(Action(L.T("打开报告"), () =>
-            { if (SelectedReport is Report report) Open(report.path); return Task.CompletedTask; }), retryReport, Action(L.T("回复"), ReplyDraft), Action(L.T("原文"), ShowOriginalMail), Action(L.T("复制原文"), CopyOriginalMail), conversationProgress));
+            { if (SelectedReport is Report report) Open(report.path); return Task.CompletedTask; }), retryReport, Action(L.T("回复"), ReplyDraft), Action(L.T("原文"), ShowOriginalMail), Action(OriginalLabel("链接", "Links", "Enlaces"), ShowMailLinks), Action(L.T("复制原文"), CopyOriginalMail), conversationProgress));
         articleTools.Spacing = 6;
         article.Children.Add(articleTools);
         preview.BorderThickness = new Thickness(0);

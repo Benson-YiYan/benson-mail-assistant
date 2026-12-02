@@ -691,7 +691,7 @@
     "无法读取后台返回的结果，请更新软件后重试。": "Unable to read the background response. Update the app and try again.",
     "无法启动邮件操作，请检查后台组件。": "The email operation could not start. Check the background component.",
     "屏蔽邮件": "Blocked mail",
-    "邮件报告使用被屏蔽的邮件原文": "Use blocked email originals in Mail Reports",
+    "被屏蔽的邮件使用原文作为报告": "Use original blocked emails as reports",
     "开启此项，将被屏蔽邮件的原文放在“邮件报告”中，更方便管理，不调用AI。": "When enabled, original blocked messages are placed in Mail Reports for easier management. AI is not called.",
     "发件人规则": "Sender rules",
     "黑名单": "Blocklist",

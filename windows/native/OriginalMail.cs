@@ -47,6 +47,32 @@ sealed partial class MainWindow
         await new ContentDialog { XamlRoot = layout.XamlRoot, Title = OriginalLabel("原文", "Original email", "Correo original"),
             Content = Scroll(content), CloseButtonText = L.T("关闭"), MinWidth = 420, MaxWidth = 900 }.ShowAsync();
     }
+    async Task ShowMailLinks()
+    {
+        if (SelectedReport is not Report report) return;
+        var original = await bridge.Call("read_original", new { path = report.path });
+        var content = Stack();
+        if (original.TryGetProperty("links", out var links) && links.ValueKind == JsonValueKind.Array) {
+            foreach (var link in links.EnumerateArray()) {
+                var address = link.GetString();
+                if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) continue;
+                content.Children.Add(new HyperlinkButton {
+                    Content = new TextBlock { Text = address, TextWrapping = TextWrapping.Wrap },
+                    NavigateUri = uri
+                });
+            }
+        }
+        if (content.Children.Count == 0)
+            content.Children.Add(Note(OriginalLabel("在本地保存的邮件原文中没有找到网页链接。",
+                "No web links were found in the saved email.", "No se encontraron enlaces web en el correo guardado.")));
+        var scroll = Scroll(content);
+        scroll.MaxHeight = 420;
+        await new ContentDialog { XamlRoot = layout.XamlRoot,
+            Title = OriginalLabel("邮件中的链接", "Links in this email", "Enlaces de este correo"),
+            Content = scroll, CloseButtonText = L.T("关闭"), MinWidth = 420, MaxWidth = 740 }.ShowAsync();
+    }
+
     async Task OriginalMailSelfTest(Action<bool, string> check)
     {
         if (reports.Items.Count == 0 || reports.Items[0] is not ListViewItem { Tag: Report report })

@@ -691,7 +691,7 @@
     "无法读取后台返回的结果，请更新软件后重试。": "No se pudo leer la respuesta del proceso en segundo plano. Actualiza la aplicación e inténtalo de nuevo.",
     "无法启动邮件操作，请检查后台组件。": "No se pudo iniciar la operación de correo. Revisa el componente en segundo plano.",
     "屏蔽邮件": "Correo bloqueado",
-    "邮件报告使用被屏蔽的邮件原文": "Usar los correos bloqueados originales en Informes de correo",
+    "被屏蔽的邮件使用原文作为报告": "Usar el correo bloqueado original como informe",
     "开启此项，将被屏蔽邮件的原文放在“邮件报告”中，更方便管理，不调用AI。": "Si se activa, los mensajes bloqueados originales se colocan en Informes de correo para facilitar su gestión. No se llama a la IA.",
     "发件人规则": "Reglas de remitentes",
     "黑名单": "Lista de bloqueo",

@@ -192,6 +192,7 @@ private struct ReportActionsView: View {
     let report: Report
     @ToolState private var showReply = false
     @ToolState private var showOriginal = false
+    @ToolState private var showLinks = false
     var body: some View {
         HStack(spacing: 8) {
             Button(T("重新总结"), systemImage: "sparkles") {
@@ -204,6 +205,11 @@ private struct ReportActionsView: View {
             Button(T("原文"), systemImage: "doc.text") { showOriginal = true }
                 .accessibilityIdentifier("mail-report-original")
                 .sheet(isPresented: $showOriginal) { OriginalMailView(report: report).tint(.blue) }
+            Button(MA("链接", "Links", "Enlaces"), systemImage: "link") { showLinks = true }
+                .accessibilityIdentifier("mail-report-links")
+                .sheet(isPresented: $showLinks) {
+                    MailLinksView(tools: store.assistantTools, report: report).tint(.blue)
+                }
             Spacer(minLength: 0)
         }
     }

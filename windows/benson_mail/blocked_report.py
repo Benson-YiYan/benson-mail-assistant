@@ -48,10 +48,13 @@ def render_original(message, reason, language='zh', raw=None):
             bodies.append(('text/plain', str(message['body'])))
         names = [str(item.get('filename') or item.get('name') or 'attachment')
                  for item in message.get('attachments', [])]
-    for kind, text in bodies:
-        lines.extend(('', f'{body} ({kind}):', text))
-    if not bodies:
-        lines.extend(('', f'{body}: {empty}'))
+    if __package__:
+        from .mail_chat import readable_body
+    else:
+        from mail_chat import readable_body
+    text = readable_body({'bodies': [{'type': kind, 'text': text} for kind, text in bodies],
+                          'body': message.get('body')})
+    lines.extend(('', f'{body}:', text or empty))
     if names:
         lines.extend(('', f'{attachments}:'))
         lines.extend(f'- {name}' for name in names)
@@ -59,3 +62,13 @@ def render_original(message, reason, language='zh', raw=None):
     fence = '`' * max(3, max((len(run) for run in re.findall(r'`+', content)), default=0) + 1)
     reason_label = {'blacklist': blacklist, 'not_whitelisted': allowlist, 'spam': spam}.get(reason, reason)
     return f'## {title}\n\n{why}: {reason_label}\n\n{fence}text\n{content}\n{fence}\n'
+
+
+def readable_saved_report(text):
+    """Clean the HTML blocks written by older versions, for the report viewer."""
+    from .mail_chat import _readable_html
+    return re.sub(
+        r'(?ms)^(正文|Body|Cuerpo) \(text/html\):\r?\n(.*?)(?=\r?\n(?:\r?\n(?:正文|Body|Cuerpo) \(text/(?:plain|html)\):|\r?\n(?:附件|Attachments|Adjuntos):|`{3,}[ \t]*$)|\Z)',
+        lambda match: match[1] + ':\n' + _readable_html(match[2]),
+        text,
+    )

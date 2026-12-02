@@ -13,7 +13,7 @@ sealed partial class MainWindow
     readonly ContentControl senderPolicyBody = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     readonly ComboBox senderPolicyMode = new() { Header = L.T("名单模式"), HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly ToggleSwitch senderPolicySpam = new() { Header = L.T("不总结垃圾邮件（部分邮箱可能不支持）"), OnContent = "", OffContent = "" };
-    readonly CheckBox senderPolicyOriginalReport = new() { Content = L.T("邮件报告使用被屏蔽的邮件原文") };
+    readonly CheckBox senderPolicyOriginalReport = new() { Content = L.T("被屏蔽的邮件使用原文作为报告") };
     readonly TextBlock senderPolicyExplanation = Note("");
     readonly TextBlock senderPolicyStatus = Note("");
     readonly StackPanel senderPolicyAddresses = new() { Spacing = 4 };

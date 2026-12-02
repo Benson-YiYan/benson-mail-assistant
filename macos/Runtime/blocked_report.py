@@ -48,10 +48,13 @@ def render_original(message, reason, language='zh', raw=None):
             bodies.append(('text/plain', str(message['body'])))
         names = [str(item.get('filename') or item.get('name') or 'attachment')
                  for item in message.get('attachments', [])]
-    for kind, text in bodies:
-        lines.extend(('', f'{body} ({kind}):', text))
-    if not bodies:
-        lines.extend(('', f'{body}: {empty}'))
+    if __package__:
+        from .mail_chat import readable_body
+    else:
+        from mail_chat import readable_body
+    text = readable_body({'bodies': [{'type': kind, 'text': text} for kind, text in bodies],
+                          'body': message.get('body')})
+    lines.extend(('', f'{body}:', text or empty))
     if names:
         lines.extend(('', f'{attachments}:'))
         lines.extend(f'- {name}' for name in names)

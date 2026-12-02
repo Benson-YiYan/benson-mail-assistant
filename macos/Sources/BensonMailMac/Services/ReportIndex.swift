@@ -57,7 +57,7 @@ enum ReportIndex {
                 let metadataModified = belongsToReport ? (try? metadataURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) : nil
                 if let previous, previous.modified == modified, previous.metadataModified == metadataModified { found.append(previous); continue }
                 var report = Report(url: file, modified: modified)
-                report.text = text; report.metadataModified = metadataModified
+                report.text = HTMLEmailText.readableBlockedReport(text); report.metadataModified = metadataModified
                 if dayIndex == 1 { report.mailboxAccount = relative[0] }
                 if relative.count > dayIndex + 2, relative[dayIndex + 1].hasPrefix("From ") {
                     report.sender = String(relative[dayIndex + 1].dropFirst(5))
