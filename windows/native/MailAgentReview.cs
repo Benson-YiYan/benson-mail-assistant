@@ -85,7 +85,7 @@ sealed partial class MainWindow
 
         var refresh = new Button { Content = AT("刷新", "Refresh", "Actualizar") };
         var close = new Button { Content = AT("关闭", "Close", "Cerrar") };
-        var progress = new ProgressRing { Width = 22, Height = 22, Visibility = Visibility.Collapsed };
+        var progress = new ConversationBusyIndicator();
         var status = Note("");
         status.IsTextSelectionEnabled = true;
         var footer = new Grid { ColumnSpacing = 10 };
@@ -130,14 +130,14 @@ sealed partial class MainWindow
         {
             if (busy) return;
             busy = progress.IsActive = true;
-            progress.Visibility = Visibility.Visible;
+                progress.IsActive = true;
             draftsButton.IsEnabled = journalButton.IsEnabled = entries.IsEnabled = editor.IsEnabled = refresh.IsEnabled = close.IsEnabled = false;
             status.Text = "";
             try { await operation(); }
             catch (Exception error) { status.Text = L.T(error.Message); }
             finally {
-                busy = progress.IsActive = false;
-                progress.Visibility = Visibility.Collapsed;
+                busy = false;
+                progress.IsActive = false;
                 draftsButton.IsEnabled = journalButton.IsEnabled = entries.IsEnabled = editor.IsEnabled = refresh.IsEnabled = close.IsEnabled = true;
             }
         }
@@ -368,7 +368,10 @@ sealed partial class MainWindow
                         "Reply review keeps unsaved edits when switching drafts");
                 }
             } finally {
-                dialog?.Hide();
+                if (dialog != null && !task.IsCompleted) {
+                    try { dialog.Hide(); }
+                    catch (ArgumentException) { }
+                }
                 await task;
             }
         }
