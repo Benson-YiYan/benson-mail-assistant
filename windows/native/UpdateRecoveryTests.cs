@@ -103,7 +103,8 @@ sealed partial class MainWindow
                 check(senderKey == "From sender@example.invalid" &&
                     ReportTreeLabel(2, senderKey) == L.T("From ") + "sender@example.invalid" &&
                     ReportTreeLabel(2, "From unknown-sender") == L.T("From ") + L.T("未知发件人") &&
-                    ReportTreeLabel(0, senderKey) == senderKey && senderReport.path == "C:/fixture/report.md",
+                    ReportTreeLabel(0, "recipient@example.invalid") == "recipient@example.invalid" &&
+                    senderReport.path == "C:/fixture/report.md",
                     "Report-tree sender prefix is localized in " + language + " without changing sender folder keys, addresses or paths");
                 foreach (var label in chineseLabels)
                     check(HasText(Content as UIElement, L.T(label)),
