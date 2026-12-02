@@ -480,8 +480,8 @@ begin
     begin
       Percent := Received;
       Percent := Percent * 100 div Total;
-      Text := FmtMessage(CustomMessage('RuntimeDownload'),
-        [FormatRuntimeBytes(Received), FormatRuntimeBytes(Total), IntToStr(Percent) + '%']);
+      Text := FmtMessage(CustomMessage('RuntimeDownload'), [FormatRuntimeBytes(Received),
+        FormatRuntimeBytes(Total), IntToStr(Percent) + '%']);
     end
     else Text := FmtMessage(CustomMessage('RuntimeDownloadUnknown'), [FormatRuntimeBytes(Received)]);
   end;
