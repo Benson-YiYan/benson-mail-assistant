@@ -617,10 +617,10 @@ sealed partial class MainWindow
                 var parent = Path.GetDirectoryName(path.Replace('/', Path.DirectorySeparatorChar)) ?? "";
                 if (!string.Equals(parent, folderPath.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) continue;
                 var isDirectory = item.TryGetProperty("is_dir", out var kind) && kind.ValueKind == JsonValueKind.True;
-                var row = Row(new FontIcon {
-                        Glyph = isDirectory ? "\uE8B7" : "\uE8A5",
-                        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe MDL2 Assets"),
-                        FontSize = 16, Width = 20
+                var row = Row(new TextBlock {
+                        Text = isDirectory ? "📁" : "📄",
+                        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe UI Emoji"),
+                        FontSize = 16, Width = 22
                     },
                     new TextBlock { Text = JsonText(item, "name"), VerticalAlignment = VerticalAlignment.Center });
                 row.Spacing = 10;
