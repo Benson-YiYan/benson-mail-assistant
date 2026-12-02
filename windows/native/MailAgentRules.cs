@@ -206,7 +206,10 @@ sealed partial class MainWindow
             } else check(false, "Incoming rules layout has inline rows and a fixed action footer");
         } finally {
             if (opened == null && !dialogTask.IsCompleted) await Task.WhenAny(dialogTask, Task.Delay(1000));
-            opened?.Hide();
+            if (opened != null && !dialogTask.IsCompleted) {
+                try { opened.Hide(); }
+                catch (ArgumentException) { }
+            }
         }
         if (opened != null || dialogTask.IsCompleted) await dialogTask;
     }
