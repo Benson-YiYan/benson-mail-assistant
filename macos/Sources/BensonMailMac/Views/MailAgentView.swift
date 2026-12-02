@@ -78,11 +78,9 @@ struct MailAgentView: View {
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         Button(MA("加载对话", "Load chats", "Cargar conversaciones"), systemImage: "arrow.clockwise", action: refresh)
-                            .labelStyle(.iconOnly)
                             .help(MA("加载对话", "Load chats", "Cargar conversaciones"))
                             .disabled(navigationTools.busy)
                         Button(MA("新建对话", "New chat", "Nueva conversación"), systemImage: "plus", action: create)
-                            .labelStyle(.iconOnly)
                             .help(MA("新建对话", "New chat", "Nueva conversación"))
                             .disabled(navigationTools.busy)
                     }
@@ -136,7 +134,7 @@ struct MailAgentView: View {
                     }
                     .listStyle(.sidebar)
                 }
-                .frame(minWidth: 170, idealWidth: 205, maxWidth: 245)
+                .frame(minWidth: 210, idealWidth: 235, maxWidth: 270)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 10) {
                         Text(conversationTitle)
@@ -155,7 +153,6 @@ struct MailAgentView: View {
                             .disabled(tools.busy)
                             .help(MA("工作区", "Workspace", "Espacio de trabajo"))
                     }
-                    .labelStyle(.iconOnly)
                     .controlSize(.small)
                     .frame(height: 46)
                     Divider()
@@ -243,7 +240,6 @@ struct MailAgentView: View {
                     Spacer()
                     if streamingID != nil { ProgressView().controlSize(.small) }
                     Button(MA("发送", "Send", "Enviar"), systemImage: "arrow.up", action: send)
-                        .labelStyle(.iconOnly)
                         .help(MA("发送", "Send", "Enviar"))
                         .buttonStyle(.borderedProminent)
                         .disabled(streamingID != nil || navigationTools.busy || (question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))

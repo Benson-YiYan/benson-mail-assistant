@@ -12,6 +12,7 @@ from .ai_api import complete, identity
 from .core import Service, IMAPMailbox, save_json
 from .report_index import report_entry, matches, report_paths
 from .report_metadata import read_metadata, write_metadata
+from .mail_chat import readable_body
 from .mailbox_config import PRESETS, normalize, mailbox_id
 MAIL_FIELDS = ('account', 'username', 'host', 'port', 'security', 'mail_folder', 'mail_auth',
                'mail_provider', 'secret_binding', 'mail_secret_file', 'proxy_mode', 'proxy_host', 'proxy_port',
@@ -633,10 +634,7 @@ class Controller:
             available = isinstance(message, dict) and bool(message) and not message.get('unavailable')
             if not available:
                 return {'available': False, 'body': '', 'attachments': []}
-            body = message.get('body')
-            if not isinstance(body, str):
-                body = '\n\n'.join(part.get('text', '') for part in message.get('bodies', [])
-                                   if isinstance(part, dict) and isinstance(part.get('text'), str))
+            body = readable_body(message)
             return {'available': True, 'body': body,
                     'title': str(message.get('subject') or report.stem),
                     'sender': str(message.get('sender') or message.get('from') or ''),

@@ -10,6 +10,7 @@ from .runtime_i18n import localized_from_root, using_language
 from contextlib import contextmanager
 import hashlib
 import json
+from html.parser import HTMLParser
 import re
 import os
 from pathlib import Path
@@ -29,6 +30,87 @@ MAX_INPUT = 20000
 MAX_SUMMARY = 10000
 MAX_FILE = 20 * 1024 * 1024
 MAX_HISTORY_FILE = 32 * 1024 * 1024
+
+
+class _ReadableHTML(HTMLParser):
+    blocks = {'address', 'article', 'aside', 'blockquote', 'div', 'footer', 'h1', 'h2',
+              'h3', 'h4', 'h5', 'h6', 'header', 'main', 'nav', 'ol', 'p', 'pre',
+              'section', 'table', 'tr', 'ul'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.suppressed = 0
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.casefold()
+        if tag in ('script', 'style'):
+            self.suppressed += 1
+            return
+        if self.suppressed:
+            return
+        if tag == 'br':
+            self.parts.append('\n')
+        elif tag == 'li':
+            self.parts.append('\n• ')
+        elif tag in self.blocks:
+            self.parts.append('\n')
+        elif tag == 'img':
+            alt = dict(attrs).get('alt')
+            if alt:
+                self.parts.append(' ' + alt + ' ')
+
+    def handle_endtag(self, tag):
+        tag = tag.casefold()
+        if tag in ('script', 'style'):
+            self.suppressed = max(0, self.suppressed - 1)
+        elif not self.suppressed and tag in self.blocks.union({'li'}):
+            self.parts.append('\n')
+
+    def handle_data(self, data):
+        if not self.suppressed:
+            self.parts.append(data)
+
+
+def _readable_html(value):
+    parser = _ReadableHTML()
+    parser.feed(str(value))
+    parser.close()
+    lines, previous_blank = [], False
+    for raw in ''.join(parser.parts).replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+        line = re.sub(r'[ \t\f\v]+', ' ', raw).strip()
+        if line:
+            lines.append(line)
+            previous_blank = False
+        elif lines and not previous_blank:
+            lines.append('')
+            previous_blank = True
+    return '\n'.join(lines).strip()
+
+
+def readable_body(message):
+    """Prefer plain text and convert stored HTML parts into readable text."""
+    plain, html = [], []
+    bodies = message.get('bodies', []) if isinstance(message, dict) else []
+    if isinstance(bodies, list):
+        for part in bodies:
+            if not isinstance(part, dict) or not isinstance(part.get('text'), str):
+                continue
+            text = part['text'].strip()
+            if not text:
+                continue
+            if str(part.get('type', '')).casefold() == 'text/html':
+                html.append(_readable_html(text))
+            else:
+                plain.append(text)
+    if plain:
+        return '\n\n'.join(plain)
+    if html:
+        return '\n\n'.join(item for item in html if item)
+    body = message.get('body') if isinstance(message, dict) else None
+    if isinstance(body, str):
+        return _readable_html(body) if re.search(r'<[A-Za-z!/][^>]*>', body) else body.strip()
+    return ''
 
 
 def _clean_internal_source_tags(text):
@@ -261,6 +343,7 @@ def _mail_context(root, report, config, require_original=False):
                 'First consent in mailbox settings to sending Gmail content to your selected AI service.',
                 'Primero acepta en la configuración del buzón enviar contenido de Gmail a la IA elegida.')
     message = dict(message)
+    message['body'] = readable_body(message)
     attachments = []
     root = Path(root).resolve()
     for source_index, item in enumerate(message.get('attachments', []), 1):

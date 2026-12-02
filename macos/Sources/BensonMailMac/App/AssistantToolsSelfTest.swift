@@ -144,7 +144,11 @@ enum AssistantToolsSelfTest {
     }
     static func run(store: MailStore, output: URL) async throws -> [String] {
         guard store.isTest, var report = store.reports.first else { throw AppSelfTest.Failure("isolated report fixture required") }
-        report.body = "Original email body fixture: the meeting starts at 10:30."
+        report.body = """
+            <html><body><style>.hidden{display:none}</style>
+            <p>Original email body fixture: the meeting starts at <strong>10:30</strong>.</p>
+            <p>Readable HTML &amp; entities remain visible.</p></body></html>
+            """
         report.sender = "Fixture sender <sender@example.invalid>"
         report.mailboxAccount = "owner@example.invalid"
         let savedTools = store.assistantTools, savedSettings = store.settings
@@ -302,7 +306,11 @@ enum AssistantToolsSelfTest {
                 func normalized(_ value: String) -> String { value.filter { !$0.isWhitespace }.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: code)) }
                 guard normalized(text).contains(normalized(title)) else { throw AppSelfTest.Failure("actual tool pane missing localized title: \(name)/\(code): \(text)") }
                 if name == "usage", !text.contains("fixture-model") { throw AppSelfTest.Failure("actual usage pane failed to render backend groups") }
-                if name == "original", !normalized(text).contains(normalized("Original email body fixture")) { throw AppSelfTest.Failure("original mail pane did not show the saved original message: " + text) }
+                if name == "original",
+                   !normalized(text).contains(normalized("Original email body fixture")) ||
+                   !normalized(text).contains(normalized("Readable HTML & entities remain visible")) {
+                    throw AppSelfTest.Failure("original mail pane did not render readable HTML text: " + text)
+                }
             }
         }
         checks.append("twenty-one real-window captures: separate reply, original-mail and source panes, usage with unknown counters, history/multi-summary selection and quiet-hours tools render in Chinese, English and Spanish")

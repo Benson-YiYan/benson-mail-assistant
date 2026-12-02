@@ -38,26 +38,18 @@ struct ContentView: View {
                     }
                     Spacer()
                     HStack(spacing: 8) {
-                        Button { store.toggle() } label: {
-                            Image(systemName: store.settings.enabled ? "pause.fill" : "play.fill")
-                                .frame(width: 20, height: 20)
-                        }
+                        Button(store.settings.enabled ? T("暂停监听") : T("开始监听"),
+                               systemImage: store.settings.enabled ? "pause.fill" : "play.fill") { store.toggle() }
                         .disabled(store.working)
-                        .help(T(store.settings.enabled ? "暂停监听" : "开始监听"))
-                        .accessibilityLabel(T(store.settings.enabled ? "暂停监听" : "开始监听"))
-                        Button { store.toggleNotifications() } label: {
-                            Image(systemName: store.settings.notifications_enabled ? "bell" : "bell.slash")
-                                .frame(width: 20, height: 20)
+                        Button(T(store.settings.notifications_enabled ? "暂停系统通知" : "开启系统通知"),
+                               systemImage: store.settings.notifications_enabled ? "bell" : "bell.slash") {
+                            store.toggleNotifications()
                         }
                         .help(T(store.settings.notifications_enabled ? "暂停系统通知" : "开启系统通知") + " · " + T("只控制系统通知，邮件监听和总结继续运行。"))
-                        .accessibilityLabel(T(store.settings.notifications_enabled ? "暂停系统通知" : "开启系统通知"))
-                        Button { store.checkNow() } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .frame(width: 20, height: 20)
+                        Button(store.checkRequested ? T("检查中…") : T("立即检查"), systemImage: "arrow.clockwise") {
+                            store.checkNow()
                         }
                         .disabled(!store.settings.enabled || store.working || store.checkRequested || store.status.phase == "analyzing" || store.status.phase == "checking")
-                        .help(T(store.checkRequested ? "检查中…" : "立即检查"))
-                        .accessibilityLabel(T(store.checkRequested ? "检查中…" : "立即检查"))
                     }
                     .buttonStyle(.bordered)
                 }
@@ -164,9 +156,9 @@ struct ContentView: View {
                             Button(T("复制原文"), systemImage: "doc.on.doc") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(store.reportText, forType: .string)
-                            }.labelStyle(.iconOnly).help(T("复制原文"))
+                            }.help(T("复制原文"))
                             Button(T("打开报告"), systemImage: "arrow.up.right.square") { NSWorkspace.shared.open(selected.url) }
-                                .labelStyle(.iconOnly).help(T("打开报告"))
+                                .help(T("打开报告"))
                         }
                         ReportActionsView(store: store, conversation: store.reportConversation, report: selected)
                         VSplitView {

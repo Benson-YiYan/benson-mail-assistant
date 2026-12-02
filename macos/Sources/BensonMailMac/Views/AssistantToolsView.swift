@@ -144,11 +144,23 @@ struct ReplyDraftView: View {
 struct OriginalMailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var language = AppLanguage.shared
+    @ToolState private var showRawHTML = false
     let report: Report
     private var originalBody: String { report.body.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack { Text(T("原文")).font(.title2.bold()); Spacer(); Button(T("关闭")) { dismiss() } }
+            HStack {
+                Text(T("原文")).font(.title2.bold())
+                Spacer()
+                if HTMLEmailText.looksLikeHTML(originalBody) {
+                    Button(showRawHTML
+                           ? MA("显示可读正文", "Show readable text", "Mostrar texto legible")
+                           : MA("显示原始 HTML", "Show raw HTML", "Mostrar HTML original")) {
+                        showRawHTML.toggle()
+                    }
+                }
+                Button(T("关闭")) { dismiss() }
+            }
             Text(report.title).font(.headline).textSelection(.enabled)
             HStack(spacing: 16) {
                 if !report.sender.isEmpty { Text(T("发件人") + "：" + report.sender) }
@@ -166,7 +178,10 @@ struct OriginalMailView: View {
                 ContentUnavailableView(T("原邮件正文不可用"), systemImage: "envelope.badge.questionmark", description: Text(T("本地没有保存这封邮件的原文。AI 总结报告不能代替原文。")))
             } else {
                 ScrollView {
-                    Text(originalBody).font(.body).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(showRawHTML ? originalBody : HTMLEmailText.readable(originalBody))
+                        .font(showRawHTML ? .system(.caption, design: .monospaced) : .body)
+                        .lineSpacing(5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled).padding(.vertical, 4)
                 }.accessibilityIdentifier("original-mail-body")
             }
