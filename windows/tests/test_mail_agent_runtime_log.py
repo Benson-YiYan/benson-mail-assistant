@@ -188,3 +188,55 @@ class MailAgentTurnTests(unittest.TestCase):
         self.assertEqual(len(deck.slides), 2)
         self.assertEqual(deck.slides[0].shapes[0].text, '客户简报')
         self.assertIn('确认交付日期', deck.slides[0].shapes[1].text)
+
+    def test_default_mailbox_body_and_turn_mode_enforcement(self):
+        from unittest.mock import patch
+        if admin.__package__:
+            from benson_mail import mail_agent_mailbox, mail_agent_web
+        else:
+            import mail_agent_mailbox, mail_agent_web
+        self.config.update({
+            'mailboxes': [
+                {'account': 'person@example.invalid', 'mail_provider': 'custom'},
+                {'account': 'gmail@example.invalid', 'mail_provider': 'gmail',
+                 'gmail_ai_consent': False},
+            ],
+        })
+
+        def gather(question, accounts, history, open_account, plan, targets):
+            self.assertEqual(accounts, ['person@example.invalid'])
+            return {'status': 'available', 'results': [
+                {'op': 'read', 'result': {'account': accounts[0],
+                                          'mail': {'body': '未指定邮箱也能读取的正文'}}},
+            ]}
+
+        def complete(root, config, messages, **kwargs):
+            self.assertIn('未指定邮箱也能读取的正文', str(messages))
+            if messages[-1]['content'].startswith('The app requires a new file'):
+                return json.dumps({
+                    'answer': '已准备报告。',
+                    'proposal': {'kind': 'workspace_generate', 'path': 'report.md',
+                                 'content': '# 未指定邮箱也能读取的正文'},
+                })
+            return json.dumps({'answer': '先给文字。'})
+
+        request = {
+            'text': '把邮件正文存成报告',
+            'workspace_mode': 'forbid',
+            'generation_mode': 'require',
+            'web_mode': 'forbid',
+        }
+        with (
+            patch.object(mail_agent_mailbox, 'gather', side_effect=gather),
+            patch.object(mail_agent_web, 'reference',
+                         side_effect=AssertionError('web access bypass')),
+            patch.object(self.agent, '_workspace',
+                         side_effect=AssertionError('workspace read bypass')),
+            patch.object(self.agent.chat, '_complete', side_effect=complete),
+        ):
+            result = self.agent._send(self.root, self.config, self.root, self.state, request)
+
+        saved = self.agent.chat._load_history(self.root / 'conversation.json', 'conversation')
+        self.assertIn('等待你确认', result['answer'])
+        self.assertEqual(saved['proposal']['kind'], 'workspace_generate')
+        self.assertEqual(saved['mailboxes_used'], ['person@example.invalid'])
