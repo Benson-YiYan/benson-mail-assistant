@@ -23,6 +23,7 @@ sealed partial class MainWindow
     readonly Button agentReport = new();
     Button? agentReviewButton;
     ContentDialog? agentWorkspaceDialog;
+    Func<JsonElement>? agentWorkspaceFixture;
     readonly HashSet<string> selectedAgentMailboxes = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> selectedAgentReports = new(StringComparer.Ordinal);
     readonly TextBox agentQuestion = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72 };
@@ -593,7 +594,7 @@ sealed partial class MainWindow
     {
         var folderPath = "";
         while (true) {
-            var result = await AgentCall("workspace");
+            var result = agentWorkspaceFixture != null ? agentWorkspaceFixture() : await AgentCall("workspace");
             var basePath = JsonText(result, "path");
             var entries = AgentItems(result, "entries").Where(item =>
                 string.Equals(Path.GetDirectoryName(JsonText(item, "path").Replace('/', Path.DirectorySeparatorChar)) ?? "",

@@ -2448,6 +2448,17 @@ sealed partial class MainWindow : Window
                 var path = Program.Args[screenArg + 1];
                 Capture(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-mailagent.png"));
             }
+            using var workspaceFixture = JsonDocument.Parse("""
+                {
+                  "path": "C:\\Users\\Benson\\Documents\\MailAgent",
+                  "entries": [
+                    { "name": "邮件报告", "path": "邮件报告", "is_dir": true },
+                    { "name": "会议纪要", "path": "会议纪要", "is_dir": true },
+                    { "name": "待办清单.md", "path": "待办清单.md", "is_dir": false }
+                  ]
+                }
+                """);
+            agentWorkspaceFixture = () => workspaceFixture.RootElement.Clone();
             var workspaceTask = ShowAgentWorkspace();
             await Task.Delay(500);
             layout.UpdateLayout();
@@ -2458,6 +2469,7 @@ sealed partial class MainWindow : Window
             }
             agentWorkspaceDialog?.Hide();
             await workspaceTask;
+            agentWorkspaceFixture = null;
             navigation.SelectedIndex = 0;
             Check(L.Detect("zh-Hant-TW") == "zh" && L.Detect("zh-CN") == "zh" && L.Detect("es-MX") == "es" && L.Detect("en-US") == "en", "Chinese and Spanish system languages select their languages; other languages select English");
             var rawPreview = preview.Text; var rawAccount = account.Text; var rawHost = mailHost.Text;
