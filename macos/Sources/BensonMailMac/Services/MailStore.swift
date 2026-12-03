@@ -34,6 +34,7 @@ final class MailStore: ObservableObject {
         let address: String
         var result: String?
     }
+    @Published private(set) var mailboxTestRows: [MailboxTestRow] = []
     @Published var loginEnabled = false
     @Published var alive = false
     @Published var filter = ReportFilter()
