@@ -123,11 +123,12 @@ def main():
                     if now - last_progress >= .3:
                         _atomic(progress, clean_internal_source_tags(accumulated))
                         last_progress = now
-                result = chat_send(home, request['path'], request.get('text', ''), request.get('files', []), on_delta=delta)
+                result = chat_send(home, request['path'], request.get('text', ''), request.get('files', []), on_delta=delta, limit=request.get('limit'))
             else:
                 if not args:
                     raise ValueError('Missing report path')
-                result = (report_retry if operation == '--report-retry' else chat_history)(home, args[0])
+                result = (report_retry(home, args[0]) if operation == '--report-retry'
+                          else chat_history(home, args[0], int(args[1]) if len(args) > 1 else None))
             print(json.dumps({'ok': True, **result}, ensure_ascii=False))
         except Exception as error:
             try:

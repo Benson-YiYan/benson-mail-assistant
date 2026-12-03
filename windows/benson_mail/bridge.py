@@ -593,22 +593,25 @@ class Controller:
         if name == 'reports':
             query = data.get('query', '')
             needs_search = bool(query.strip())
-            output = self.config.get('output_dir')
-            paths = sorted(report_paths(output), key=lambda p: p.stat().st_mtime,
-                           reverse=True) if output else []
-            entries = []
-            live = set(paths)
-            self.report_entry_cache = {p: v for p, v in self.report_entry_cache.items() if p in live}
-            cached_bytes = sum(len(row[1].get('searchable', '')) * 4 for row in self.report_entry_cache.values())
             from .report_metadata import metadata_path
+
             def stamp(file):
                 try:
                     value = file.stat()
-                    return (value.st_mtime_ns, value.st_size, value.st_ctime_ns)
+                    return value.st_mtime_ns, value.st_size, value.st_ctime_ns, value.st_ino
                 except OSError:
                     return None
-            for path in paths:
-                signature = (stamp(path), stamp(metadata_path(self.root, path)), stamp(path.with_suffix('.mail.json')))
+
+            output = self.config.get('output_dir')
+            files = {}
+            for path in report_paths(output) if output else ():
+                if signature := stamp(path):
+                    files[path] = signature
+            entries = []
+            self.report_entry_cache = {p: v for p, v in self.report_entry_cache.items() if p in files}
+            cached_bytes = sum(len(row[1].get('searchable', '')) * 4 for row in self.report_entry_cache.values())
+            for path, report_stamp in sorted(files.items(), key=lambda item: item[1][0], reverse=True):
+                signature = (report_stamp, stamp(metadata_path(self.root, path)), stamp(path.with_suffix('.mail.json')))
                 cached = self.report_entry_cache.get(path)
                 if cached is not None and cached[0] == signature and (cached[2] or not needs_search):
                     entry = cached[1]
@@ -681,7 +684,7 @@ class Controller:
                     for lock in reversed(acquired):
                         lock.release()
             if name == 'chat_history':
-                return chat_history(self.root, path)
+                return chat_history(self.root, path, data.get("limit"))
             accumulated, last_progress = '', 0
             def delta(text):
                 nonlocal accumulated, last_progress
@@ -692,7 +695,7 @@ class Controller:
                 if now - last_progress >= .3:
                     self.event({'chat_path': str(path), 'chat_partial': clean_internal_source_tags(accumulated)})
                     last_progress = now
-            return chat_send(self.root, path, data.get('text', ''), data.get('files', []), on_delta=delta)
+            return chat_send(self.root, path, data.get('text', ''), data.get('files', []), on_delta=delta, limit=data.get('limit'))
         raise ValueError('未知操作。')
 
     def fixture_conversation(self, name, path, data):
@@ -707,8 +710,12 @@ class Controller:
             return {'path': str(path), 'text': answer}
         state_path = self.root / 'fixture-chats' / (hashlib.sha256(str(path).encode()).hexdigest() + '.json')
         history = json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {'messages': [], 'compressed': False}
+        from .mail_chat import _validate_page_limit
+        limit = data.get('limit')
+        _validate_page_limit(limit)
         if name == 'chat_history':
-            return history
+            size = len(history['messages'])
+            return dict(history, message_count=size, messages=(history['messages'][-limit:] if limit else [])) if limit is not None else history
         text, files = data.get('text', ''), data.get('files', [])
         if not text.strip() and not files:
             raise ValueError('请输入问题或添加文件。')
@@ -721,7 +728,9 @@ class Controller:
         history['messages'].extend([{'role': 'user', 'content': text, 'files': [Path(file).name for file in files]},
                                     {'role': 'assistant', 'content': answer}])
         save_json(state_path, history)
-        return {**history, 'answer': answer}
+        size = len(history['messages'])
+        visible = history['messages'] if limit is None else history['messages'][-limit:] if limit else []
+        return {**history, 'answer': answer, 'messages': visible, 'message_count': size}
 
 
 def run(launcher=None, fixture=None):

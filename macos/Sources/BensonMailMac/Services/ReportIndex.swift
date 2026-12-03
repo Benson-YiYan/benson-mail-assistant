@@ -55,7 +55,7 @@ enum ReportIndex {
                     }
                 }
                 let belongsToReport: Bool
-                if metadataURL == internalMetadata || metadataURL == sidecar || !safeUID {
+                if metadataURL == internalMetadata || metadataURL == sidecar {
                     belongsToReport = true
                 } else {
                     let savedURL = metadataURL.deletingLastPathComponent().appendingPathComponent("saved.json")

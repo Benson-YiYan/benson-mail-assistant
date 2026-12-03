@@ -26,16 +26,20 @@ struct ReportChatMessage: Decodable, Identifiable {
 struct ReportChatSnapshot: Decodable {
     let messages: [ReportChatMessage]
     let compressed: Bool
-    enum CodingKeys: String, CodingKey { case messages, compressed }
+    let messageCount: Int
+    enum CodingKeys: String, CodingKey { case messages, compressed; case messageCount = "message_count" }
     init(from decoder: Decoder) throws {
         let value = try decoder.container(keyedBy: CodingKeys.self)
         messages = try value.decode([ReportChatMessage].self, forKey: .messages)
         compressed = try value.decodeIfPresent(Bool.self, forKey: .compressed) ?? false
+        messageCount = try value.decodeIfPresent(Int.self, forKey: .messageCount) ?? messages.count
     }
 }
 
 struct ReportConversationState {
     var messages: [ReportChatMessage] = []
+    var messageCount = 0
+    var unsavedMessageCount = 0
     var streaming = false
     var streamingQuestion = ""
     var partialAnswer = ""
@@ -55,7 +59,12 @@ final class ReportConversationStore: ObservableObject {
     @Published private(set) var sessions: [String: ReportConversationState] = [:]
     private let base: URL
     private let executor: Executor
-    private struct ChatRequest: Encodable { let path: String; let text: String; let files: [String] }
+    private struct ChatRequest: Encodable {
+        let path: String
+        let text: String
+        let files: [String]
+        let limit: Int
+    }
     private struct RetryResult: Decodable { let text: String; let path: String }
     struct Failure: LocalizedError {
         let message: String
@@ -97,15 +106,28 @@ final class ReportConversationStore: ObservableObject {
             Task { @MainActor in self?.addFiles(panel.urls, for: path) }
         }
     }
-    func load(_ path: String, force: Bool = false) async {
-        guard !state(path).busy, force || !state(path).loaded else { return }
+    @discardableResult
+    func load(_ path: String, force: Bool = false, limit: Int = 60, earlier: Bool = false) async -> Bool {
+        let current = state(path)
+        guard !current.busy, force || !current.loaded else { return false }
+        let unsaved = earlier ? Array(current.messages.suffix(current.unsavedMessageCount)) : []
         update(path) { $0.busy = true; $0.operation = "正在加载对话…"; $0.error = "" }
         defer { update(path) { $0.busy = false; $0.operation = "" } }
         do {
-            let bytes = try await executor(["--chat-history", path])
+            let bytes = try await executor(["--chat-history", path, String(limit)])
             let snapshot = try Self.decode(ReportChatSnapshot.self, from: bytes)
-            update(path) { $0.messages = snapshot.messages; $0.compressed = snapshot.compressed; $0.loaded = true }
-        } catch { update(path) { $0.error = error.localizedDescription } }
+            update(path) {
+                $0.messages = snapshot.messages + unsaved
+                $0.messageCount = snapshot.messageCount + unsaved.count
+                $0.unsavedMessageCount = unsaved.count
+                $0.compressed = snapshot.compressed
+                $0.loaded = true
+            }
+            return true
+        } catch {
+            update(path) { $0.error = error.localizedDescription }
+            return false
+        }
     }
     func send(_ path: String) async {
         let original = state(path)
@@ -133,13 +155,15 @@ final class ReportConversationStore: ObservableObject {
                 }
             }
             defer { polling.cancel() }
-            let bytes = try JSONEncoder().encode(ChatRequest(path: path, text: question, files: original.files))
+            let limit = max(60, original.messages.count - original.unsavedMessageCount)
+            let bytes = try JSONEncoder().encode(ChatRequest(path: path, text: question, files: original.files, limit: limit))
             try bytes.write(to: request, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: request.path)
             let result = try await executor(["--chat-send", request.path])
             let snapshot = try Self.decode(ReportChatSnapshot.self, from: result)
             update(path) {
-                $0.messages = snapshot.messages; $0.compressed = snapshot.compressed; $0.loaded = true
+                $0.unsavedMessageCount = 0
+                $0.messages = snapshot.messages; $0.messageCount = snapshot.messageCount; $0.compressed = snapshot.compressed; $0.loaded = true
                 $0.partialAnswer = ""
                 // Preserve edits if a caller changed a draft while the worker was running.
                 if $0.draft == original.draft { $0.draft = "" }
@@ -149,6 +173,8 @@ final class ReportConversationStore: ObservableObject {
             $0.error = error.localizedDescription
             if !$0.partialAnswer.isEmpty {
                 $0.messages += [ReportChatMessage(role: "user", content: question, files: original.files), ReportChatMessage(role: "assistant", content: $0.partialAnswer)]
+                $0.unsavedMessageCount += 2
+                $0.messageCount += 2
                 $0.partialAnswer = ""
             }
         } }

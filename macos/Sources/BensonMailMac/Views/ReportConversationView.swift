@@ -119,13 +119,19 @@ struct ReportConversationView: View {
             HStack {
                 Label(T("对邮件提问"), systemImage: "bubble.left.and.bubble.right").font(.headline)
                 Spacer()
-                Button(T("加载对话"), systemImage: "arrow.clockwise") { Task { await conversation.load(path, force: true) } }.disabled(state.busy)
+                Button(T("加载对话"), systemImage: "arrow.clockwise") {
+                    Task { await conversation.load(path, force: true, limit: max(60, state.messages.count)) }
+                }.disabled(state.busy)
             }
             if state.compressed {
                 Label(T("较早的对话已压缩为摘要，后续提问会继续使用摘要与最近的消息。"), systemImage: "text.alignleft")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            ConversationTranscriptView(messages: state.messages, question: state.streamingQuestion, partial: state.partialAnswer, pending: state.streaming, files: state.files)
+            ConversationTranscriptView(messages: state.messages, question: state.streamingQuestion, partial: state.partialAnswer, pending: state.streaming, files: state.files, totalMessages: state.messageCount,
+                                       canLoadEarlier: !state.busy,
+                                       onLoadEarlier: { limit in
+                                           await conversation.load(path, force: true, limit: limit, earlier: true)
+                                       })
                 .frame(minHeight: 75, maxHeight: .infinity)
                 .id(path)
             if !state.error.isEmpty {

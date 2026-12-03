@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
@@ -25,6 +26,21 @@ sealed partial class MainWindow
         VerticalScrollMode = ScrollMode.Disabled, MaxHeight = 34 };
     string questionFilesSignature = "";
     readonly HashSet<string> restoringConversations = new(StringComparer.OrdinalIgnoreCase);
+    const int ConversationPageSize = 60;
+    int reportVisibleMessages = ConversationPageSize;
+    int reportMessageCount;
+
+    Button EarlierMessages(Func<Task> load) {
+        var button = new Button { Content = AT("加载更早的消息", "Load earlier messages", "Cargar mensajes anteriores") };
+        button.Click += async (_, _) => {
+            if (!button.IsEnabled) return;
+            button.IsEnabled = false;
+            try { await load(); }
+            finally { button.IsEnabled = true; }
+        };
+        return button;
+    }
+
     MarkdownReportView? streamingReply;
     string? streamingReplyPath;
     readonly Dictionary<string, (string question, string[] files, string partial)> pendingConversations = new(StringComparer.OrdinalIgnoreCase);
@@ -133,6 +149,8 @@ sealed partial class MainWindow
     {
         streamingReply = null; streamingReplyPath = null;
         conversationPath = SelectedReport?.path;
+        reportVisibleMessages = ConversationPageSize;
+        reportMessageCount = 0;
         conversationHistory = default; conversationCompressed = false; chatMessages.Children.Clear();
         loadingQuestion = true;
         question.Text = conversationPath == null ? "" : Draft(conversationPath).text;
@@ -141,16 +159,20 @@ sealed partial class MainWindow
     }
     bool CurrentConversation(string path, long generation) => !exitRequested && generation == previewGeneration &&
         string.Equals(SelectedReport?.path, path, StringComparison.OrdinalIgnoreCase);
-    async Task LoadConversation(string path, long generation)
+    async Task LoadConversation(string path, long generation, int? earlierLimit = null)
     {
+        if (!CurrentConversation(path, generation)) return;
         var loadGeneration = ++conversationLoadGeneration;
+        conversationErrors.Remove(path);
         try {
-            var result = await bridge.Call("chat_history", new { path });
+            var result = await bridge.Call("chat_history", new { path, limit = earlierLimit ?? reportVisibleMessages });
             if (!CurrentConversation(path, generation) || loadGeneration != conversationLoadGeneration) return;
-            SetConversation(result);
+            if (earlierLimit is int visible) reportVisibleMessages = visible;
+            SetConversation(result, revealEarlier: earlierLimit.HasValue);
         } catch (Exception error) {
+            if (!CurrentConversation(path, generation) || loadGeneration != conversationLoadGeneration) return;
             conversationErrors[path] = error.Message;
-            if (CurrentConversation(path, generation)) UpdateConversationControls();
+            UpdateConversationControls();
         }
     }
     async Task RestoreConversation()
@@ -195,12 +217,14 @@ sealed partial class MainWindow
         }
         questionFiles.Visibility = files.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
-    void SetConversation(JsonElement result)
+    void SetConversation(JsonElement result, bool revealEarlier = false)
     {
         streamingReply = null; streamingReplyPath = null;
         conversationHistory = result.TryGetProperty("messages", out var messages) ? messages.Clone() : default;
+        reportMessageCount = result.TryGetProperty("message_count", out var count) && count.TryGetInt32(out var total)
+            ? total : conversationHistory.ValueKind == JsonValueKind.Array ? conversationHistory.GetArrayLength() : 0;
         conversationCompressed = result.TryGetProperty("compressed", out var compressed) && compressed.ValueKind == JsonValueKind.True;
-        RefreshConversationLanguage();
+        RefreshConversationLanguage(revealEarlier: revealEarlier);
     }
     static Grid ConversationBubble(UIElement content, bool user)
     {
@@ -228,7 +252,7 @@ sealed partial class MainWindow
         scroll.ChangeView(null, follow ? scroll.ScrollableHeight : Math.Min(offset, scroll.ScrollableHeight), null, true);
     }
 
-    void RefreshConversationLanguage(bool jumpToEnd = false)
+    void RefreshConversationLanguage(bool jumpToEnd = false, bool revealEarlier = false)
     {
         var offset = chatScroll.VerticalOffset;
         var follow = jumpToEnd || NearChatEnd(chatScroll);
@@ -236,7 +260,21 @@ sealed partial class MainWindow
         conversationHeading.Text = L.T("对邮件提问"); restoreConversation.Content = L.T("加载对话");
         questionFilesSignature = "";
         chatMessages.Children.Clear();
-        if (conversationHistory.ValueKind == JsonValueKind.Array) foreach (var message in conversationHistory.EnumerateArray()) {
+        var messages = conversationHistory.ValueKind == JsonValueKind.Array ? conversationHistory.EnumerateArray().ToArray() : Array.Empty<JsonElement>();
+        if (conversationPath is string path && (messages.Length > reportVisibleMessages || reportMessageCount > messages.Length)) {
+            var generation = previewGeneration;
+            chatMessages.Children.Add(EarlierMessages(async () => {
+                if (!CurrentConversation(path, generation)) return;
+                var limit = reportVisibleMessages + ConversationPageSize;
+                if (messages.Length < limit && reportMessageCount > messages.Length) {
+                    await LoadConversation(path, generation, limit);
+                } else {
+                    reportVisibleMessages = limit;
+                    RefreshConversationLanguage(revealEarlier: true);
+                }
+            }));
+        }
+        foreach (var message in messages.TakeLast(reportVisibleMessages)) {
             var role = message.TryGetProperty("role", out var r) ? r.GetString() : "assistant";
             var heading = ConversationRole(L.T(role == "user" ? "我" : role == "system" ? "上下文摘要" : "邮件小秘书"));
             var body = new MarkdownReportView { FontFamily = MailTypography.Font, FontSize = 14,
@@ -256,7 +294,7 @@ sealed partial class MainWindow
         AppendPendingConversation();
         if (chatMessages.Children.Count == 0) chatMessages.Children.Add(Note(L.T("基于原邮件和实际附件提问，可添加文件；不会用总结报告代替原文。聊天记录自动保存。")));
         UpdateConversationControls();
-        RestoreChatScroll(chatScroll, follow, offset);
+        RestoreChatScroll(chatScroll, !revealEarlier && follow, revealEarlier ? 0 : offset);
     }
     void UpdateConversationControls()
     {
@@ -336,13 +374,17 @@ sealed partial class MainWindow
         try {
             pendingConversations[path] = (sentText, sentFiles, "");
             RefreshConversationLanguage(jumpToEnd: true);
-            var result = await bridge.Call("chat_send", new { path, text = sentText, files = sentFiles });
+            var result = await bridge.Call("chat_send", new { path, text = sentText, files = sentFiles, limit = reportVisibleMessages });
             questionDrafts[path] = ("", new List<string>());
             pendingConversations.Remove(path);
             if (!CurrentConversation(path, previewGeneration)) return;
             ++conversationLoadGeneration; // A history read begun before completion may still contain the previous turns.
             loadingQuestion = true; question.Text = ""; loadingQuestion = false;
             SetConversation(result);
+            // The reading window may have grown while the answer streamed.
+            if (conversationHistory.ValueKind == JsonValueKind.Array &&
+                conversationHistory.GetArrayLength() < Math.Min(reportVisibleMessages, reportMessageCount))
+                await LoadConversation(path, previewGeneration);
         } catch (Exception error) { conversationErrors[path] = error.Message; }
         finally {
             var hadPending = pendingConversations.Remove(path); conversationBusy.Remove(path);

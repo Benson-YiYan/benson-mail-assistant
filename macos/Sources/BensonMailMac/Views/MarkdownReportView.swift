@@ -79,17 +79,46 @@ struct ConversationTranscriptView: View {
     var files: [String] = []
     var assistantName: String? = nil
     var welcomeText: String? = nil
+    var totalMessages = 0
+    var canLoadEarlier = true
+    var onLoadEarlier: ((Int) async -> Bool)? = nil
     @MarkdownState private var html = ""
+    @MarkdownState private var visibleCount = 60
+    @MarkdownState private var renderedVisibleCount = 60
+    @MarkdownState private var loadingEarlier = false
+    private var visibleMessages: ArraySlice<ReportChatMessage> { messages.suffix(visibleCount) }
     private var revision: String {
-        messages.map { $0.role + "\n" + $0.content + "\n" + $0.files.joined(separator: "\n") }.joined(separator: "\n\n") + question + partial + String(pending) + files.joined() + language.code + (assistantName ?? "") + (welcomeText ?? "")
+        visibleMessages.map { $0.role + "\n" + $0.content + "\n" + $0.files.joined(separator: "\n") }.joined(separator: "\n\n") + question + partial + String(pending) + files.joined() + language.code + (assistantName ?? "") + (welcomeText ?? "")
     }
     var body: some View {
-        NativeMarkdownView(html: html, preservesScrollPosition: true)
+        VStack(spacing: 4) {
+            if max(messages.count, totalMessages) > visibleCount {
+                Button(MA("加载更早的消息", "Load earlier messages", "Cargar mensajes anteriores")) {
+                    let nextCount = min(visibleCount + 60, max(messages.count, totalMessages))
+                    if nextCount > messages.count, let onLoadEarlier {
+                        loadingEarlier = true
+                        Task {
+                            defer { loadingEarlier = false }
+                            if await onLoadEarlier(nextCount) { visibleCount = nextCount }
+                        }
+                    } else {
+                        visibleCount = nextCount
+                    }
+                }
+                .buttonStyle(.link)
+                .disabled(loadingEarlier || !canLoadEarlier)
+            }
+            transcript
+        }
+    }
+    private var transcript: some View {
+        NativeMarkdownView(html: html, preservesScrollPosition: true, historyLimit: renderedVisibleCount)
             .task(id: revision) {
                 do {
                     // Coalesce incoming chunks; completed messages reuse the bounded render cache.
                     try Task.checkCancellation()
-                    let rows = messages.map { ($0.role, $0.content, $0.files) } +
+                    let historyLimit = visibleCount
+                    let rows = visibleMessages.map { ($0.role, $0.content, $0.files) } +
                         (!pending && question.isEmpty && partial.isEmpty ? [] : [("user", question, files), ("assistant", partial, [])])
                     let userLabel = Self.escape(T("你")), assistantLabel = Self.escape(assistantName ?? T("AI 助手"))
                     let welcome = Self.escape(welcomeText ?? T("可以针对这封邮件和附件继续提问，也可以添加文件。对话会自动保存。"))
@@ -126,6 +155,7 @@ struct ConversationTranscriptView: View {
                         return MarkdownDocument.html(style + (fragments.isEmpty ? "<p>" + welcome + "</p>" : fragments.joined()))
                     }.value
                     guard !Task.isCancelled else { return }
+                    renderedVisibleCount = historyLimit
                     html = rendered
                 } catch is CancellationError {} catch {
                     if !Task.isCancelled { html = MarkdownDocument.html("<pre>" + Self.escape(revision) + "</pre>") }
@@ -140,6 +170,7 @@ struct ConversationTranscriptView: View {
 struct NativeMarkdownView: NSViewRepresentable {
     let html: String
     var preservesScrollPosition = false
+    var historyLimit = 0
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -154,6 +185,7 @@ struct NativeMarkdownView: NSViewRepresentable {
         let coordinator = context.coordinator
         guard !html.isEmpty, coordinator.previous != html else { return }
         coordinator.previous = html
+        coordinator.historyLimit = historyLimit
         if preservesScrollPosition {
             if coordinator.finished { coordinator.updateTranscript(view) }
             else if coordinator.loadCount == 0 {
@@ -171,6 +203,8 @@ struct NativeMarkdownView: NSViewRepresentable {
         var loadCount = 0
         var failure = ""
         private var applied: String?
+        var historyLimit = 0
+        private var appliedHistoryLimit = 0
         private var updating = false
 
         func updateTranscript(_ view: WKWebView) {
@@ -178,6 +212,8 @@ struct NativeMarkdownView: NSViewRepresentable {
                   let start = next.range(of: "<body>"), let end = next.range(of: "</body>", options: .backwards),
                   start.upperBound <= end.lowerBound else { return }
             updating = true
+            let limit = historyLimit
+            let revealEarlier = applied != nil && limit > appliedHistoryLimit
             let body = String(next[start.upperBound..<end.lowerBound])
             Task { @MainActor [weak self, weak view] in
                 guard let self, let view else { return }
@@ -203,12 +239,13 @@ struct NativeMarkdownView: NSViewRepresentable {
                     document.body.append(next);
                     next = remaining;
                 }
-                window.scrollTo(0, follow ? document.documentElement.scrollHeight : y);
-                """, arguments: ["body": body], in: nil, contentWorld: .defaultClient)
+                window.scrollTo(0, revealEarlier ? 0 : follow ? document.documentElement.scrollHeight : y);
+                """, arguments: ["body": body, "revealEarlier": revealEarlier], in: nil, contentWorld: .defaultClient)
                 } catch {
                     self.failure = error.localizedDescription
                 }
                 self.applied = next
+                self.appliedHistoryLimit = limit
                 self.updating = false
                 self.updateTranscript(view)
             }

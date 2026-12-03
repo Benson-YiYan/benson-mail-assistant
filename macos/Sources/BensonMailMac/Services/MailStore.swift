@@ -44,6 +44,12 @@ final class MailStore: ObservableObject {
     @Published var fromDate = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
     @Published var toDate = Date()
     private var timer: Timer?
+    private enum PollStamp: Equatable {
+        case missing
+        case present(modified: Date?, size: NSNumber?, inode: NSNumber?)
+    }
+    private var pollStamps: [URL: PollStamp] = [:]
+    private var lastPollAudit = Date.distantPast
     private var lastSettingsBytes: Data?
     private var lastStatusBytes: Data?
     private var lastScan = Date.distantPast
@@ -140,18 +146,55 @@ final class MailStore: ObservableObject {
         }
         timer?.tolerance = 0.2
     }
+    private func pollFile(_ file: URL, audit: Bool, whenMissing: () -> Void = {}, apply: (Data) throws -> Void) {
+        let stamp: PollStamp
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            stamp = .present(modified: attributes[.modificationDate] as? Date,
+                             size: attributes[.size] as? NSNumber,
+                             inode: attributes[.systemFileNumber] as? NSNumber)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            if pollStamps.updateValue(.missing, forKey: file) != .missing { whenMissing() }
+            return
+        } catch {
+            return
+        }
+        guard audit || pollStamps[file] != stamp else { return }
+        do {
+            try apply(Data(contentsOf: file))
+            pollStamps[file] = stamp
+        } catch {
+            // Retry incomplete writes on the next refresh, even when the file stamp stays the same.
+            pollStamps.removeValue(forKey: file)
+        }
+    }
+
     func refresh() {
+        let now = Date()
+        let audit = now.timeIntervalSince(lastPollAudit) >= 60
+        if audit { lastPollAudit = now }
         let layout = base.appendingPathComponent("mail_agent_report_tree.json")
-        let groupKeys = (try? Data(contentsOf: layout)).flatMap { try? JSONDecoder().decode(MailAgentReportTree.self, from: $0).levels }
-        let valid = groupKeys.flatMap { Set($0).count == $0.count ? $0 : nil } ?? ReportTree.defaultLevels
-        if reportTreeLevels != valid { reportTreeLevels = valid }
-        if let bytes = try? Data(contentsOf: settingsURL), bytes != lastSettingsBytes, let value = try? JSONDecoder().decode(MailSettings.self, from: bytes) {
+        pollFile(layout, audit: audit, whenMissing: {
+            if reportTreeLevels != ReportTree.defaultLevels { reportTreeLevels = ReportTree.defaultLevels }
+        }) { bytes in
+            let levels = try JSONDecoder().decode(MailAgentReportTree.self, from: bytes).levels
+            let valid = Set(levels).count == levels.count ? levels : ReportTree.defaultLevels
+            if reportTreeLevels != valid { reportTreeLevels = valid }
+        }
+        pollFile(settingsURL, audit: audit) { bytes in
+            guard bytes != lastSettingsBytes else { return }
+            let value = try JSONDecoder().decode(MailSettings.self, from: bytes)
             lastSettingsBytes = bytes; settings = value
             if let language = value.ui_language, language != AppLanguage.shared.code {
                 AppLanguage.shared.applySettingsLanguage(language)
             }
         }
-        if let bytes = try? Data(contentsOf: data.appendingPathComponent("service.json")), bytes != lastStatusBytes, let value = try? JSONDecoder().decode(ServiceStatus.self, from: bytes) { lastStatusBytes = bytes; status = value }
+        let statusURL = data.appendingPathComponent("service.json")
+        pollFile(statusURL, audit: audit) { bytes in
+            guard bytes != lastStatusBytes else { return }
+            let value = try JSONDecoder().decode(ServiceStatus.self, from: bytes)
+            lastStatusBytes = bytes; status = value
+        }
         if checkRequested {
             if status.last_check != requestedAfterCheck {
                 checkRequested = false

@@ -17,6 +17,7 @@ struct MailAgentView: View {
     @StateObject private var navigationTools: AssistantTools
     @StateObject private var generationTools: AssistantTools
     @AgentState private var conversations: [[String: Any]] = []
+    @AgentState private var messageCount = 0
     @AgentState private var messages: [[String: Any]] = []
     @AgentState private var reports: [[String: Any]] = []
     @AgentState private var mailboxes: [String] = []
@@ -47,6 +48,7 @@ struct MailAgentView: View {
     @AgentState private var streamingFiles: [String] = []
     @AgentState private var streamingHistory: [[String: Any]] = []
     @AgentState private var streamingCompressed = false
+    @AgentState private var streamingMessageCount = 0
     private var streamingHere: Bool { streamingID == conversation }
     @AgentState private var streamingQuestion = ""
     @AgentState private var partialAnswer = ""
@@ -190,7 +192,9 @@ struct MailAgentView: View {
                               files: (row["files"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String })
         }, question: streamingHere ? streamingQuestion : "", partial: streamingHere ? partialAnswer : "", pending: streamingHere,
         files: streamingHere ? streamingFiles : [], assistantName: MA("小秘书", "MailAgent", "Agente de correo"),
-        welcomeText: MA("开始一段新对话。", "Start a new conversation.", "Inicia una conversación nueva."))
+        welcomeText: MA("开始一段新对话。", "Start a new conversation.", "Inicia una conversación nueva."),
+        totalMessages: messageCount, canLoadEarlier: !streamingHere && !navigationTools.busy && !tools.busy,
+        onLoadEarlier: { limit in await loadHistory(conversation, limit: limit, earlier: true) })
         .id(conversation)
     }
 
@@ -305,6 +309,7 @@ struct MailAgentView: View {
     private func select(_ id: String) {
         guard conversation != id else { return }
         if !conversation.isEmpty { drafts[conversation] = (question, files) }
+        messageCount = 0
         conversation = id
         (question, files) = drafts[id] ?? ("", [])
         notice = chatNotices[id] ?? ""
@@ -325,15 +330,26 @@ struct MailAgentView: View {
     }
 
     private func load(_ id: String) {
-        Task {
-            guard id != streamingID else {
-                select(id); messages = streamingHistory; compressed = streamingCompressed; pendingProposal = nil
-                return
-            }
-            guard let result = await navigate("history", ["id": id]) else { return }
+        let limit = id == conversation ? max(60, messages.count) : 60
+        Task { await loadHistory(id, limit: limit) }
+    }
+
+    private func loadHistory(_ id: String, limit: Int, earlier: Bool = false) async -> Bool {
+        guard !id.isEmpty, !navigationTools.busy, !earlier || !tools.busy else { return false }
+        if id == streamingID {
+            guard !earlier else { return false }
             select(id)
-            show(result)
+            messages = streamingHistory
+            messageCount = streamingMessageCount
+            compressed = streamingCompressed
+            pendingProposal = nil
+            return true
         }
+        guard let result = await navigate("history", ["id": id, "limit": limit]) else { return false }
+        guard !earlier || conversation == id else { return false }
+        select(id)
+        show(result)
+        return true
     }
 
     private func show(_ result: [String: Any]) {
@@ -345,22 +361,25 @@ struct MailAgentView: View {
             reports.removeAll { removed.contains($0["path"] as? String ?? "") }
             reportsChanged()
         }
-        if let history = result["messages"] as? [[String: Any]] { messages = history }
+        if let history = result["messages"] as? [[String: Any]] {
+            messages = history
+            messageCount = result["message_count"] as? Int ?? history.count
+        }
         compressed = result["compressed"] as? Bool ?? false
         readAction(result)
     }
 
     private func send() {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard streamingID == nil, !navigationTools.busy, !text.isEmpty || !files.isEmpty else { return }
+        guard streamingID == nil, !navigationTools.busy, !tools.busy, !text.isEmpty || !files.isEmpty else { return }
         Task {
             if conversation.isEmpty {
                 guard await newConversation() else { return }
             }
             let id = conversation, attachments = files
-            let values: [String: Any] = ["id": id, "text": text, "mailboxes": selectedMailboxes.sorted(),
+            let values: [String: Any] = ["id": id, "text": text, "limit": max(60, messages.count), "mailboxes": selectedMailboxes.sorted(),
                                          "reports": selectedReports.sorted(), "files": attachments.map(\.path), "workspace_mode": workspaceMode, "web_mode": webMode, "generation_mode": generationMode]
-            streamingHistory = messages; streamingCompressed = compressed
+            streamingHistory = messages; streamingCompressed = compressed; streamingMessageCount = messageCount
             streamingID = id; streamingQuestion = text; partialAnswer = ""; streamingFiles = attachments.map(\.path)
             question = ""; files = []
             let result = await generationTools.perform("mail_agent", values.merging(["op": "send"]) { _, op in op },
@@ -409,12 +428,12 @@ struct MailAgentView: View {
                     pendingAction = nil
                     Task {
                         let id = conversation
-                        if let result = await run("confirm", ["id": id, "proposal_id": action.token, "confirmed": true]), conversation == id {
+                        if let result = await run("confirm", ["id": id, "proposal_id": action.token, "confirmed": true, "limit": max(60, messages.count)]), conversation == id {
                             show(result)
                             notice = ""
                         }
                     }
-                }.buttonStyle(.borderedProminent).disabled(action.token.isEmpty)
+                }.buttonStyle(.borderedProminent).disabled(action.token.isEmpty || navigationTools.busy || streamingHere)
             }
         }.padding(20).frame(width: 580)
     }

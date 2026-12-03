@@ -28,10 +28,10 @@ def read_mailbox_credential(service, account):
     try:
         result = subprocess.run([str(helper), mode, service, account],
                                 capture_output=True, text=True, timeout=25)
-        status = re.search(r'Keychain read failed \((-?\d+)\)', result.stderr)
-        code = status[1] if status else 'unknown'
         if result.returncode == 0 and result.stdout.strip():
             return result.stdout.rstrip('\n')
+        status = re.search(r'Keychain read failed \((-?\d+)\)', result.stderr)
+        code = status[1] if status else 'unknown'
         if not background and os.environ.get('BENSON_MAIL_KEYCHAIN_RETRY') == '1' and account and code in ('-25293', '-25308'):
             # The system Keychain client can request user consent for a legacy
             # item's ACL when the updated bundled helper is denied.

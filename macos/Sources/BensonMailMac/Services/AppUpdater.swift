@@ -138,6 +138,8 @@ struct MailUpdate: Equatable {
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 await Task.detached { [downloadRoot, version = update.version] in
                     let fm = FileManager.default
+                    guard let rootFlags = try? downloadRoot.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                          rootFlags.isDirectory == true, rootFlags.isSymbolicLink == false else { return }
                     let cutoff = Date().addingTimeInterval(-7 * 86400)
                     for directory in (try? fm.contentsOfDirectory(at: downloadRoot, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? [] {
                         let name = directory.lastPathComponent

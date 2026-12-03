@@ -23,15 +23,20 @@ enum ReportConversationSelfTest {
         init(base: URL) { self.base = base; history = base.appendingPathComponent("fixture-history.json") }
         func release() { pending?.resume(); pending = nil }
         func run(_ arguments: [String]) async throws -> Data {
-            guard arguments.count == 2 else { throw Failure(message: "private worker arguments malformed") }
+            let expectedArgumentCount = arguments.first == "--chat-history" ? 3 : 2
+            guard arguments.count == expectedArgumentCount else { throw Failure(message: "private worker arguments malformed") }
             if nextFailure { nextFailure = false; return Data("{\"ok\":false,\"error\":\"synthetic offline failure\"}".utf8) }
             var saved = ((try? Data(contentsOf: history)).flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: [[String: Any]]] ?? [:]
-            func snapshot(_ path: String) throws -> Data {
+            func snapshot(_ path: String, limit: Int) throws -> Data {
                 let rows = saved[path] ?? []
-                return try JSONSerialization.data(withJSONObject: ["messages": rows, "compressed": rows.count >= 4])
+                return try JSONSerialization.data(withJSONObject: ["messages": Array(rows.suffix(limit)),
+                                                                    "message_count": rows.count,
+                                                                    "compressed": rows.count >= 4])
             }
             switch arguments[0] {
-            case "--chat-history": return try snapshot(arguments[1])
+            case "--chat-history":
+                guard let limit = Int(arguments[2]), limit > 0 else { throw Failure(message: "invalid history window") }
+                return try snapshot(arguments[1], limit: limit)
             case "--chat-send":
                 let file = URL(fileURLWithPath: arguments[1])
                 requestFiles.append(file)
@@ -53,7 +58,8 @@ enum ReportConversationSelfTest {
                 rows.append(["role": "assistant", "content": answer])
                 saved[path] = rows
                 try JSONSerialization.data(withJSONObject: saved).write(to: history, options: .atomic)
-                return try snapshot(path)
+                guard let limit = request["limit"] as? Int, limit > 0 else { throw Failure(message: "missing send result window") }
+                return try snapshot(path, limit: limit)
             case "--report-retry":
                 retryCount += 1
                 let path = arguments[1]
@@ -159,6 +165,21 @@ enum ReportConversationSelfTest {
         restored.draft("", for: b.path); restored.addFiles([attachment], for: b.path)
         await restored.send(b.path)
         try require(restored.state(b.path).messages.count == 2 && restored.state(b.path).messages.first?.content == "", "attachment-only question was rejected")
+        let longReport = root.appendingPathComponent("report-long.md")
+        var fixtureHistory = try JSONSerialization.jsonObject(with: Data(contentsOf: worker.history)) as! [String: [[String: Any]]]
+        fixtureHistory[longReport.path] = (1...133).map { ["role": "user", "content": "Turn \($0)"] }
+        try JSONSerialization.data(withJSONObject: fixtureHistory).write(to: worker.history, options: .atomic)
+        await restored.load(longReport.path)
+        try require(restored.state(longReport.path).messageCount == 133 &&
+                    restored.state(longReport.path).messages.first?.content == "Turn 74", "initial history window should show the latest 60 messages")
+        worker.nextFailure = true
+        let failedPage = await restored.load(longReport.path, force: true, limit: 120, earlier: true)
+        try require(!failedPage && restored.state(longReport.path).messages.first?.content == "Turn 74",
+                    "failed earlier page replaced the current messages")
+        let retrievedPage = await restored.load(longReport.path, force: true, limit: 120, earlier: true)
+        try require(retrievedPage && restored.state(longReport.path).messages.first?.content == "Turn 14" &&
+                    restored.state(longReport.path).messages.last?.content == "Turn 133",
+                    "retry did not reveal the older messages in order")
         return ["offline native report/chat state: new/current-language summaries, persistent multi-turn history, extra file attachments, compression notice, busy guard, failed-draft preservation and no cross-mail result mixing"]
     }
 }

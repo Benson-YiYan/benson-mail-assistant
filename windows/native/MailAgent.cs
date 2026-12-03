@@ -44,6 +44,7 @@ sealed partial class MainWindow
     MarkdownReportView? agentStream;
     Grid? agentStreamPrompt, agentStreamReply;
     string renderedAgentId = "";
+    int agentVisibleMessages = ConversationPageSize;
     long agentLoadGeneration;
 
     void ReceiveAgentChatPartial(JsonElement ev)
@@ -379,12 +380,13 @@ sealed partial class MainWindow
         RefreshAgentReports();
     }
 
-    async Task LoadAgentConversation()
+    async Task LoadAgentConversation(int? earlierLimit = null)
     {
         var generation = ++agentLoadGeneration;
         var id = agentId;
         UpdateAgentPendingStatus();
         if (id != renderedAgentId || id.Length == 0) {
+            agentVisibleMessages = ConversationPageSize;
             RemoveAgentPendingView();
             agentTranscript.Children.Clear();
             renderedAgentId = id;
@@ -392,8 +394,18 @@ sealed partial class MainWindow
             RestoreChatScroll(agentScroll, true, 0);
         }
         if (id.Length == 0) return;
-        var result = await AgentCall("history", ("id", id));
-        if (id == agentId && generation == agentLoadGeneration) RenderAgentConversation(result, id);
+        if (earlierLimit.HasValue) agentChatErrors.Remove(id);
+        try {
+            var result = await AgentCall("history", ("id", id), ("limit", earlierLimit ?? agentVisibleMessages));
+            if (exitRequested || id != agentId || generation != agentLoadGeneration) return;
+            if (earlierLimit is int visible) agentVisibleMessages = visible;
+            RenderAgentConversation(result, id, revealEarlier: earlierLimit.HasValue);
+            UpdateAgentPendingStatus();
+        } catch (Exception error) {
+            if (exitRequested || id != agentId || generation != agentLoadGeneration) return;
+            agentChatErrors[id] = L.T(error.Message);
+            UpdateAgentPendingStatus();
+        }
     }
 
     string SelectedAgentReport() => selectedAgentReports.Count == 1 ? selectedAgentReports.First() : "";
@@ -428,9 +440,10 @@ sealed partial class MainWindow
             UpdateAgentPendingStatus();
         }
         try {
+            var limit = id == renderedAgentId ? agentVisibleMessages : ConversationPageSize;
             var send = AgentCall("send", ("id", id), ("text", question), ("files", files),
                 ("mailboxes", mailboxes), ("reports", reports), ("web_mode", web),
-                ("workspace_mode", workspace), ("generation_mode", generation));
+                ("workspace_mode", workspace), ("generation_mode", generation), ("limit", limit));
             if (agentConversation.Items.Count == 0 && id == agentId) {
                 _ = AgentUi(RefreshAgent);
             }
@@ -447,6 +460,8 @@ sealed partial class MainWindow
             if (id == agentId) {
                 ++agentLoadGeneration;
                 RenderAgentConversation(result, id);
+                if (limit < agentVisibleMessages && ApprovalCount(result, "message_count") > limit)
+                    await LoadAgentConversation();
             }
         }
         catch (Exception error) {
@@ -485,16 +500,31 @@ sealed partial class MainWindow
             AT("回复审核", "Reply review", "Revisión de respuestas"), ApprovalCount(result, "reply_review_count"));
     }
 
-    void RenderAgentConversation(JsonElement result, string id)
+    void RenderAgentConversation(JsonElement result, string id, bool revealEarlier = false)
     {
         var offset = agentScroll.VerticalOffset;
         var follow = id != renderedAgentId || NearChatEnd(agentScroll);
         RemoveAgentPendingView();
         agentTranscript.Children.Clear();
+        if (renderedAgentId != id) agentVisibleMessages = ConversationPageSize;
         renderedAgentId = id;
         if (result.TryGetProperty("compressed", out var compressed) && compressed.ValueKind == JsonValueKind.True)
             agentTranscript.Children.Add(Note(AT("较早的上下文已压缩。完整聊天记录仍保存在本机。", "Earlier context was compacted. Full history remains on this device.", "Se resumió el contexto anterior. El historial completo sigue en este dispositivo.")));
-        foreach (var message in AgentItems(result, "messages")) {
+        var messages = AgentItems(result, "messages").ToArray();
+        var messageCount = result.TryGetProperty("message_count", out var count) && count.TryGetInt32(out var total)
+            ? total : messages.Length;
+        if (messages.Length > agentVisibleMessages || messageCount > messages.Length)
+            agentTranscript.Children.Add(EarlierMessages(async () => {
+                if (exitRequested || id != agentId || id != renderedAgentId) return;
+                var limit = agentVisibleMessages + ConversationPageSize;
+                if (messages.Length < limit && messageCount > messages.Length) {
+                    await LoadAgentConversation(limit);
+                } else {
+                    agentVisibleMessages = limit;
+                    RenderAgentConversation(result, id, revealEarlier: true);
+                }
+            }));
+        foreach (var message in messages.TakeLast(agentVisibleMessages)) {
             var isUser = JsonText(message, "role") == "user";
             var role = isUser ? AT("你", "You", "Tú") : AgentLabel;
             var body = JsonText(message, "content");
@@ -543,8 +573,15 @@ sealed partial class MainWindow
             if (header.Length > 0) {
                 var accept = AgentButton(AT("确认执行", "Confirm action", "Confirmar acción"), async () => {
                     if (!await AgentConfirm(header, preview)) return;
-                    var applied = await AgentCall("confirm", ("id", id), ("proposal_id", JsonText(proposal, "id")), ("confirmed", true));
-                    if (id == agentId) RenderAgentConversation(applied, id);
+                    var limit = id == renderedAgentId ? agentVisibleMessages : ConversationPageSize;
+                    var applied = await AgentCall("confirm", ("id", id), ("proposal_id", JsonText(proposal, "id")),
+                        ("confirmed", true), ("limit", limit));
+                    if (id == agentId) {
+                        ++agentLoadGeneration;
+                        RenderAgentConversation(applied, id);
+                        if (limit < agentVisibleMessages && ApprovalCount(applied, "message_count") > limit)
+                            await LoadAgentConversation();
+                    }
                     if (applied.ValueKind == JsonValueKind.Object && applied.TryGetProperty("reports_changed", out var changed)
                         && changed.ValueKind == JsonValueKind.True) await Refresh();
                     if (JsonText(proposal, "kind") == "report_grouping") {
@@ -560,7 +597,7 @@ sealed partial class MainWindow
             }
         }
         AppendAgentPending(id);
-        RestoreChatScroll(agentScroll, follow, offset);
+        RestoreChatScroll(agentScroll, !revealEarlier && follow, revealEarlier ? 0 : offset);
     }
 
     void SetReportGrouping(JsonElement view)

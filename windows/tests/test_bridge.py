@@ -224,6 +224,23 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(self.controller.command('reports', {}), [])
             self.assertEqual(self.controller.report_entry_cache, {})
 
+    def test_report_removed_during_scan_does_not_hide_other_reports(self):
+        folder = self.root / 'reports'
+        folder.mkdir()
+        kept = folder / 'kept.md'
+        kept.write_text('searchable text', encoding='utf-8')
+        self.controller.config['output_dir'] = str(folder)
+        removed = folder / 'removed.md'
+        removed.write_text('previously listed', encoding='utf-8')
+        self.assertEqual(len(self.controller.command('reports', {})), 2)
+        removed.unlink()
+
+        with patch('benson_mail.bridge.report_paths', return_value=[removed, kept]):
+            entries = self.controller.command('reports', {'query': 'searchable'})
+
+        self.assertEqual([entry['path'] for entry in entries], [str(kept)])
+        self.assertNotIn(removed, self.controller.report_entry_cache)
+
     def test_reports_search_metadata_and_containment(self):
         day = self.root / 'reports' / '2026-10-17'
         day.mkdir(parents=True)

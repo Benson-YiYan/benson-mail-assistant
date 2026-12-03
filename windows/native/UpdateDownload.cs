@@ -109,6 +109,7 @@ sealed class UpdateDownload : IDisposable
     {
         var cutoff = DateTime.UtcNow.AddDays(-7);
         try {
+            if ((File.GetAttributes(cache) & FileAttributes.ReparsePoint) != 0) return;
             foreach (var path in Directory.EnumerateFiles(cache)) {
                 var name = Path.GetFileName(path);
                 var match = System.Text.RegularExpressions.Regex.Match(name,

@@ -68,7 +68,7 @@ def _list(root, config, directory):
     for path in directory.glob('*.json'):
         try:
             identifier = _identifier(path.stem)
-            state = chat._load_history(path, identifier)
+            state = chat._history_page(path, identifier, 0)
         except (ValueError, OSError):
             continue
         if 'title' in state:
@@ -572,6 +572,8 @@ def _answer_preview(raw):
 
 
 def _send(root, config, directory, state, request, on_progress=None, controller=None):
+    limit = request.get('limit')
+    chat._validate_page_limit(limit)
     text = request.get('text', '')
     files = request.get('files', [])
     workspace_mode, generation_mode, web_mode = (request.get(key, 'auto') for key in ('workspace_mode', 'generation_mode', 'web_mode'))
@@ -834,23 +836,18 @@ For supported proposals, the app decides whether confirmation is required from t
     if proposal and not requires_approval:
         location = directory / (state['report'] + '.json')
         if proposal['kind'] == 'send':
-            _confirm(root, config, location, pending, {'confirmed': True, 'proposal_id': proposal['id']}, controller, outgoing=proposal)
+            _confirm(root, config, location, pending, {'confirmed': True, 'proposal_id': proposal['id'], 'limit': 0}, controller, outgoing=proposal)
         else:
             pending['pending_actions'] = [proposal, *actions]
             pending['proposal'] = proposal
-            applied = _confirm(root, config, location, pending, {'confirmed': True, 'proposal_id': proposal['id']}, controller)
+            applied = _confirm(root, config, location, pending, {'confirmed': True, 'proposal_id': proposal['id'], 'limit': 0}, controller)
             applied_setting = {k: applied[k] for k in ('setting', 'value', 'batch_results', 'succeeded_count',
                                                        'failed_count', 'reports_changed') if k in applied}
-    return {**_view(pending), **applied_setting, 'answer': reply['content'], 'queued_for_review': queued}
+    return {**_view(pending, limit), **applied_setting, 'answer': reply['content'], 'queued_for_review': queued}
 
 
-def _view(state):
-    value = chat._view(state)
-    # A UI only needs the names and sizes, not the extracted upload text.
-    for message in value['messages']:
-        if 'files' in message:
-            message['files'] = [{key: file[key] for key in ('name', 'size') if key in file}
-                                for file in message['files']]
+def _view(state, limit=None):
+    value = chat._view(state, limit)
     return {**value, 'id': state['report'], 'title': state['title'], 'proposal': state.get('proposal') if (state.get('proposal') or {}).get('kind') != 'send' else None,
             'pending_action_count': len(state.get('pending_actions') or []) or int(bool(state.get('proposal') and state['proposal']['kind'] != 'send'))}
 
@@ -988,6 +985,8 @@ def _completed_action(kind, config):
 
 
 def _confirm(root, config, location, state, request, controller, outgoing=None):
+    limit = request.get('limit')
+    chat._validate_page_limit(limit)
     proposal = outgoing or state.get('proposal')
     if proposal and proposal['kind'] == 'send' and outgoing is None:
         raise ValueError('Review this draft in Reply Review.')
@@ -1054,7 +1053,7 @@ def _confirm(root, config, location, state, request, controller, outgoing=None):
     state['messages'].append({'role': 'assistant', 'content': completion})
     state['updated'] = _now()
     chat._save_history(location, state)
-    return {**result, **_view(state)}
+    return {**result, **_view(state, limit)}
 
 
 def _conversation_markdown(state, config):
@@ -1097,7 +1096,7 @@ def _pending_outgoing(directory):
     for file in directory.glob('*.json'):
         try:
             identifier = _identifier(file.stem)
-            state = chat._load_history(file, identifier)
+            state = chat._history_page(file, identifier, 0)
             rows.extend({**draft, 'conversation_id': identifier, 'source': 'chat'} for draft in _outgoing(state))
         except (OSError, ValueError):
             continue
@@ -1186,6 +1185,7 @@ def dispatch(root, request, controller=None, on_progress=None):
                         history = chat._load_history(previous, previous_id)
                         if not (history['messages'] or history.get('summary') or history.get('proposal')):
                             previous.unlink(missing_ok=True)
+                            chat._drop_history_index(previous)
                 except (OSError, ValueError, RuntimeError):
                     # Preserve unreadable, invalid, or currently busy conversations.
                     continue
@@ -1195,8 +1195,12 @@ def dispatch(root, request, controller=None, on_progress=None):
     if operation in ('history', 'copy_markdown'):
         if not location.is_file():
             raise ValueError('Select an existing MailAgent conversation.')
-        snapshot = chat._load_history(location, identifier)
-        return _view(snapshot) if operation == 'history' else {'markdown': _conversation_markdown(snapshot, config)}
+        if operation == 'history':
+            state = chat._history_page(location, identifier, request.get('limit'))
+            if 'title' not in state:
+                raise ValueError('Select an existing MailAgent conversation.')
+            return _view(state)
+        return {'markdown': _conversation_markdown(chat._load_history(location, identifier), config)}
     with chat._locked(location):
         if not location.is_file():
             raise ValueError('Select an existing MailAgent conversation.')
@@ -1207,6 +1211,7 @@ def dispatch(root, request, controller=None, on_progress=None):
             return _view(state)
         if operation == 'delete':
             location.unlink()
+            chat._drop_history_index(location)
             return {'id': identifier}
         if operation == 'send':
             return _send(root, config, directory, state, request, on_progress, controller)
