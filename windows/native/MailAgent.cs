@@ -172,8 +172,44 @@ sealed partial class MainWindow
     string AgentConversationName(string id) => agentConversation.Items.OfType<ListViewItem>()
         .FirstOrDefault(item => item.Tag as string == id)?.Content?.ToString() ?? "";
 
+    readonly List<Action> agentLanguageUpdates = new();
+    int agentReplyReviewCount;
+    Button? agentRulesButton, agentWorkspaceButton;
+
+    void RefreshAgentLanguage()
+    {
+        foreach (var update in agentLanguageUpdates) update();
+        RefreshAgentReferenceLabels();
+        AgentUpdateModes();
+        if (agentReviewButton != null)
+            agentReviewButton.Content = ApprovalBadge(AT("回复审核", "Reply review", "Revisión de respuestas"), agentReplyReviewCount);
+        if (agentId.Length == 0) agentConversationTitle.Text = AT("新对话", "New chat", "Nueva conversación");
+        foreach (var item in agentConversation.Items.OfType<ListViewItem>()) {
+            var row = item;
+            row.ContextFlyout = AgentConversationMenu(() => row.Tag as string ?? "");
+        }
+    }
+
     void BuildMailAgent()
     {
+        void Label(Action<string> apply, string zh, string en, string es) {
+            void Update() => apply(AT(zh, en, es));
+            agentLanguageUpdates.Add(Update);
+            Update();
+        }
+        Button TextButton(string zh, string en, string es, Func<Task> action) {
+            var button = AgentButton(AT(zh, en, es), action);
+            Label(value => button.Content = value, zh, en, es);
+            return button;
+        }
+        Button IconButton(Symbol symbol, string zh, string en, string es, Func<Task> action) {
+            var button = AgentIconButton(symbol, AT(zh, en, es), action);
+            Label(value => {
+                ToolTipService.SetToolTip(button, value);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, value);
+            }, zh, en, es);
+            return button;
+        }
         var selectedBlue = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 95, 184));
         foreach (var key in new[] { "ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed" })
             agentConversation.Resources[key] = selectedBlue;
@@ -182,7 +218,7 @@ sealed partial class MainWindow
         agentMailbox.Click += async (_, _) => await AgentUi(() => PickAgentReferences(true));
         agentReport.Click += async (_, _) => await AgentUi(() => PickAgentReferences(false));
         RefreshAgentReferenceLabels();
-        agentQuestion.PlaceholderText = AT("询问邮件、起草回复或整理工作区", "Ask about mail, draft a reply, or organize the workspace", "Pregunta sobre correos, redacta una respuesta u organiza el espacio");
+        Label(value => agentQuestion.PlaceholderText = value, "询问邮件、起草回复或整理工作区", "Ask about mail, draft a reply, or organize the workspace", "Pregunta sobre correos, redacta una respuesta u organiza el espacio");
         agentConversation.SelectionChanged += async (_, _) => {
             if (changingAgentSelection) return;
             await AgentUi(async () => {
@@ -198,10 +234,12 @@ sealed partial class MainWindow
         var conversationHeader = new Grid { ColumnSpacing = 6 };
         conversationHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         conversationHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        conversationHeader.Children.Add(Heading(AT("对话", "Chats", "Conversaciones")));
+        var chatsHeading = Heading("");
+        Label(value => chatsHeading.Text = value, "对话", "Chats", "Conversaciones");
+        conversationHeader.Children.Add(chatsHeading);
         var conversationCommands = Row(
-            AgentIconButton(Symbol.Refresh, AT("加载对话", "Load chats", "Cargar conversaciones"), RefreshAgent),
-            AgentIconButton(Symbol.Add, AT("新建对话", "New conversation", "Nueva conversación"), async () => {
+            IconButton(Symbol.Refresh, "加载对话", "Load chats", "Cargar conversaciones", RefreshAgent),
+            IconButton(Symbol.Add, "新建对话", "New conversation", "Nueva conversación", async () => {
                 agentId = JsonText(await AgentCall("create"), "id");
                 await RefreshAgent();
             }));
@@ -226,8 +264,8 @@ sealed partial class MainWindow
         top.Children.Add(agentConversationTitle);
         var management = Row(agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
             await ShowAgentPendingReplies(); await RefreshAgent();
-        }), AgentButton(AT("自动规则", "Automation rules", "Reglas automáticas"), ShowAgentRules),
-            AgentButton(AT("工作区", "Workspace", "Espacio de trabajo"), ShowAgentWorkspace));
+        }), agentRulesButton = TextButton("来信规则", "Incoming mail rules", "Reglas de correo entrante", ShowAgentRules),
+            agentWorkspaceButton = TextButton("工作区", "Workspace", "Espacio de trabajo", ShowAgentWorkspace));
         management.Spacing = 6;
         Grid.SetColumn(management, 1);
         top.Children.Add(management);
@@ -235,40 +273,46 @@ sealed partial class MainWindow
         agentScroll.Content = agentTranscript;
         var send = new Button { Content = AT("发送", "Send", "Enviar"), FontFamily = MailTypography.Font,
             Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        Label(value => send.Content = value, "发送", "Send", "Enviar");
         send.Click += async (_, _) => await AgentUi(SendAgentMessage);
         var add = new Button { Content = new SymbolIcon(Symbol.Add), MinWidth = 36, MinHeight = 36,
             Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
-        ToolTipService.SetToolTip(add, AT("添加引用和选项", "Add references and options", "Añadir referencias y opciones"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add,
-            AT("添加引用和选项", "Add references and options", "Añadir referencias y opciones"));
-        var menu = new MenuFlyout();
-        void Item(string title, Action action) {
-            var item = new MenuFlyoutItem { Text = title };
-            item.Click += (_, _) => action(); menu.Items.Add(item);
-        }
-        Item(AT("选择邮箱", "Select mailboxes", "Seleccionar buzones"), () => { _ = AgentUi(() => PickAgentReferences(true)); });
-        Item(AT("选择邮件", "Select messages", "Seleccionar correos"), () => { _ = AgentUi(() => PickAgentReferences(false)); });
-        Item(AT("添加文件", "Attach files", "Adjuntar archivos"), () => { _ = AgentUi(async () => {
-            var picker = new Windows.Storage.Pickers.FileOpenPicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-            picker.FileTypeFilter.Add("*");
-            foreach (var file in await picker.PickMultipleFilesAsync())
-                if (!agentFiles.Contains(file.Path)) agentFiles.Add(file.Path);
-            AgentUpdateFiles();
-        }); });
-        Item(AT("清除附件", "Clear attachments", "Quitar adjuntos"), () => { agentFiles.Clear(); AgentUpdateFiles(); });
-        void Mode(string label, Action<string> set) {
-            var sub = new MenuFlyoutSubItem { Text = label };
-            foreach (var (value, title) in new[] { ("auto", AT("未指定", "Automatic", "Automático")), ("require", AT("必须", "Require", "Obligatorio")), ("forbid", AT("禁止", "Forbid", "Prohibido")) }) {
-                var option = new MenuFlyoutItem { Text = title };
-                option.Click += (_, _) => { set(value); AgentUpdateModes(); }; sub.Items.Add(option);
+        Label(value => {
+            ToolTipService.SetToolTip(add, value);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add, value);
+        }, "添加引用和选项", "Add references and options", "Añadir referencias y opciones");
+        void RefreshOptions() {
+            var menu = new MenuFlyout();
+            void Item(string title, Action action) {
+                var item = new MenuFlyoutItem { Text = title };
+                item.Click += (_, _) => action(); menu.Items.Add(item);
             }
-            menu.Items.Add(sub);
+            Item(AT("选择邮箱", "Select mailboxes", "Seleccionar buzones"), () => { _ = AgentUi(() => PickAgentReferences(true)); });
+            Item(AT("选择邮件", "Select messages", "Seleccionar correos"), () => { _ = AgentUi(() => PickAgentReferences(false)); });
+            Item(AT("添加文件", "Attach files", "Adjuntar archivos"), () => { _ = AgentUi(async () => {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                picker.FileTypeFilter.Add("*");
+                foreach (var file in await picker.PickMultipleFilesAsync())
+                    if (!agentFiles.Contains(file.Path)) agentFiles.Add(file.Path);
+                AgentUpdateFiles();
+            }); });
+            Item(AT("清除附件", "Clear attachments", "Quitar adjuntos"), () => { agentFiles.Clear(); AgentUpdateFiles(); });
+            void Mode(string label, Action<string> set) {
+                var sub = new MenuFlyoutSubItem { Text = label };
+                foreach (var (value, title) in new[] { ("auto", AT("未指定", "Automatic", "Automático")), ("require", AT("必须", "Require", "Obligatorio")), ("forbid", AT("禁止", "Forbid", "Prohibido")) }) {
+                    var option = new MenuFlyoutItem { Text = title };
+                    option.Click += (_, _) => { set(value); AgentUpdateModes(); }; sub.Items.Add(option);
+                }
+                menu.Items.Add(sub);
+            }
+            Mode(AT("联网搜索", "Web search", "Búsqueda web"), v => agentWebMode = v);
+            Mode(AT("引用工作区", "Reference workspace", "Espacio de trabajo"), v => agentWorkspaceMode = v);
+            Mode(AT("生成文件", "Generate files", "Generar archivos"), v => agentGenerationMode = v);
+            add.Flyout = menu;
         }
-        Mode(AT("联网搜索", "Web search", "Búsqueda web"), v => agentWebMode = v);
-        Mode(AT("引用工作区", "Reference workspace", "Espacio de trabajo"), v => agentWorkspaceMode = v);
-        Mode(AT("生成文件", "Generate files", "Generar archivos"), v => agentGenerationMode = v);
-        add.Flyout = menu;
+        agentLanguageUpdates.Add(RefreshOptions);
+        RefreshOptions();
         var actions = new Grid();
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -496,6 +540,7 @@ sealed partial class MainWindow
         result.TryGetProperty(key, out var value) && value.TryGetInt32(out var count) ? count : 0;
     void UpdateAgentReplyBadge(JsonElement result)
     {
+        agentReplyReviewCount = ApprovalCount(result, "reply_review_count");
         if (agentReviewButton != null) agentReviewButton.Content = ApprovalBadge(
             AT("回复审核", "Reply review", "Revisión de respuestas"), ApprovalCount(result, "reply_review_count"));
     }

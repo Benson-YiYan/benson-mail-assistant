@@ -2353,6 +2353,7 @@ sealed partial class MainWindow : Window
                 savedMailboxes.Items[i] = name + " · " + mailFolderName + L.T(enabled ? " · 已启用" : " · 已暂停");
             }
             savedMailboxes.SelectedIndex = selected;
+            RefreshAgentLanguage();
             RefreshConversationLanguage();
             RefreshSenderPolicyLanguage();
             RenderSenderPolicyAddresses();
@@ -2796,6 +2797,9 @@ sealed partial class MainWindow : Window
             Check(oauthLoginButton.Visibility == Visibility.Collapsed || oauthLoginButton.Content?.ToString() == "Sign in with Microsoft",
                 "Browser login label follows interface language");
             Check(Title == "Email Assistant" && account.Header?.ToString() == "Email address" && languageChoice.Header?.ToString() == "Interface language" && savedMailboxes.Header?.ToString() == L.T("已添加的邮箱"), "English labels applied immediately");
+            Check(agentRulesButton?.Content?.ToString() == "Incoming mail rules" &&
+                agentWorkspaceButton?.Content?.ToString() == "Workspace",
+                "MailAgent management buttons change language immediately");
             Check(preview.Text == rawPreview && account.Text == rawAccount && mailHost.Text == rawHost && model.Text == rawModel && folder.Text == rawFolder && running == wasRunning, "Language change preserves report text, inputs and monitoring state");
             config = await bridge.Call("config");
             Check(config.GetProperty("ui_language").GetString() == "en", "Selected report and interface language persisted through bridge");
@@ -2808,6 +2812,9 @@ sealed partial class MainWindow : Window
             await Onboard(true);
             var spanishPreview = preview.Text; var spanishAccount = account.Text; var spanishRunning = running;
             await ChangeLanguage("es");
+            Check(agentRulesButton?.Content?.ToString() == "Reglas de correo entrante" &&
+                agentWorkspaceButton?.Content?.ToString() == "Espacio de trabajo",
+                "MailAgent buttons follow the second live language change");
             Check(Title == "Asistente de correo electrónico" && L.Code == "es" && languageChoice.SelectedIndex == 2,
                 "Spanish pack applies application title and language selection immediately");
             config = await bridge.Call("config");
