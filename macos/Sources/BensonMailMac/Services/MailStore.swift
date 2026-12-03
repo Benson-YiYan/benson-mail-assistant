@@ -29,8 +29,11 @@ final class MailStore: ObservableObject {
     @Published var savingAccount = false
     @Published var testingMailbox = false
     @Published var mailboxTestResult = ""
-    private var requestedAfterCheck: String?
-    private var requestTime: Date?
+    struct MailboxTestRow: Identifiable {
+        let id: String
+        let address: String
+        var result: String?
+    }
     @Published var loginEnabled = false
     @Published var alive = false
     @Published var filter = ReportFilter()
@@ -229,26 +232,48 @@ final class MailStore: ObservableObject {
     func testMailbox(identity: String? = nil) {
         guard !isTest, !testingMailbox else { return }
         testingMailbox = true; mailboxTestResult = "正在连接已保存的邮箱…"
-        let executable = ServiceInstaller.worker
-        let home = base.path
         Task {
-            let result = await Task.detached { () -> String in
-                let process = Process()
-                process.executableURL = executable
-                process.arguments = ["--home", home, "--test-mail"] + (identity.map { [$0] } ?? [])
-                let output = Pipe(); process.standardOutput = output; process.standardError = FileHandle.nullDevice
-                do {
-                    try process.run()
-                    let bytes = output.fileHandleForReading.readDataToEndOfFile()
-                    process.waitUntilExit()
-                    let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    if process.terminationStatus != 0 { return (text.isEmpty ? T("无法读取测试结果。") : text) + " " + WorkerDiagnostics.processExit(process) }
-                    return text
-                } catch { return T("无法启动邮箱连接测试，请重新安装完整应用。") + "\n" + WorkerDiagnostics.nativeError(error) }
-            }.value
-            testingMailbox = false; mailboxTestResult = result.isEmpty ? "无法读取测试结果。" : result
+            mailboxTestResult = await runMailboxTest(identity: identity)
+            testingMailbox = false
         }
     }
+
+    func testAllMailboxes() {
+        guard !isTest, !testingMailbox, !mailboxProfiles.isEmpty else { return }
+        mailboxTestRows = mailboxProfiles.map {
+            MailboxTestRow(id: $0.id, address: $0.connection.account)
+        }
+        testingMailbox = true
+        let usesLegacyMailbox = settings.mailbox == nil && (settings.mailboxes?.isEmpty ?? true)
+        Task {
+            for index in mailboxTestRows.indices {
+                let identity = usesLegacyMailbox ? nil : mailboxTestRows[index].id
+                let result = await runMailboxTest(identity: identity)
+                mailboxTestRows[index].result = result
+            }
+            testingMailbox = false
+        }
+    }
+
+    private func runMailboxTest(identity: String?) async -> String {
+        let executable = ServiceInstaller.worker
+        let home = base.path
+        return await Task.detached { () -> String in
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = ["--home", home, "--test-mail"] + (identity.map { [$0] } ?? [])
+            let output = Pipe(); process.standardOutput = output; process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                let bytes = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if process.terminationStatus != 0 { return (text.isEmpty ? T("无法读取测试结果。") : text) + " " + WorkerDiagnostics.processExit(process) }
+                return text.isEmpty ? T("无法读取测试结果。") : text
+            } catch { return T("无法启动邮箱连接测试，请重新安装完整应用。") + "\n" + WorkerDiagnostics.nativeError(error) }
+        }.value
+    }
+
     var mailboxProfiles: [MailboxProfile] {
         if let profiles = settings.mailboxes { return profiles }
         var legacy = settings.mailbox ?? MailConnection()

@@ -4,6 +4,7 @@ import AppKit
 private typealias StagedState<Value> = SwiftUI.State<Value>
 
 struct StagedSettingsPage: View {
+    @StagedState private var showMailboxTests = false
     @StagedState private var showRuntimeLog = false
     @StagedState private var runtimeLogText = ""
     @StagedState private var showUsage = false
@@ -85,6 +86,32 @@ struct StagedSettingsPage: View {
             }
         }
     }
+    private var mailboxTestsTitle: String {
+        MA("一键测试、授权钥匙串", "Test All and Authorize Keychain", "Probar todo y autorizar el llavero")
+    }
+
+    private var mailboxTestsSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(mailboxTestsTitle).font(.title2.bold())
+            Text(MA("如果 macOS 弹出钥匙串提示，请选择允许访问。", "If macOS prompts for Keychain access, choose Allow.", "Si macOS solicita acceso al llavero, selecciona Permitir."))
+                .foregroundStyle(.secondary)
+            List(store.mailboxTestRows) { row in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(row.address).font(.headline)
+                    Text(row.result.map { T($0) } ?? MA("等待测试结果…", "Waiting for the test result…", "Esperando el resultado…"))
+                        .textSelection(.enabled)
+                }.padding(.vertical, 4)
+            }
+            HStack {
+                if store.testingMailbox { ProgressView().controlSize(.small) }
+                Spacer()
+                Button(T("关闭")) { showMailboxTests = false }.disabled(store.testingMailbox)
+            }
+        }
+        .padding(20).frame(width: 600, height: 420)
+        .interactiveDismissDisabled(store.testingMailbox)
+    }
+
     private var mailbox: some View {
         Group {
             WorkspaceCard("管理邮箱") {
@@ -98,6 +125,13 @@ struct StagedSettingsPage: View {
                         isolated.addAccount()
                         newMailbox = isolated
                     }
+                    Button(mailboxTestsTitle) {
+                        store.testAllMailboxes()
+                        showMailboxTests = true
+                    }
+                    .disabled(draft.dirty(.mailbox) || store.testingMailbox || store.mailboxProfiles.isEmpty || store.isTest)
+                    .accessibilityIdentifier("settings-test-all-mailboxes")
+                    .sheet(isPresented: $showMailboxTests) { mailboxTestsSheet }
                     if let index = draft.accounts.firstIndex(where: { $0.id == draft.selected }) {
                         Button(T("移除此邮箱"), role: .destructive) { removingMailboxID = draft.accounts[index].id }
                     }
