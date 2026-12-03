@@ -2,32 +2,32 @@
   "schema_version": 1,
   "platforms": {
     "windows-x64": {
-      "version": "202612031505",
-      "sha256": "e021088fd87a881d563163f3b74ab47f40c3a6e0a0044456826e8f403bb99719",
-      "size": 26204070,
+      "version": "202612031608",
+      "sha256": "89b4ed0144fade061b1320f93afb646d31a96f0a8294125fd6a515af9ac9bfb5",
+      "size": 26208287,
       "notes": {
-        "zh": "优化资源占用，新增报告多选和批量操作，搜索改为主动提交，并修复 Windows 小秘书即时切换语言。",
-        "en": "Resource optimizations, report multi-selection and batch actions, submit-only search, and live MailAgent language changes on Windows.",
-        "es": "Optimización de recursos, selección múltiple y acciones en lote, búsqueda al confirmar y cambio inmediato de idioma en Windows."
+        "zh": "报告多选新增全选并优化响应，Windows 恢复按钮文字。包含近期资源优化、对话分页和主动搜索。",
+        "en": "Select All and faster report selection, restored Windows button labels, plus recent performance, paging and search improvements.",
+        "es": "Seleccionar todo y selección de informes más ágil, etiquetas restauradas en Windows y mejoras de rendimiento, paginación y búsqueda."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.3/BensonMail-Windows-x64-Setup-202612031505.exe"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.4/BensonMail-Windows-x64-Setup-202612031608.exe"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.3/BensonMail-Windows-x64-Setup-202612031505.exe"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.4/BensonMail-Windows-x64-Setup-202612031608.exe"
     },
     "macos-arm64": {
-      "version": "202612031508",
-      "sha256": "134a08c8b2ff01de90926b70901dc0232b5e34a97dbe1bbf7f038c53f8f2afea",
-      "size": 36222598,
+      "version": "202612031610",
+      "sha256": "f0fe24400849905dbd11ad1bd823118b7fdfdb8f2443596a81cdd655d6ae543d",
+      "size": 35980097,
       "notes": {
-        "zh": "优化资源占用，新增报告多选和批量操作，搜索改为主动提交，并修复 Windows 小秘书即时切换语言。",
-        "en": "Resource optimizations, report multi-selection and batch actions, submit-only search, and live MailAgent language changes on Windows.",
-        "es": "Optimización de recursos, selección múltiple y acciones en lote, búsqueda al confirmar y cambio inmediato de idioma en Windows."
+        "zh": "报告多选新增全选并优化响应，Windows 恢复按钮文字。包含近期资源优化、对话分页和主动搜索。",
+        "en": "Select All and faster report selection, restored Windows button labels, plus recent performance, paging and search improvements.",
+        "es": "Seleccionar todo y selección de informes más ágil, etiquetas restauradas en Windows y mejoras de rendimiento, paginación y búsqueda."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.3/BensonMail-Mac-AppleSilicon-202612031508.dmg"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.4/BensonMail-Mac-AppleSilicon-202612031610.dmg"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.3/BensonMail-Mac-AppleSilicon-202612031508.dmg"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.4/BensonMail-Mac-AppleSilicon-202612031610.dmg"
     },
     "macos-x86_64": {
       "version": "202611271357",
