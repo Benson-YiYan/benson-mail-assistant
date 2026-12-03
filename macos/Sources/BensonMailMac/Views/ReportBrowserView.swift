@@ -8,6 +8,7 @@ struct ReportBrowserView: View {
     @AppStorage("report-tree-enabled") private var treeEnabled = false
     @BrowserState private var path: [String] = []
     @BrowserState private var showMultiSummary = false
+    @BrowserState private var reportActionError = ""
 
     private var visible: [Report] { treeEnabled ? ReportTree.reports(store.filteredReports, in: path, levels: store.reportTreeLevels) : store.filteredReports }
     private func folderLabel(_ key: String, level: Int, parent: [String] = []) -> String {
@@ -82,6 +83,14 @@ struct ReportBrowserView: View {
                             if !report.sender.isEmpty { Text(report.sender).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                             Text(report.receivedLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }.padding(.vertical, 3).tag(report.id)
+                            .contextMenu {
+                                Button(MA("删除报告", "Delete report", "Eliminar informe"), role: .destructive) {
+                                    performReportAction(report, original: false)
+                                }
+                                Button(MA("移到邮箱垃圾箱", "Move to mailbox Trash", "Mover a la papelera del buzón"), role: .destructive) {
+                                    performReportAction(report, original: true)
+                                }.disabled(ReportTree.isMultiSummary(report))
+                            }
                     }
                 }.listStyle(.sidebar)
             }
@@ -94,5 +103,24 @@ struct ReportBrowserView: View {
         .onChange(of: treeEnabled) { _, _ in path = [] }
         .onChange(of: store.filteredReports.map(\.id)) { _, _ in path = ReportTree.validPath(path, in: store.filteredReports, levels: store.reportTreeLevels) }
         .sheet(isPresented: $showMultiSummary) { MultiSummaryView(store: store) }
+        .alert(MA("报告操作失败", "Report action failed", "Falló la acción del informe"),
+               isPresented: Binding(get: { !reportActionError.isEmpty }, set: { if !$0 { reportActionError = "" } })) {
+            Button(T("关闭"), role: .cancel) { reportActionError = "" }
+        } message: { Text(reportActionError) }
+    }
+
+    private func performReportAction(_ report: Report, original: Bool) {
+        let tools = store.assistantTools
+        let prompt = original
+            ? MA("将这封邮件的原件移到邮箱垃圾箱？", "Move this original email to mailbox Trash?", "¿Mover el correo original a la papelera del buzón?")
+            : MA("将这份本地报告移到废纸篓？", "Move this local report to Trash?", "¿Mover este informe local a la papelera?")
+        guard !tools.busy, agentConfirm(prompt + "\n\n" + report.title) else { return }
+        Task {
+            if await tools.perform(original ? "trash_report_original" : "delete_report", ["path": report.id]) != nil {
+                if !original { store.scanReports() }
+            } else {
+                reportActionError = tools.error.isEmpty ? T("操作失败，请重试。") : tools.error
+            }
+        }
     }
 }

@@ -1071,9 +1071,34 @@ def consume_history(root, identifier, validity, persist):
         path.unlink()
         return uids
 
+def _error_for_report_original(chat, config):
+    return chat._error(config, '此报告没有可验证的邮箱原件，无法移到邮箱垃圾箱。',
+                       'This report has no verifiable original message to move to Trash.',
+                       'Este informe no tiene un mensaje original verificable para mover a la papelera.')
+
+
 def _dispatch(root, request, controller=None):
     action = request.get('action') or request.get('op')
     if action == 'reports_migrate': return migrate_reports(root, _chat()._config(root), windows=WINDOWS)
+    if action in ('delete_report', 'trash_report_original'):
+        import mail_agent as agent
+        chat = _chat()
+        config = chat._config(root)
+        report = chat._report(root, request['path'], config)
+        if action == 'delete_report':
+            agent._trash_report(root, config, {'path': str(report), 'revision': agent._report_revision(report.stat())})
+        else:
+            try:
+                source = read_metadata(root, report)
+            except FileNotFoundError:
+                raise _error_for_report_original(chat, config) from None
+            mailbox = account_for(source, config).casefold()
+            validity = str(source.get('uidvalidity') or '')
+            if not validity.isascii() or not validity.isdigit() or source.get('unavailable'):
+                raise _error_for_report_original(chat, config)
+            agent._trash(root, config, {'report': str(report), 'mailbox': mailbox,
+                                        'uid': str(source.get('uid') or ''), 'validity': validity}, controller)
+        return {'ok': True}
     if action == 'mail_agent':
         from mail_agent import dispatch as dispatch_mail_agent
         return dispatch_mail_agent(root, request, controller)

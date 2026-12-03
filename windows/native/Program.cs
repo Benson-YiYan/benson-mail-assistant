@@ -1647,10 +1647,34 @@ sealed partial class MainWindow : Window
             var item = new ListViewItem { Tag = report, Content = lines,
                 Padding = new Thickness(12), CornerRadius = new CornerRadius(4),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            item.ContextFlyout = ReportActionsMenu(report);
             reports.Items.Add(item);
             if (report.path == selected) reports.SelectedItem = item;
         }
     }
+    MenuFlyout ReportActionsMenu(Report report)
+    {
+        var menu = new MenuFlyout();
+        void Add(string label, string prompt, string action, bool enabled)
+        {
+            var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
+            item.Click += async (_, _) => await Guard(async () => {
+                if (!await AgentConfirm(prompt, report.title)) return;
+                await bridge.Call("assistant_features", new { action, path = report.path });
+                if (action == "delete_report") await Refresh();
+                detail.Text = AT("操作已完成", "Action completed", "Acción completada") + " · " + label;
+            });
+            menu.Items.Add(item);
+        }
+        Add(AT("删除报告", "Delete report", "Eliminar informe"),
+            AT("将本地报告移到回收站？", "Move the local report to the Recycle Bin?", "¿Mover el informe local a la papelera de reciclaje?"),
+            "delete_report", true);
+        Add(AT("移到邮箱垃圾箱", "Move to mailbox Trash", "Mover a la papelera del buzón"),
+            AT("将邮件原件移到邮箱垃圾箱？", "Move the original email to mailbox Trash?", "¿Mover el correo original a la papelera del buzón?"),
+            "trash_report_original", !IsMultiSummaryPath(report.path));
+        return menu;
+    }
+
     void RenderMigrationWarning()
     {
         migrationWarning.Visibility = migrationProblems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
