@@ -154,7 +154,7 @@ enum ServiceInstaller {
                     if fm.fileExists(atPath: path.path) { try fm.removeItem(at: path) }
                 }
                 if !options.preserveConfiguration {
-                    for service in ["Codex-Mail-163", "BensonMail-IMAP", "BensonMail-AI-API"] {
+                    for service in ["Codex-Mail-163", "BensonMail-IMAP", MailCredentials.mailboxService, "BensonMail-AI-API"] {
                         SecItemDelete([kSecClass as String: kSecClassGenericPassword,
                                        kSecAttrService as String: service] as CFDictionary)
                     }

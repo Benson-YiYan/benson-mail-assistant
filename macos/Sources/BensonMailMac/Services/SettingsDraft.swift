@@ -167,7 +167,7 @@ import CryptoKit
                     }
                     try MailOAuthLogin.validateCredential(secret, connection: c, previous: row.original)
                     guard !profiles.contains(where: { $0.id == c.identity }) else { throw MailCredentials.Failure("此邮箱连接已经添加，请从账号列表中选择。") }
-                    if !secret.isEmpty { c.secret_service = "BensonMail-IMAP"; c.secret_account = c.identity + "-" + UUID().uuidString }
+                    if !secret.isEmpty { c.secret_service = MailCredentials.mailboxService; c.secret_account = c.identity + "-" + UUID().uuidString }
                     profiles.append(MailboxProfile(connection: c, enabled: row.enabled))
                 }
                 if !store.isTest && (old.enabled || ["checking", "analyzing"].contains(store.status.phase)) {

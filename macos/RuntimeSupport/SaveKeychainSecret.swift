@@ -9,12 +9,14 @@ let credentials = (reading || background) ? Array(args.dropFirst()) : args
 guard credentials.count == 2 else { exit(2) }
 let service = credentials[0]
 let account = credentials[1]
-guard ["Codex-Mail-163", "BensonMail-IMAP"].contains(service),
+guard ["Codex-Mail-163", "BensonMail-IMAP", "Mail Assistant"].contains(service),
       account.utf8.count <= 512, !account.contains("\n"), !account.contains("\r"),
       !account.isEmpty || service == "Codex-Mail-163" else { exit(2) }
 
-if background {
-    guard SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { exit(1) }
+let interactionStatus = SecKeychainSetUserInteractionAllowed(!background)
+guard interactionStatus == errSecSuccess else {
+    fputs("Keychain read failed (\(interactionStatus)).\n", stderr)
+    exit(1)
 }
 var item: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,

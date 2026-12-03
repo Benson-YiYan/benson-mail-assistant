@@ -467,9 +467,9 @@ def _selected_mailbox(root, config, identifier, controller=None):
     else:
         import subprocess
         service = raw_connection.get('secret_service', 'BensonMail-IMAP')
-        if service not in ('Codex-Mail-163', 'BensonMail-IMAP'):
+        from mail_connection_io import MAILBOX_KEYCHAIN_SERVICES, read_mailbox_credential
+        if service not in MAILBOX_KEYCHAIN_SERVICES:
             raise ValueError('Invalid credential service.')
-        from mail_connection_io import read_mailbox_credential
         secret = read_mailbox_credential(service, raw_connection.get('secret_account', ''))
     # Preserve only the two transport selectors that normalization purposely
     # excludes. Never return secret material in the connection mapping.
@@ -799,8 +799,8 @@ def _mailbox(root, config, identifier='', controller=None):
         if profile is None: raise ValueError('Mailbox not found.')
         import subprocess
         service = profile.get('secret_service', 'BensonMail-IMAP')
-        if service not in ('Codex-Mail-163', 'BensonMail-IMAP'): raise ValueError('Invalid credential service.')
-        from mail_connection_io import read_mailbox_credential
+        from mail_connection_io import MAILBOX_KEYCHAIN_SERVICES, read_mailbox_credential
+        if service not in MAILBOX_KEYCHAIN_SERVICES: raise ValueError('Invalid credential service.')
         secret = read_mailbox_credential(service, profile.get('secret_account', ''))
     connection = {**profile, 'ui_language': config.get('ui_language', 'zh')}
     if WINDOWS:

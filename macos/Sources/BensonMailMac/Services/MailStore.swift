@@ -320,7 +320,7 @@ final class MailStore: ObservableObject {
                     try JSONSerialization.data(withJSONObject: value).write(to: legacyState, options: .atomic)
                 }
                 if !code.isEmpty {
-                    next.secret_service = "BensonMail-IMAP"
+                    next.secret_service = MailCredentials.mailboxService
                     next.secret_account = next.identity
                     try MailCredentials.save(address: next.secret_account, code: code, serviceName: next.secret_service, exactAccount: true)
                 } else {

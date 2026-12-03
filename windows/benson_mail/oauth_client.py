@@ -281,13 +281,13 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
             self._respond(200, "Sign-in was not completed. You can return to the app.")
         elif not errors and len(codes) == 1 and codes[0] and len(codes[0]) <= 8192:
             self.server.result = {"code": codes[0]}
-            self._respond(200, "Authorization received. Return to Email Assistant to finish signing in.")
+            self._respond(200, "Authorization received. Return to Mail Assistant to finish signing in.")
         else:
             self._respond(400, "The sign-in response was incomplete. Return to the app and try again.")
 
     def _respond(self, status, message):
         body = (
-            "<!doctype html><meta charset=utf-8><title>Mail Secretary</title>"
+            "<!doctype html><meta charset=utf-8><title>Mail Assistant</title>"
             "<p>" + message + "</p>"
         ).encode("utf-8")
         self.send_response(status)

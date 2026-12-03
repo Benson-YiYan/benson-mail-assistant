@@ -39,7 +39,7 @@ final class MailNotifications: NSObject, UNUserNotificationCenterDelegate {
         content.title = T(notice.title)
         content.body = T(notice.body)
         content.sound = .default
-        content.threadIdentifier = "benson-mail"
+        content.threadIdentifier = "Mail Assistant"
         if let report = notice.report { content.userInfo["reportPath"] = report }
         return content
     }

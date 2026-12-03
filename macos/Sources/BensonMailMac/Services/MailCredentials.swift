@@ -3,6 +3,7 @@ import Security
 
 enum MailCredentials {
     static let service = "Codex-Mail-163"
+    static let mailboxService = "Mail Assistant"
     static func account() -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service, kSecReturnAttributes as String: true,

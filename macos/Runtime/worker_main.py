@@ -223,6 +223,8 @@ def main():
             raise SystemExit(1)
         return
     if operation == '--test-mail':
+        os.environ.pop('BENSON_MAIL_BACKGROUND', None)
+        os.environ['BENSON_MAIL_KEYCHAIN_RETRY'] = '1'
         from mail_connection_io import test
         test(args[0] if args else None)
         return
