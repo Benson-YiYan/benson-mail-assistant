@@ -230,6 +230,18 @@ def clear_user_data(data, keep_configuration=False, keep_report_metadata=False, 
         keep.add('mail_agent_workspace.json')
     for path in data.iterdir():
         junction = hasattr(path, 'is_junction') and path.is_junction()
+        if keep_workspace and path.name == 'mail_agent' and path.is_dir() and not path.is_symlink() and not junction:
+            conversations = path / 'conversations'
+            if conversations.is_dir() and not conversations.is_symlink() and not getattr(conversations, 'is_junction', lambda: False)():
+                for child in path.iterdir():
+                    if child != conversations:
+                        if getattr(child, 'is_junction', lambda: False)():
+                            child.rmdir()
+                        elif child.is_dir() and not child.is_symlink():
+                            shutil.rmtree(child)
+                        else:
+                            child.unlink()
+                continue
         if path.name in keep and not path.is_symlink() and not junction:
             if path.name == 'report_metadata' and path.is_dir():
                 continue
@@ -324,7 +336,7 @@ def cleanup_installation(folder, data, delete_saved_reports, progress, registry_
     remove_shortcuts(folder, shortcut_places)
     progress('正在保留邮箱及 AI 配置、清理缓存…' if keep_configuration else '正在清理配置、加密密钥和缓存…')
     keep_report_metadata = not delete_saved_reports and (data / 'report_metadata').is_dir()
-    keep_workspace = bool(workspace) and not delete_workspace
+    keep_workspace = not delete_workspace
     clear_user_data(data, keep_configuration, keep_report_metadata, keep_workspace)
     progress('正在删除程序目录…')
     shutil.rmtree(folder)

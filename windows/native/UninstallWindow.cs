@@ -18,7 +18,7 @@ sealed class UninstallWindow : Window
     readonly Grid root = new() { Padding = new Thickness(28, 12, 28, 24), RowSpacing = 20 };
     readonly ToggleSwitch preserve = new() { Header = L.T("保留配置"), OnContent = "", OffContent = "" };
     readonly ToggleSwitch keepReports = new() { Header = L.T("保留邮件报告"), OnContent = "", OffContent = "" };
-    readonly ToggleSwitch deleteWorkspace = new() { Header = L.T("删除小秘书工作区"), OnContent = "", OffContent = "" };
+    readonly ToggleSwitch keepMailAgent = new() { Header = L.T("保留小秘书对话和工作区"), OnContent = "", OffContent = "" };
     readonly TextBlock workspace = Text("");
     readonly TextBlock detail = Text(L.T("正在读取卸载信息…"));
     readonly TextBlock locations = Text("");
@@ -131,19 +131,19 @@ sealed class UninstallWindow : Window
         var heading = Text(L.T("卸载邮件小秘书")); heading.FontSize = 28; heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var subheading = Text(L.T("若邮件小秘书正在运行，点击卸载后会询问是否退出；确认退出后再继续。"));
         subheading.Opacity = .7;
-        preserve.FontFamily = keepReports.FontFamily = deleteWorkspace.FontFamily = MailTypography.Font;
+        preserve.FontFamily = keepReports.FontFamily = keepMailAgent.FontFamily = MailTypography.Font;
         preserve.IsOn = Array.IndexOf(Program.Args, "--keep-configuration") >= 0;
         keepReports.IsOn = Array.IndexOf(Program.Args, "--delete-reports") < 0;
         var configNote = Text(L.T("保留账号列表、服务器、AI 设置及加密密钥，供本机同一 Windows 用户重装后继续使用。"));
         configNote.Opacity = .7; configNote.FontSize = 12;
         var cacheNote = Text(L.T("缓存和收信进度会清除，重装后重新记录收信起点。自启动项及本次安装的快捷方式会移除。"));
         cacheNote.Opacity = .7; cacheNote.FontSize = 12;
-        deleteWorkspace.IsOn = Array.IndexOf(Program.Args, "--delete-workspace") >= 0;
+        keepMailAgent.IsOn = Array.IndexOf(Program.Args, "--delete-workspace") < 0;
         workspace.FontSize = 12; workspace.Opacity = .7;
         reports.FontSize = 12; reports.Opacity = .7; locations.FontSize = 12; locations.Opacity = .7;
         var content = Stack(heading, subheading, Card(Stack(preserve, Text(L.T("开启＝保留；关闭＝删除。")), configNote, cacheNote)),
             Card(Stack(keepReports, Text(L.T("开启＝保留；关闭＝删除。")), reports)),
-            Card(Stack(deleteWorkspace, workspace)), locations, detail, progress);
+            Card(Stack(keepMailAgent, workspace)), locations, detail, progress);
         var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1); root.Children.Add(scroll);
@@ -174,7 +174,7 @@ sealed class UninstallWindow : Window
         if (fixtureResult != null) { start.ArgumentList.Add("--fixture-result"); start.ArgumentList.Add(fixtureResult); }
         if (preserve.IsOn == true) start.ArgumentList.Add("--keep-configuration");
         if (keepReports.IsOn != true) start.ArgumentList.Add("--delete-reports");
-        if (deleteWorkspace.IsOn) start.ArgumentList.Add("--delete-workspace");
+        if (!keepMailAgent.IsOn) start.ArgumentList.Add("--delete-workspace");
         return start;
     }
     async Task<JsonElement> RunWorker(ProcessStartInfo start)
@@ -213,7 +213,7 @@ sealed class UninstallWindow : Window
                 detail.Text = L.T("卸载会通过独立组件执行，进度显示在此处。");
                 workspaceDirectory = @"C:\Synthetic-Mail-Workspace";
                 workspace.Text = L.T("工作区：") + workspaceDirectory;
-                deleteWorkspace.IsEnabled = true;
+                keepMailAgent.IsEnabled = true;
                 progress.Text = L.T("准备就绪"); remove.IsEnabled = true;
                 await Task.Delay(500);
                 if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Maximized })
@@ -267,8 +267,8 @@ sealed class UninstallWindow : Window
                 + L.T("\n仅删除可识别的报告和邮件索引，保留其他文件及自选根目录。");
             workspaceDirectory = info.GetProperty("workspace").GetString() ?? "";
             workspace.Text = L.T("工作区：") + (workspaceDirectory.Length > 0 ? workspaceDirectory : L.T("未配置"))
-                + L.T("\n仅删除由邮件小秘书管理的工作区项目。");
-            deleteWorkspace.IsEnabled = workspaceDirectory.Length > 0;
+                + L.T("\n将删除小秘书对话和由邮件小秘书管理的工作区项目。");
+
             progress.Text = L.T("准备就绪"); remove.IsEnabled = true;
             detail.Text = L.T("准备就绪。可选择保留配置，方便下次安装。");
             visibleWindow = WinRT.Interop.WindowNative.GetWindowHandle(this).ToInt64();
@@ -278,7 +278,7 @@ sealed class UninstallWindow : Window
     }
     void SetBusy()
     {
-        busy = true; remove.IsEnabled = close.IsEnabled = preserve.IsEnabled = keepReports.IsEnabled = deleteWorkspace.IsEnabled = false;
+        busy = true; remove.IsEnabled = close.IsEnabled = preserve.IsEnabled = keepReports.IsEnabled = keepMailAgent.IsEnabled = false;
         progress.Text = L.T("处理中，请稍候…");
     }
     async Task<bool> ConfirmUninstall(Func<ContentDialog, Task<ContentDialogResult>>? show = null)
@@ -290,9 +290,9 @@ sealed class UninstallWindow : Window
                 + (keepReports.IsOn == true ? L.T("\n已生成的邮件报告保留。") : L.T("\n同时删除已选的邮件报告。")),
             PrimaryButtonText = L.T("卸载"), CloseButtonText = L.T("取消"), DefaultButton = ContentDialogButton.Close };
         if (!await Accept(dialog)) return false;
-        if (deleteWorkspace.IsOn && !await Accept(new ContentDialog {
-            XamlRoot = root.XamlRoot, Title = L.T("确认删除小秘书工作区？"),
-            Content = workspaceDirectory + L.T("\n仅删除由邮件小秘书管理的工作区项目。"),
+        if (!keepMailAgent.IsOn && !await Accept(new ContentDialog {
+            XamlRoot = root.XamlRoot, Title = L.T("确认删除小秘书对话和工作区？"),
+            Content = workspaceDirectory + L.T("\n将删除小秘书对话和由邮件小秘书管理的工作区项目。"),
             PrimaryButtonText = L.T("删除工作区项目"), CloseButtonText = L.T("取消"),
             DefaultButton = ContentDialogButton.Close
         })) return false;

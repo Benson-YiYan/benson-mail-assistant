@@ -85,21 +85,25 @@ enum ServiceInstaller {
     struct UninstallOptions {
         var preserveConfiguration = false
         var preserveReports = true
+        var preserveMailAgent = true
         var deleteReports: Bool { !preserveReports }
     }
-    @MainActor static func uninstallChoices() -> (NSStackView, NSButton, NSButton) {
+    @MainActor static func uninstallChoices() -> (NSStackView, NSButton, NSButton, NSButton) {
         let preserve = NSButton(checkboxWithTitle: T("保留配置"), target: nil, action: nil)
         preserve.state = .off
         preserve.setAccessibilityIdentifier("uninstall-preserve-config")
         let reports = NSButton(checkboxWithTitle: T("保留邮件报告"), target: nil, action: nil)
         reports.state = .on
         reports.setAccessibilityIdentifier("uninstall-preserve-reports")
+        let agent = NSButton(checkboxWithTitle: MA("保留小秘书对话和工作区", "Keep MailAgent chats and workspace", "Conservar las conversaciones y el espacio de trabajo"), target: nil, action: nil)
+        agent.state = .on
+        agent.setAccessibilityIdentifier("uninstall-preserve-mail-agent")
         let explanation = NSTextField(wrappingLabelWithString: T("勾选表示保留，取消勾选表示删除。邮件报告默认保留。"))
         explanation.preferredMaxLayoutWidth = 340
-        let stack = NSStackView(views: [preserve, reports, explanation])
+        let stack = NSStackView(views: [preserve, reports, agent, explanation])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10
         stack.setFrameSize(NSSize(width: 340, height: stack.fittingSize.height))
-        return (stack, preserve, reports)
+        return (stack, preserve, reports, agent)
     }
     @MainActor static func runReportConfirmation(_ alert: NSAlert) -> NSApplication.ModalResponse {
         // Both Escape and Return must cancel this destructive confirmation, including when another app had focus.
@@ -139,14 +143,15 @@ enum ServiceInstaller {
         let alert = NSAlert()
         alert.messageText = T("卸载邮件小秘书？")
         alert.informativeText = T("将停止后台服务并移除应用、缓存和登录项。请选择要保留的内容。")
-        let (choices, preserve, preserveReports) = uninstallChoices()
+        let (choices, preserve, preserveReports, preserveAgent) = uninstallChoices()
         alert.accessoryView = choices
         alert.addButton(withTitle: T("卸载")); alert.addButton(withTitle: T("取消"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let options = UninstallOptions(preserveConfiguration: preserve.state == .on, preserveReports: preserveReports.state == .on)
+        let options = UninstallOptions(preserveConfiguration: preserve.state == .on, preserveReports: preserveReports.state == .on, preserveMailAgent: preserveAgent.state == .on)
         do {
             try performWhenAuthorized(options: options, reports: MailStore.shared.output.standardizedFileURL) {
                 let fm = FileManager.default
+                let ownedWorkspace = try workspaceItemsForUninstall(base: base, bundle: Bundle.main.bundleURL)
                 let domain = "gui/\(getuid())"
                 for name in [label, "com.benson.mail-ui"] {
                     _ = MailStore.run("/bin/launchctl", ["bootout", domain + "/" + name])
@@ -181,8 +186,11 @@ enum ServiceInstaller {
                         retainedSettings.output_dir = preserved.path
                     }
                 }
+                if !options.preserveMailAgent {
+                    for item in ownedWorkspace { try fm.trashItem(at: item, resultingItemURL: nil) }
+                }
                 try removeUserData(base: base, preserving: options.preserveConfiguration ? retainedSettings : nil,
-                                   preservingReportMetadata: retainedMetadata)
+                                   preservingReportMetadata: retainedMetadata, preservingMailAgent: options.preserveMailAgent)
                 try fm.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)
                 MailStore.shared.uninstalling = true
                 NSApp.terminate(nil)
@@ -295,15 +303,65 @@ enum ServiceInstaller {
         }
         return retained
     }
+    static func workspaceItemsForUninstall(base: URL, bundle: URL) throws -> [URL] {
+        let fm = FileManager.default
+        let manifest = base.appendingPathComponent("mail_agent_workspace.json")
+        guard fm.fileExists(atPath: manifest.path) else { return [] }
+        guard try manifest.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        struct WorkspaceManifest: Decodable {
+            let path: String
+            let owned_entries: [String]?
+        }
+        let state = try JSONDecoder().decode(WorkspaceManifest.self, from: Data(contentsOf: manifest))
+        let root = URL(fileURLWithPath: state.path).standardizedFileURL
+        let resolved = root.resolvingSymlinksInPath()
+        let protected = [base, bundle].map { $0.standardizedFileURL.resolvingSymlinksInPath().path }
+        guard state.path.hasPrefix("/"), root.path != "/", root.path == resolved.path,
+              !protected.contains(where: { root.path == $0 || root.path.hasPrefix($0 + "/") || $0.hasPrefix(root.path + "/") }) else {
+            throw MailCredentials.Failure(MA("请先将工作区迁移到独立文件夹，再卸载。", "Move the workspace to a separate folder before uninstalling.", "Mueve el espacio de trabajo a una carpeta independiente antes de desinstalar."))
+        }
+        return try Set(state.owned_entries ?? []).sorted().compactMap { name in
+            guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else {
+                throw CocoaError(.fileReadInvalidFileName)
+            }
+            let item = root.appendingPathComponent(name)
+            guard fm.fileExists(atPath: item.path) else { return nil }
+            guard try item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+                throw CocoaError(.fileReadInvalidFileName)
+            }
+            return item
+        }
+    }
+
     static func removeUserData(base: URL, preserving settings: MailSettings?,
-                               preservingReportMetadata metadata: [String: Data] = [:]) throws {
+                               preservingReportMetadata metadata: [String: Data] = [:], preservingMailAgent: Bool = false) throws {
         let fm = FileManager.default
         // Encode before deleting anything, so invalid settings cannot cause partial preservation.
         let bytes = try settings.map { try JSONEncoder().encode($0) }
         guard metadata.keys.allSatisfy({ $0.range(of: #"^[a-f0-9]{64}\.json$"#, options: .regularExpression) != nil }) else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
-        if fm.fileExists(atPath: base.path) { try fm.trashItem(at: base, resultingItemURL: nil) }
+        if fm.fileExists(atPath: base.path) {
+            if preservingMailAgent {
+                for item in try fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil) {
+                    if item.lastPathComponent == "mail_agent_workspace.json" { continue }
+                    if item.lastPathComponent == "mail_agent",
+                       try item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isSymbolicLink != true,
+                       try item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+                        for child in try fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil)
+                        where child.lastPathComponent != "conversations" {
+                            try fm.trashItem(at: child, resultingItemURL: nil)
+                        }
+                    } else {
+                        try fm.trashItem(at: item, resultingItemURL: nil)
+                    }
+                }
+            } else {
+                try fm.trashItem(at: base, resultingItemURL: nil)
+            }
+        }
         if bytes != nil || !metadata.isEmpty {
             try fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }

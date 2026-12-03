@@ -441,9 +441,9 @@ enum AppSelfTest {
             try ServiceInstaller.removeUserData(base: uninstallFixture, preserving: nil)
             guard !FileManager.default.fileExists(atPath: uninstallFixture.path) else { throw Failure("full data removal failed") }
             checks.append("isolated uninstall retains mailbox and AI settings without cached mail; full removal deletes fixture data")
-            let (_, configChoice, reportChoice) = ServiceInstaller.uninstallChoices()
+            let (_, configChoice, reportChoice, agentChoice) = ServiceInstaller.uninstallChoices()
             guard configChoice.title == "保留配置", reportChoice.title == "保留邮件报告",
-                  configChoice.state == .off, reportChoice.state == .on,
+                  configChoice.state == .off, reportChoice.state == .on, agentChoice.state == .on,
                   !ServiceInstaller.UninstallOptions().deleteReports else { throw Failure("uninstall choice labels or defaults incorrect") }
             reportChoice.state = .off; configChoice.state = .on
             let deleteOptions = ServiceInstaller.UninstallOptions(preserveConfiguration: configChoice.state == .on,
