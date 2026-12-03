@@ -12,12 +12,12 @@ enum MarkdownDocument {
         return cache
     }()
 
-    static func render(_ markdown: String) throws -> String {
-        let key = SHA256.hash(data: Data(markdown.utf8)).map { String(format: "%02x", $0) }.joined() as NSString
+    static func render(_ markdown: String, mode: String = "markdown") throws -> String {
+        let key = SHA256.hash(data: Data((mode + "\0" + markdown).utf8)).map { String(format: "%02x", $0) }.joined() as NSString
         if let cached = renderedCache.object(forKey: key) { return cached as String }
         let process = Process(), input = Pipe(), output = Pipe()
         process.executableURL = ServiceInstaller.worker
-        process.arguments = ["--render-markdown"]
+        process.arguments = ["--render-markdown", mode]
         process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
         try process.run()
         try input.fileHandleForWriting.write(contentsOf: Data(markdown.utf8))
@@ -43,6 +43,7 @@ enum MarkdownDocument {
 struct MarkdownReportView: View {
     @ObservedObject private var language = AppLanguage.shared
     let text: String
+    var mode = "markdown"
     @MarkdownState private var html = ""
     @MarkdownState private var error = ""
     var body: some View {
@@ -57,10 +58,10 @@ struct MarkdownReportView: View {
             if !error.isEmpty {
                 ScrollView { VStack(alignment: .leading) { Text(T(error)).foregroundStyle(.secondary); Text(text).textSelection(.enabled) } }
             } else if html.isEmpty { ProgressView() }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).task(id: text) {
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).task(id: mode + "\0" + text) {
             html = ""; error = ""
             do {
-                let rendered = try await Task.detached { try MarkdownDocument.render(text) }.value
+                let rendered = try await Task.detached { try MarkdownDocument.render(text, mode: mode) }.value
                 guard !Task.isCancelled else { return }
                 html = rendered
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }

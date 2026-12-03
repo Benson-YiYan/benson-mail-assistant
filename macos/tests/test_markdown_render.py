@@ -21,3 +21,15 @@ class MarkdownRenderingTests(unittest.TestCase):
         self.assertNotIn('href="javascript:',html)
         self.assertIn('&lt;script&gt;',html)
         self.assertIn('href="https://example.invalid"',html)
+
+    def test_links_in_plain_text_chat_and_original_reports(self):
+        self.assertIn('<a href="https://example.org">https://example.org</a>.', render('https://example.org.', 'plain'))
+        chat = render('[https://label.example](https://destination.example) and https://bare.example.')
+        self.assertEqual(chat.count('<a '), 2)
+        self.assertIn('href="https://destination.example">https://label.example</a>', chat)
+
+        original = '<p>Visit <a href="https://destination.example?a=1&amp;b=2">Example</a></p>'
+        expected = 'href="https://destination.example?a=1&amp;b=2">Example</a>'
+        self.assertIn(expected, render(original, 'email-html'))
+        legacy = '## Blocked email original\n\n```text\nBody (text/html):\n' + original + '\n```\n'
+        self.assertIn(expected, render(legacy))

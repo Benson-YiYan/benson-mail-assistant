@@ -16,7 +16,7 @@ def main():
     operation = args.pop(0) if args else '--daemon'
     if operation == '--render-markdown':
         from markdown_render import render
-        print(render(sys.stdin.read()), end='')
+        print(render(sys.stdin.read(), args[0] if args else "markdown"), end='')
         return
     from runtime_paths import data_home
     home = data_home()

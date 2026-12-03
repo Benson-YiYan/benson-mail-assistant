@@ -39,8 +39,12 @@ sealed partial class MainWindow
             content.Children.Add(Heading(OriginalLabel("附件", "Attachments", "Adjuntos")));
             foreach (var attachment in attachments.EnumerateArray()) content.Children.Add(Note(attachment.GetString() ?? ""));
         }
-        content.Children.Add(new TextBlock { Text = HasOriginalBody(original) ? JsonText(original, "body") : OriginalMissing(),
-            FontFamily = MailTypography.Font, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        if (HasOriginalBody(original)) {
+            var body = new MarkdownReportView { ContentSized = true, ContentPadding = new Thickness(0),
+                FontFamily = MailTypography.Font, FontSize = 14 };
+            body.Text = JsonText(original, "body_markdown", JsonText(original, "body"));
+            content.Children.Add(body);
+        } else content.Children.Add(Note(OriginalMissing()));
         var copy = new Button { Content = OriginalLabel("复制原文", "Copy original", "Copiar original"), IsEnabled = HasOriginalBody(original) };
         copy.Click += (_, _) => { var data = new DataPackage(); data.SetText(JsonText(original, "body")); Clipboard.SetContent(data); };
         content.Children.Insert(1, copy);

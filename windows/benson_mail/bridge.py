@@ -626,7 +626,7 @@ class Controller:
             return entries
         if name == 'read_original':
             from .mail_chat import _report
-            from .mail_links import email_links
+            from .mail_links import body_markdown, email_links
             report = _report(self.root, data.get('path', ''), self.config)
             try:
                 message = read_metadata(self.root, report)
@@ -636,7 +636,7 @@ class Controller:
             if not available:
                 return {'available': False, 'body': '', 'attachments': []}
             body = readable_body(message)
-            return {'available': True, 'body': body, 'links': email_links(message),
+            return {'available': True, 'body': body, 'body_markdown': body_markdown(message), 'links': email_links(message),
                     'title': str(message.get('subject') or report.stem),
                     'sender': str(message.get('sender') or message.get('from') or ''),
                     'account': str(message.get('mailbox_account') or message.get('account') or ''),
@@ -648,11 +648,8 @@ class Controller:
             output = Path(self.config['output_dir']).resolve()
             if not path.is_relative_to(output) or path.suffix.lower() not in ('.txt', '.md'):
                 raise ValueError('请选择报告列表中的文件。')
-            text = path.read_text(encoding='utf-8')
-            if any(marker in text for marker in ('## 被屏蔽邮件原文', '## Blocked email original', '## Correo bloqueado: original')):
-                from .blocked_report import readable_saved_report
-                return readable_saved_report(text)
-            return text
+            from .mail_links import convert_legacy_report_html
+            return convert_legacy_report_html(path.read_text(encoding='utf-8'))
         if name in ('report_retry', 'chat_history', 'chat_send'):
             path = Path(data.get('path', '')).resolve()
             output = Path(self.config.get('output_dir') or self.root / 'reports').resolve()

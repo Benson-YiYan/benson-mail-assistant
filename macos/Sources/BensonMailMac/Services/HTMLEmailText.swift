@@ -3,7 +3,7 @@ import Foundation
 enum HTMLEmailText {
     static func looksLikeHTML(_ value: String) -> Bool {
         value.range(
-            of: #"<([A-Za-z][A-Za-z0-9]*|!DOCTYPE|/[A-Za-z][A-Za-z0-9]*)\b[^>]*>"#,
+            of: #"<([A-Za-z][A-Za-z0-9]*|!DOCTYPE|/[A-Za-z][A-Za-z0-9]*)(?=[\s/>])[^>]*>"#,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
@@ -33,20 +33,6 @@ enum HTMLEmailText {
         value = value.replacingOccurrences(of: "\r\n", with: "\n")
         value = value.replacingOccurrences(of: "\r", with: "\n")
         return normalizedLines(value)
-    }
-
-    static func readableBlockedReport(_ text: String) -> String {
-        guard ["## 被屏蔽邮件原文", "## Blocked email original", "## Correo bloqueado: original"]
-            .contains(where: { text.contains($0) }) else { return text }
-        let pattern = #"(?ms)^(正文|Body|Cuerpo) \(text/html\):\r?\n(.*?)(?=\r?\n(?:\r?\n(?:正文|Body|Cuerpo) \(text/(?:plain|html)\):|\r?\n(?:附件|Attachments|Adjuntos):|`{3,}[ \t]*$)|\z)"#
-        guard let expression = try? NSRegularExpression(pattern: pattern) else { return text }
-        let result = NSMutableString(string: text)
-        for match in expression.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
-            guard let title = Range(match.range(at: 1), in: text),
-                  let html = Range(match.range(at: 2), in: text) else { continue }
-            result.replaceCharacters(in: match.range, with: String(text[title]) + ":\n" + readable(String(text[html])))
-        }
-        return result as String
     }
 
     private static func replace(_ pattern: String, in value: String, with template: String) -> String {

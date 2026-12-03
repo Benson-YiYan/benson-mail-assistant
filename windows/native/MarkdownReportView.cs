@@ -1,4 +1,6 @@
 using System;
+using System.Text.RegularExpressions;
+using System.Linq;
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
@@ -16,7 +18,7 @@ namespace BensonMail;
 internal sealed class MarkdownReportView : UserControl
 {
     static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .UsePipeTables().UseTaskLists().UseEmphasisExtras().DisableHtml().Build();
+        .UseAutoLinks().UsePipeTables().UseTaskLists().UseEmphasisExtras().DisableHtml().Build();
     readonly ScrollViewer scroller = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -38,13 +40,44 @@ internal sealed class MarkdownReportView : UserControl
         text = value; markdown = isMarkdown;
         HeadingCount = TableCount = LinkCount = CodeCount = ListCount = BoldCount = QuoteCount = 0;
         var stack = new StackPanel { Spacing = 12, Padding = ContentPadding };
-        if (isMarkdown) Blocks(Markdown.Parse(value, Pipeline), stack);
-        else stack.Children.Add(Plain(value));
+        if (isMarkdown) Blocks(Markdown.Parse(value, Pipeline), stack,
+            Regex.IsMatch(value, @"^## (?:被屏蔽邮件原文|Blocked email original|Correo bloqueado: original)\r?$", RegexOptions.Multiline));
+        else stack.Children.Add(LinkedText(value));
         if (ContentSized) { scroller.Content = null; Content = stack; }
         else { Content = scroller; scroller.Content = stack; }
     }
     TextBlock Plain(string value) => new() { Text = value, IsTextSelectionEnabled = true,
         FontFamily = FontFamily, FontSize = FontSize, TextWrapping = TextWrapping.Wrap };
+    static readonly Regex WebAddress = new(@"\b(?:https?://|www\.)[^\s<>""'，。；！？、]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    RichTextBlock LinkedText(string value)
+    {
+        var rich = new RichTextBlock { FontFamily = FontFamily, FontSize = FontSize,
+            IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
+        var paragraph = new Paragraph();
+        int offset = 0;
+        foreach (Match match in WebAddress.Matches(value))
+        {
+            var label = match.Value.TrimEnd('.', ',', ';', '!', '?', ']', '>');
+            while (label.EndsWith(')') && label.Count(c => c == ')') > label.Count(c => c == '('))
+                label = label[..^1];
+            var address = label.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + label : label;
+            if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != "https" && uri.Scheme != "http") || string.IsNullOrEmpty(uri.Host) ||
+                !string.IsNullOrEmpty(uri.UserInfo) || address.Contains('\\')) continue;
+            paragraph.Inlines.Add(new Run { Text = value[offset..match.Index] });
+            var link = new Hyperlink { NavigateUri = uri };
+            link.Inlines.Add(new Run { Text = label });
+            paragraph.Inlines.Add(link);
+            LinkCount++;
+            offset = match.Index + label.Length;
+        }
+        paragraph.Inlines.Add(new Run { Text = value[offset..] });
+        rich.Blocks.Add(paragraph);
+        return rich;
+    }
+
     RichTextBlock Rich(LeafBlock block, int heading = 0)
     {
         var rich = new RichTextBlock { FontFamily = FontFamily, FontSize = heading > 0 ? Math.Max(16, 29 - heading * 3) : FontSize,
@@ -54,7 +87,7 @@ internal sealed class MarkdownReportView : UserControl
         if (heading > 0) paragraph.FontWeight = FontWeights.SemiBold;
         rich.Blocks.Add(paragraph); return rich;
     }
-    void Blocks(ContainerBlock source, StackPanel target)
+    void Blocks(ContainerBlock source, StackPanel target, bool linkedFences = false)
     {
         foreach (var block in source)
         {
@@ -115,7 +148,10 @@ internal sealed class MarkdownReportView : UserControl
             else if (block is CodeBlock code)
             {
                 CodeCount++;
-                var view = Plain(code.Lines.ToString()); view.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+                var codeFont = new FontFamily("Cascadia Mono, Consolas");
+                FrameworkElement view;
+                if (linkedFences) { var linked = LinkedText(code.Lines.ToString()); linked.FontFamily = codeFont; view = linked; }
+                else { var plain = Plain(code.Lines.ToString()); plain.FontFamily = codeFont; view = plain; }
                 target.Children.Add(new Border { Padding = new Thickness(12), CornerRadius = new CornerRadius(4),
                     Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(1),
                     BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.Gray), Child = view });

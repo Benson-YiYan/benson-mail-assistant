@@ -49,16 +49,15 @@ def render_original(message, reason, language='zh', raw=None):
         names = [str(item.get('filename') or item.get('name') or 'attachment')
                  for item in message.get('attachments', [])]
     if __package__:
-        from .mail_chat import readable_body
+        from .mail_links import body_markdown
     else:
-        from mail_chat import readable_body
-    text = readable_body({'bodies': [{'type': kind, 'text': text} for kind, text in bodies],
+        from mail_links import body_markdown
+    text = body_markdown({'bodies': [{'type': kind, 'text': text} for kind, text in bodies],
                           'body': message.get('body')})
-    lines.extend(('', f'{body}:', text or empty))
     if names:
         lines.extend(('', f'{attachments}:'))
         lines.extend(f'- {name}' for name in names)
     content = '\n'.join(lines)
     fence = '`' * max(3, max((len(run) for run in re.findall(r'`+', content)), default=0) + 1)
     reason_label = {'blacklist': blacklist, 'not_whitelisted': allowlist, 'spam': spam}.get(reason, reason)
-    return f'## {title}\n\n{why}: {reason_label}\n\n{fence}text\n{content}\n{fence}\n'
+    return f'## {title}\n\n{why}: {reason_label}\n\n{fence}text\n{content}\n{fence}\n\n**{body}**\n\n{text or empty}\n'

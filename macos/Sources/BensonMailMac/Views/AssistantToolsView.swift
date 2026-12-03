@@ -177,13 +177,9 @@ struct OriginalMailView: View {
             if originalBody.isEmpty {
                 ContentUnavailableView(T("原邮件正文不可用"), systemImage: "envelope.badge.questionmark", description: Text(T("本地没有保存这封邮件的原文。AI 总结报告不能代替原文。")))
             } else {
-                ScrollView {
-                    Text(showRawHTML ? originalBody : HTMLEmailText.readable(originalBody))
-                        .font(showRawHTML ? .system(.caption, design: .monospaced) : .body)
-                        .lineSpacing(5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled).padding(.vertical, 4)
-                }.accessibilityIdentifier("original-mail-body")
+                MarkdownReportView(text: originalBody,
+                                   mode: showRawHTML ? "plain" : HTMLEmailText.looksLikeHTML(originalBody) ? "email-html" : "markdown")
+                    .accessibilityIdentifier("original-mail-body")
             }
         }.padding(22).frame(minWidth: 700, idealWidth: 850, minHeight: 520)
     }

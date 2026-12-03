@@ -165,11 +165,8 @@ struct ContentView: View {
                             // A split pane must have a stable, concrete root. A transparent
                             // Group exposes the Markdown loading/content branches to NSSplitView.
                             VStack(spacing: 0) {
-                                if selected.url.pathExtension.lowercased() == "md" { MarkdownReportView(text: store.reportText) }
-                                else { ScrollView {
-                                    Text(store.reportText).font(.system(size: 14)).lineSpacing(6)
-                                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                                } }
+                                MarkdownReportView(text: store.reportText,
+                                                   mode: selected.url.pathExtension.lowercased() == "md" ? "markdown" : "plain")
                             }.frame(minHeight: 100, maxHeight: .infinity)
                             ReportConversationView(conversation: store.reportConversation, path: selected.id,
                                                   enterToSend: store.settings.chat_enter_to_send)
