@@ -136,6 +136,24 @@ struct MailUpdate: Equatable {
             do {
                 let root = downloadRoot.appendingPathComponent(update.version + "-" + String(update.sha256.prefix(16)))
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                await Task.detached { [downloadRoot, version = update.version] in
+                    let fm = FileManager.default
+                    let cutoff = Date().addingTimeInterval(-7 * 86400)
+                    for directory in (try? fm.contentsOfDirectory(at: downloadRoot, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? [] {
+                        let name = directory.lastPathComponent
+                        guard name.range(of: #"^[0-9]{12}-[a-fA-F0-9]{16}$"#, options: .regularExpression) != nil,
+                              String(name.prefix(12)) < version,
+                              let flags = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                              flags.isDirectory == true, flags.isSymbolicLink == false else { continue }
+                        for filename in ["update.dmg", "update.dmg.part"] {
+                            let file = directory.appendingPathComponent(filename)
+                            guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
+                                  values.isRegularFile == true, values.isSymbolicLink == false,
+                                  let modified = values.contentModificationDate, modified < cutoff else { continue }
+                            try? fm.removeItem(at: file)
+                        }
+                    }
+                }.value
                 workspace = root
                 let image = root.appendingPathComponent("update.dmg")
                 if FileManager.default.fileExists(atPath: image.path), (try? UpdateTransfer.verify(image, sha256: update.sha256, size: update.size)) != nil {

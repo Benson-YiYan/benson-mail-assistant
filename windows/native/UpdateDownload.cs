@@ -90,6 +90,7 @@ sealed class UpdateDownload : IDisposable
                 throw new InvalidDataException("Invalid update version or SHA256.");
             if (release.Size is <= 0 or > MaximumBytes) throw new InvalidDataException("Invalid update size.");
             Directory.CreateDirectory(cache);
+            PruneOldPackages(release.Version);
             var sources = await OrderedSources(release, progress, cancellation).ConfigureAwait(false);
             for (var index = 0; index < sources.Count; index++) {
                 cancellation.ThrowIfCancellationRequested();
@@ -104,6 +105,23 @@ sealed class UpdateDownload : IDisposable
         }
         finally { gate.Release(); }
     }
+    void PruneOldPackages(string version)
+    {
+        var cutoff = DateTime.UtcNow.AddDays(-7);
+        try {
+            foreach (var path in Directory.EnumerateFiles(cache)) {
+                var name = Path.GetFileName(path);
+                var match = System.Text.RegularExpressions.Regex.Match(name,
+                    @"\A(?:BensonMail-Setup-(?<version>[0-9]{12})-[A-Fa-f0-9]{64}\.exe|update-(?<version>[0-9]{12})-[A-Fa-f0-9]{64}-[A-Fa-f0-9]{16}\.part)\z");
+                if (!match.Success || string.CompareOrdinal(match.Groups["version"].Value, version) >= 0) continue;
+                try {
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0 && File.GetLastWriteTimeUtc(path) < cutoff)
+                        File.Delete(path);
+                } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
     string PartialPath(UpdateRelease release, Uri url)
     {
         // Separate each mirror so bytes from independent sources are never mixed.

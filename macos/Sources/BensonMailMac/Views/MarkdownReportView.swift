@@ -185,7 +185,24 @@ struct NativeMarkdownView: NSViewRepresentable {
                     _ = try await view.callAsyncJavaScript("""
                 const y = window.scrollY;
                 const follow = y + window.innerHeight >= document.documentElement.scrollHeight - 30;
-                document.body.innerHTML = body;
+                const template = document.createElement("template");
+                template.innerHTML = body;
+                let existing = document.body.firstChild;
+                let next = template.content.firstChild;
+                while (existing && next && existing.isEqualNode(next)) {
+                    existing = existing.nextSibling;
+                    next = next.nextSibling;
+                }
+                while (existing) {
+                    const remaining = existing.nextSibling;
+                    existing.remove();
+                    existing = remaining;
+                }
+                while (next) {
+                    const remaining = next.nextSibling;
+                    document.body.append(next);
+                    next = remaining;
+                }
                 window.scrollTo(0, follow ? document.documentElement.scrollHeight : y);
                 """, arguments: ["body": body], in: nil, contentWorld: .defaultClient)
                 } catch {

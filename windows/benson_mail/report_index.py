@@ -23,7 +23,7 @@ def report_paths(directory, suffixes=('.txt', '.md')):
                 found.append(path)
     return found
 
-def report_entry(path, home=None):
+def report_entry(path, home=None, *, include_search=True):
     path=Path(path)
     try:
         metadata=read_metadata(home, path) if home is not None else json.loads(path.with_suffix('.mail.json').read_text(encoding='utf-8'))
@@ -40,8 +40,6 @@ def report_entry(path, home=None):
         received=datetime.fromisoformat(metadata['received']).astimezone(BEIJING)
         day=received.strftime('%Y-%m-%d'); timestamp=received.strftime('%Y-%m-%d %H:%M')
     except (KeyError,ValueError,TypeError): pass
-    try: text=path.read_text(encoding='utf-8')
-    except (OSError,UnicodeError): text=''
     attachments=metadata.get('attachments')
     sender=metadata.get('sender','') or (path.parent.name[5:] if path.parent.name.startswith('From ') else '')
     # Account is explicit in new metadata; older nested reports can recover it
@@ -52,7 +50,11 @@ def report_entry(path, home=None):
     sender_email=parseaddr(str(sender))[1].strip().casefold()
     if not sender_email and path.parent.name.startswith('From '):
         sender_email=path.parent.name[5:]
-    searchable='\n'.join([title,sender,metadata.get('body',''),text]+[a.get('name','') for a in (attachments or [])]).casefold()
+    searchable = ''
+    if include_search:
+        try: text=path.read_text(encoding='utf-8')
+        except (OSError,UnicodeError): text=''
+        searchable='\n'.join([title,sender,metadata.get('body',''),text]+[a.get('name','') for a in (attachments or [])]).casefold()
     return dict(path=path,title=title,sender=sender,day=day,time=timestamp,account=account,sender_email=sender_email,
                 attachments=None if attachments is None else bool(attachments),original_available=original_available,
                 searchable=searchable)

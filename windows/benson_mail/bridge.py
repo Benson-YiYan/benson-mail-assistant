@@ -591,6 +591,8 @@ class Controller:
                     service.request_check()
             return '已请求立即检查。'
         if name == 'reports':
+            query = data.get('query', '')
+            needs_search = bool(query.strip())
             output = self.config.get('output_dir')
             paths = sorted(report_paths(output), key=lambda p: p.stat().st_mtime,
                            reverse=True) if output else []
@@ -608,18 +610,18 @@ class Controller:
             for path in paths:
                 signature = (stamp(path), stamp(metadata_path(self.root, path)), stamp(path.with_suffix('.mail.json')))
                 cached = self.report_entry_cache.get(path)
-                if cached is not None and cached[0] == signature:
+                if cached is not None and cached[0] == signature and (cached[2] or not needs_search):
                     entry = cached[1]
                 else:
-                    entry = report_entry(path, self.root)
+                    entry = report_entry(path, self.root, include_search=needs_search)
                     # Bound retained search text; large mailboxes still work without caching every report.
                     previous = self.report_entry_cache.pop(path, None)
                     if previous is not None: cached_bytes -= len(previous[1].get('searchable', '')) * 4
                     cost = len(entry.get('searchable', '')) * 4
                     if len(self.report_entry_cache) < 500 and cached_bytes + cost <= 32 * 1024 * 1024:
-                        self.report_entry_cache[path] = (signature, entry)
+                        self.report_entry_cache[path] = (signature, entry, needs_search)
                         cached_bytes += cost
-                if matches(entry, data.get('query', ''), data.get('sender', ''),
+                if matches(entry, query, data.get('sender', ''),
                            data.get('start', ''), data.get('end', ''), data.get('attachments', '全部')):
                     entries.append({k: str(v) if isinstance(v, Path) else v for k, v in entry.items()
                                     if k != 'searchable'})

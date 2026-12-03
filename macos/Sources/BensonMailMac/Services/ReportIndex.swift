@@ -13,6 +13,9 @@ enum ReportIndex {
         let root = directory.resolvingSymlinksInPath()
         let files = fm.enumerator(at: root, includingPropertiesForKeys: Array(keys),
                                   options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        let fractionalDate = ISO8601DateFormatter()
+        fractionalDate.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let wholeDate = ISO8601DateFormatter()
         var found: [Report] = []
         while let file = files?.nextObject() as? URL {
                 let attributes = try? file.resourceValues(forKeys: keys)
@@ -51,9 +54,16 @@ enum ReportIndex {
                         }
                     }
                 }
-                let savedURL = metadataURL.deletingLastPathComponent().appendingPathComponent("saved.json")
-                let saved = (try? Data(contentsOf: savedURL)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-                let belongsToReport = metadataURL == internalMetadata || metadataURL == sidecar || ((saved?["saved"] as? String).map { $0 == file.path } ?? true)
+                let belongsToReport: Bool
+                if metadataURL == internalMetadata || metadataURL == sidecar || !safeUID {
+                    belongsToReport = true
+                } else {
+                    let savedURL = metadataURL.deletingLastPathComponent().appendingPathComponent("saved.json")
+                    let saved = (try? Data(contentsOf: savedURL)).flatMap {
+                        try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+                    }
+                    belongsToReport = (saved?["saved"] as? String).map { $0 == file.path } ?? true
+                }
                 let metadataModified = belongsToReport ? (try? metadataURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) : nil
                 if let previous, previous.modified == modified, previous.metadataModified == metadataModified { found.append(previous); continue }
                 var report = Report(url: file, modified: modified)
@@ -68,9 +78,7 @@ enum ReportIndex {
                     report.mailboxAccount = metadata["mailbox_account"] as? String ?? report.mailboxAccount
                     report.subject = metadata["subject"] as? String ?? ""
                     if let stamp = (metadata["received_at"] ?? metadata["received"]) as? String {
-                        let formatter = ISO8601DateFormatter()
-                        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                        report.receivedAt = formatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+                        report.receivedAt = fractionalDate.date(from: stamp) ?? wholeDate.date(from: stamp)
                     }
                     let bodies = metadata["bodies"] as? [[String: Any]] ?? []
                     report.body = bodies.compactMap { $0["text"] as? String }.joined(separator: "\n")
