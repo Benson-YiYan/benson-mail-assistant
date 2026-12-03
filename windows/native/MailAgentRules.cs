@@ -236,7 +236,7 @@ sealed partial class MainWindow
         }
         static Button IconButton(Symbol symbol, string label)
         {
-            var button = new Button { Content = new SymbolIcon(symbol), MinWidth = 34, MinHeight = 32, Padding = new Thickness(6) };
+            var button = new Button { Content = ButtonLabel(symbol, label), MinWidth = 34, MinHeight = 32, Padding = new Thickness(6) };
             ToolTipService.SetToolTip(button, label);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
             return button;
@@ -276,8 +276,10 @@ sealed partial class MainWindow
             IsChecked = JsonText(rule, "action") == "reply" && value.Text.Length == 0 };
         var up = IconButton(Symbol.Up, AT("上移", "Move up", "Subir"));
         var down = IconButton(Symbol.Up, AT("下移", "Move down", "Bajar"));
-        down.Content = new SymbolIcon(Symbol.Up) { RenderTransform = new Microsoft.UI.Xaml.Media.RotateTransform { Angle = 180 },
-            RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5) };
+        if (down.Content is StackPanel downLabel && downLabel.Children[0] is SymbolIcon downIcon) {
+            downIcon.RenderTransform = new Microsoft.UI.Xaml.Media.RotateTransform { Angle = 180 };
+            downIcon.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        }
         var delete = IconButton(Symbol.Delete, AT("删除", "Delete", "Eliminar"));
         var header = new Grid { ColumnSpacing = 8 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

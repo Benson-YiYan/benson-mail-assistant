@@ -545,12 +545,15 @@ sealed partial class MainWindow : Window
     void SelectWorkspacePage(int page) => navigation.SelectedItem = navigation.Items.OfType<ListViewItem>()
         .First(item => item.Tag is int index && index == page);
 
+    static StackPanel ButtonLabel(Symbol icon, string text) => Row(
+        new SymbolIcon(icon) { Width = 16, Height = 16 },
+        new TextBlock { Text = text, FontFamily = MailTypography.Font, VerticalAlignment = VerticalAlignment.Center });
+
     void RefreshServiceButtons()
     {
         void Label(Button button, Symbol icon, string text)
         {
-            if (button.Content is SymbolIcon existing) existing.Symbol = icon;
-            else button.Content = new SymbolIcon(icon);
+            button.Content = ButtonLabel(icon, text);
             ToolTipService.SetToolTip(button, text);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
         }
@@ -622,9 +625,9 @@ sealed partial class MainWindow : Window
         service.Children.Add(serviceText);
         foreach (var button in new[] { toggle, notificationToggle, check }) {
             Secondary(button);
-            button.Width = 42;
+            button.MinWidth = 42;
             button.Height = 34;
-            button.Padding = new Thickness(0);
+            button.Padding = new Thickness(10, 4, 10, 4);
             button.HorizontalContentAlignment = HorizontalAlignment.Center;
         }
         RefreshServiceButtons();
@@ -2784,6 +2787,9 @@ sealed partial class MainWindow : Window
             SelectWorkspacePage(4);
             await Task.Delay(400);
             layout.UpdateLayout();
+            foreach (var serviceButton in new[] { toggle, notificationToggle, check })
+                Check(serviceButton.Content is StackPanel label && label.Children.OfType<TextBlock>().Any(text => !string.IsNullOrWhiteSpace(text.Text)) &&
+                    double.IsNaN(serviceButton.Width), "Service action keeps a visible label and automatic width");
             Check(mailAgentPage.Visibility == Visibility.Visible && mailAgentPage.ColumnDefinitions.Count == 2 &&
                 agentConversation.ActualWidth >= 150 && agentScroll.ActualWidth > 300,
                 "MailAgent renders as a conversation list beside the persisted chat pane");

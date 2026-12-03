@@ -117,7 +117,7 @@ sealed partial class MainWindow
     Button AgentIconButton(Symbol symbol, string label, Func<Task> action)
     {
         var button = AgentButton(label, action);
-        button.Content = new SymbolIcon(symbol);
+        button.Content = ButtonLabel(symbol, label);
         button.MinWidth = 36;
         button.MinHeight = 36;
         button.Padding = new Thickness(8);
@@ -205,6 +205,7 @@ sealed partial class MainWindow
         Button IconButton(Symbol symbol, string zh, string en, string es, Func<Task> action) {
             var button = AgentIconButton(symbol, AT(zh, en, es), action);
             Label(value => {
+                button.Content = ButtonLabel(symbol, value);
                 ToolTipService.SetToolTip(button, value);
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, value);
             }, zh, en, es);
@@ -238,13 +239,17 @@ sealed partial class MainWindow
         Label(value => chatsHeading.Text = value, "对话", "Chats", "Conversaciones");
         conversationHeader.Children.Add(chatsHeading);
         var conversationCommands = Row(
-            IconButton(Symbol.Refresh, "加载对话", "Load chats", "Cargar conversaciones", RefreshAgent),
+            IconButton(Symbol.Refresh, "刷新", "Refresh", "Actualizar", RefreshAgent),
             IconButton(Symbol.Add, "新建对话", "New conversation", "Nueva conversación", async () => {
                 agentId = JsonText(await AgentCall("create"), "id");
                 await RefreshAgent();
             }));
+        conversationCommands.Orientation = Orientation.Vertical;
         conversationCommands.Spacing = 6;
-        Grid.SetColumn(conversationCommands, 1);
+        conversationHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        conversationHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(conversationCommands, 1);
+        Grid.SetColumnSpan(conversationCommands, 2);
         conversationHeader.Children.Add(conversationCommands);
         conversationPane.Children.Add(conversationHeader);
         Grid.SetRow(agentConversation, 1);
@@ -275,9 +280,10 @@ sealed partial class MainWindow
             Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         Label(value => send.Content = value, "发送", "Send", "Enviar");
         send.Click += async (_, _) => await AgentUi(SendAgentMessage);
-        var add = new Button { Content = new SymbolIcon(Symbol.Add), MinWidth = 36, MinHeight = 36,
+        var add = new Button { Content = ButtonLabel(Symbol.Add, AT("添加", "Add", "Añadir")), MinWidth = 36, MinHeight = 36,
             Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
         Label(value => {
+            add.Content = ButtonLabel(Symbol.Add, AT("添加", "Add", "Añadir"));
             ToolTipService.SetToolTip(add, value);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add, value);
         }, "添加引用和选项", "Add references and options", "Añadir referencias y opciones");
