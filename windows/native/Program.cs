@@ -318,7 +318,11 @@ sealed partial class MainWindow : Window
     const int MaximumMultiSummarySelection = 100;
     Button multiSummaryButton = null!;
     DropDownButton reportBatchButton = null!;
-    Button finishReportBatch = null!;
+    Button finishReportBatch = null!, selectAllReports = null!;
+    readonly Dictionary<string, CheckBox> batchReportChecks = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> untrashableBatchPaths = new(StringComparer.OrdinalIgnoreCase);
+    int untrashableSelectedCount;
+    bool changingBatchChecks;
     MenuFlyoutItem batchDeleteReport = null!, batchTrashOriginal = null!;
     readonly HashSet<string> batchReportPaths = new(StringComparer.OrdinalIgnoreCase);
     bool reportBatchMode, reportBatchBusy;
@@ -863,6 +867,21 @@ sealed partial class MainWindow : Window
         batchMenu.Items.Add(batchDeleteReport);
         batchMenu.Items.Add(batchTrashOriginal);
         reportBatchButton.Flyout = batchMenu;
+        selectAllReports = Action(AT("全选", "Select all", "Seleccionar todo"), () => {
+            var select = batchReportPaths.Count != batchReportChecks.Count;
+            changingBatchChecks = true;
+            try {
+                batchReportPaths.Clear();
+                untrashableSelectedCount = 0;
+                foreach (var pair in batchReportChecks) {
+                    pair.Value.IsChecked = select;
+                    if (select) batchReportPaths.Add(pair.Key);
+                }
+                if (select) untrashableSelectedCount = untrashableBatchPaths.Count;
+            } finally { changingBatchChecks = false; }
+            UpdateReportBatchToolbar();
+            return Task.CompletedTask;
+        });
         finishReportBatch = Action(AT("完成", "Done", "Listo"), () => {
             if (!reportBatchBusy) {
                 reportBatchMode = false;
@@ -871,7 +890,7 @@ sealed partial class MainWindow : Window
             }
             return Task.CompletedTask;
         });
-        reportBrowser.Children.Add(Stack(Row(reportTree, multiSummaryButton, reportBatchButton, finishReportBatch), reportPathScroll, reportFolderHeader));
+        reportBrowser.Children.Add(Stack(Row(reportTree, multiSummaryButton, selectAllReports, reportBatchButton, finishReportBatch), reportPathScroll, reportFolderHeader));
         Grid.SetRow(reports, 1); reportBrowser.Children.Add(reports);
         Grid.SetRow(reportFolderScroll, 1); reportBrowser.Children.Add(reportFolderScroll);
         reading.Children.Add(Card(reportBrowser, 6));
@@ -893,7 +912,7 @@ sealed partial class MainWindow : Window
         ScrollViewer.SetVerticalScrollBarVisibility(preview, ScrollBarVisibility.Auto);
         reports.SelectionChanged += async (_, _) => await Guard(async () =>
         {
-            if (relabelingReportRows) return;
+            if (relabelingReportRows || reportBatchMode) return;
             var generation = ++previewGeneration;
             preview.Text = "";
             ResetConversation();
@@ -1621,6 +1640,9 @@ sealed partial class MainWindow : Window
         var multiSummaryBranch = reportTreePath.Count > 0 && reportTreePath[0] == MultiSummaryTreeKey;
         var folderDepth = multiSummaryBranch ? 2 : reportGrouping.Length;
         var showingFolders = tree && reportTreePath.Count < folderDepth;
+        batchReportChecks.Clear();
+        untrashableBatchPaths.Clear();
+        untrashableSelectedCount = 0;
         reports.Items.Clear();
         reportFolderRows.Children.Clear();
         reports.Visibility = showingFolders ? Visibility.Collapsed : Visibility.Visible;
@@ -1680,7 +1702,12 @@ sealed partial class MainWindow : Window
         }
         var visible = shown.ToArray();
         batchReportPaths.IntersectWith(visible.Select(report => report.path));
-        UpdateReportBatchToolbar();
+        foreach (var report in visible) {
+            if (!CanTrashOriginal(report)) {
+                untrashableBatchPaths.Add(report.path);
+                if (batchReportPaths.Contains(report.path)) untrashableSelectedCount++;
+            }
+        }
         foreach (var report in visible) {
             var lines = Stack(new TextBlock { FontFamily = MailTypography.Font, Text = report.title, FontSize = 15,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
@@ -1694,14 +1721,24 @@ sealed partial class MainWindow : Window
                 var check = new CheckBox { Content = lines, IsChecked = batchReportPaths.Contains(report.path),
                     IsEnabled = !reportBatchBusy, HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
-                check.Checked += (_, _) => { batchReportPaths.Add(report.path); UpdateReportBatchToolbar(); };
-                check.Unchecked += (_, _) => { batchReportPaths.Remove(report.path); UpdateReportBatchToolbar(); };
+                batchReportChecks[report.path] = check;
+                check.Checked += (_, _) => {
+                    if (changingBatchChecks) return;
+                    if (batchReportPaths.Add(report.path) && untrashableBatchPaths.Contains(report.path)) untrashableSelectedCount++;
+                    UpdateReportBatchToolbar();
+                };
+                check.Unchecked += (_, _) => {
+                    if (changingBatchChecks) return;
+                    if (batchReportPaths.Remove(report.path) && untrashableBatchPaths.Contains(report.path)) untrashableSelectedCount--;
+                    UpdateReportBatchToolbar();
+                };
                 item.Content = check;
             }
             item.ContextFlyout = ReportActionsMenu(report);
             reports.Items.Add(item);
             if (report.path == selected) reports.SelectedItem = item;
         }
+        UpdateReportBatchToolbar();
     }
     string DeleteReportLabel => AT("删除报告", "Delete report", "Eliminar informe");
     string TrashOriginalLabel => AT("移到邮箱垃圾箱", "Move to mailbox Trash", "Mover a la papelera del buzón");
@@ -1710,11 +1747,14 @@ sealed partial class MainWindow : Window
     void UpdateReportBatchToolbar()
     {
         multiSummaryButton.Visibility = reportBatchMode ? Visibility.Collapsed : Visibility.Visible;
-        reportBatchButton.Visibility = finishReportBatch.Visibility = reportBatchMode ? Visibility.Visible : Visibility.Collapsed;
+        selectAllReports.Visibility = reportBatchButton.Visibility = finishReportBatch.Visibility = reportBatchMode ? Visibility.Visible : Visibility.Collapsed;
         reportBatchButton.IsEnabled = batchReportPaths.Count > 0 && !reportBatchBusy;
         finishReportBatch.IsEnabled = !reportBatchBusy;
+        selectAllReports.IsEnabled = !reportBatchBusy && batchReportChecks.Count > 0;
+        selectAllReports.Content = batchReportChecks.Count > 0 && batchReportPaths.Count == batchReportChecks.Count
+            ? AT("取消全选", "Deselect all", "Deseleccionar todo") : AT("全选", "Select all", "Seleccionar todo");
         batchTrashOriginal.IsEnabled = batchReportPaths.Count > 0 &&
-            !reportRows.Any(report => batchReportPaths.Contains(report.path) && !CanTrashOriginal(report));
+            untrashableSelectedCount == 0;
     }
 
     async Task ExecuteReportBatch(bool original)

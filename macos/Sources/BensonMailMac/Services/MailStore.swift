@@ -17,7 +17,7 @@ final class MailStore: ObservableObject {
     @Published var workspacePage: WorkspacePage = .reports
     @Published var settings = MailSettings()
     @Published var status = ServiceStatus()
-    @Published var reports: [Report] = []
+    @Published var reports: [Report] = [] { didSet { filteredReportCache = nil } }
     @Published var selected: Report?
     @Published var reportText = ""
     @Published var problem: String?
@@ -39,10 +39,10 @@ final class MailStore: ObservableObject {
     private var requestTime: Date?
     @Published var loginEnabled = false
     @Published var alive = false
-    @Published var filter = ReportFilter()
-    @Published var dateFilterEnabled = false
-    @Published var fromDate = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-    @Published var toDate = Date()
+    @Published var filter = ReportFilter() { didSet { filteredReportCache = nil } }
+    @Published var dateFilterEnabled = false { didSet { filteredReportCache = nil } }
+    @Published var fromDate = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date() { didSet { filteredReportCache = nil } }
+    @Published var toDate = Date() { didSet { filteredReportCache = nil } }
     private var timer: Timer?
     private enum PollStamp: Equatable {
         case missing
@@ -60,12 +60,16 @@ final class MailStore: ObservableObject {
     var data: URL { base.appendingPathComponent("mail_watch") }
     var output: URL { URL(fileURLWithPath: settings.output_dir) }
     var loginURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/com.benson.mail-ui.plist") }
+    private var filteredReportCache: [Report]?
     var filteredReports: [Report] {
+        if let cached = filteredReportCache { return cached }
         var value = filter
         if dateFilterEnabled {
             value.fromDay = dayString(fromDate); value.toDay = dayString(toDate)
         }
-        return reports.filter { value.matches($0) }
+        let result = reports.filter { value.matches($0) }
+        filteredReportCache = result
+        return result
     }
     var senders: [String] { Array(Set(reports.map(\.sender).filter { !$0.isEmpty })).sorted() }
     private static let dayFormatter: DateFormatter = {

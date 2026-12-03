@@ -33,6 +33,13 @@ struct ReportBrowserView: View {
                 Text(T("邮件报告")).font(.headline)
                 Spacer()
                 if batchMode {
+                    Button(selectedReportIDs.count == visible.count && !visible.isEmpty
+                           ? MA("取消全选", "Deselect all", "Deseleccionar todo")
+                           : MA("全选", "Select all", "Seleccionar todo")) {
+                        if selectedReportIDs.count == visible.count { selectedReportIDs.removeAll() }
+                        else { selectedReportIDs = Set(visible.map(\.id)) }
+                    }.disabled(visible.isEmpty || tools.busy)
+
                     Menu(MA("批量操作", "Batch actions", "Acciones en lote")) {
                         Button(deleteLabel, role: .destructive) { performBatch(original: false) }
                         Button(trashLabel, role: .destructive) { performBatch(original: true) }
@@ -99,7 +106,7 @@ struct ReportBrowserView: View {
                 }.listStyle(.sidebar)
             } else {
                 List(selection: Binding(get: { store.selected?.id }, set: { id in
-                    if let report = visible.first(where: { $0.id == id }) { store.select(report) }
+                    if !batchMode, let report = visible.first(where: { $0.id == id }) { store.select(report) }
                 })) {
                     ForEach(visible) { report in
                         Group {
