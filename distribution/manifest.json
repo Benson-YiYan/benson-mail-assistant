@@ -2,32 +2,32 @@
   "schema_version": 1,
   "platforms": {
     "windows-x64": {
-      "version": "202612021853",
-      "sha256": "5bf75ab427cbe3ee0cd4046d101c5c73089d64e51c72fa3f8ab3873a6a18ff19",
-      "size": 28869942,
+      "version": "202612031133",
+      "sha256": "f54667294c25d52bb795a1e235ae736c44afdc64c6109c78a0c63d9e576b1591",
+      "size": 26193187,
       "notes": {
-        "zh": "Windows 界面与 Mac 对齐，首次配置可设置 AI，保存设置会自动暂停并恢复监听；安装器下载依赖时显示真实进度并允许取消。",
-        "en": "Windows now matches the Mac interface, configures AI during first-run setup, pauses and resumes monitoring while settings save, and shows real dependency-download progress with cancellation.",
-        "es": "Windows ya coincide con la interfaz de Mac, permite configurar la IA en el primer inicio, pausa y reanuda la supervisión al guardar y muestra el progreso real de las dependencias con cancelación."
+        "zh": "支持可点击链接和来信规则自定义回复，改善 Gmail 和 Outlook 登录诊断。",
+        "en": "Clickable links, custom automatic replies, and improved Gmail and Outlook sign-in diagnostics.",
+        "es": "Enlaces clicables, respuestas automáticas personalizadas y mejores diagnósticos de acceso para Gmail y Outlook."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261202/BensonMail-Windows-x64-Setup-202612021853.exe"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203/BensonMail-Windows-x64-Setup-202612031133.exe"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261202/BensonMail-Windows-x64-Setup-202612021853.exe"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203/BensonMail-Windows-x64-Setup-202612031133.exe"
     },
     "macos-arm64": {
-      "version": "202612021847",
-      "sha256": "7127fdf8b2988140108cc4609c56aa67caf9c76604975b7357e1cfa1767db201",
-      "size": 33916862,
+      "version": "202612031136",
+      "sha256": "f278505223800388ab6dc0d4c6b04be4b736e540dbf0a049541ba885f8bfd692",
+      "size": 35175103,
       "notes": {
-        "zh": "恢复主要按钮文字，HTML 邮件原文默认显示可读正文并可切换原始 HTML，增强侧栏点击范围和首次 AI 配置。",
-        "en": "Restores action-button labels, shows readable text for HTML email originals with a raw-HTML toggle, improves sidebar hit areas, and enhances first-run AI setup.",
-        "es": "Restaura las etiquetas de los botones, muestra texto legible en correos HTML con opción de ver el HTML original, mejora el área de la barra lateral y la configuración inicial de IA."
+        "zh": "支持可点击链接和来信规则自定义回复，改善 Gmail 和 Outlook 登录诊断。 Mac 新增一键测试及钥匙串授权。",
+        "en": "Clickable links, custom automatic replies, and improved Gmail and Outlook sign-in diagnostics. Mac adds batch mailbox testing and Keychain authorization.",
+        "es": "Enlaces clicables, respuestas automáticas personalizadas y mejores diagnósticos de acceso para Gmail y Outlook. Mac añade prueba de buzones y autorización del llavero."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261202/BensonMail-Mac-AppleSilicon-202612021847.dmg"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203/BensonMail-Mac-AppleSilicon-202612031136.dmg"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261202/BensonMail-Mac-AppleSilicon-202612021847.dmg"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203/BensonMail-Mac-AppleSilicon-202612031136.dmg"
     },
     "macos-x86_64": {
       "version": "202611271357",
