@@ -35,6 +35,8 @@ final class MailStore: ObservableObject {
         var result: String?
     }
     @Published private(set) var mailboxTestRows: [MailboxTestRow] = []
+    private var requestedAfterCheck: String?
+    private var requestTime: Date?
     @Published var loginEnabled = false
     @Published var alive = false
     @Published var filter = ReportFilter()
