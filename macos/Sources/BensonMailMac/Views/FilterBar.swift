@@ -6,15 +6,11 @@ struct FilterBar: View {
     @ObservedObject private var language = AppLanguage.shared
     @ObservedObject var store: MailStore
     @FilterState private var expanded = false
+    @FilterState private var searchReset = UUID()
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(T("搜索正文、发件人、附件名或主题"), text: $store.filter.query)
-                    .textFieldStyle(.roundedBorder).accessibilityLabel(T("搜索邮件"))
-                if !store.filter.query.isEmpty {
-                    Button(T("清除搜索"), systemImage: "xmark.circle") { store.filter.query = "" }.labelStyle(.iconOnly)
-                }
+                ReportSearchField(appliedQuery: $store.filter.query).id(searchReset)
                 Button(T("筛选"), systemImage: "line.3.horizontal.decrease.circle") { expanded.toggle() }
                 Text(T("\(store.filteredReports.count) / \(store.reports.count) 封")).font(.caption).foregroundStyle(.secondary)
             }
@@ -31,7 +27,7 @@ struct FilterBar: View {
                     ForEach(AttachmentFilter.allCases) { value in Text(T(value.rawValue)).tag(value) }
                 }.frame(width: 170)
                 Spacer()
-                Button(T("重置筛选")) { store.resetFilters() }
+                Button(T("重置筛选")) { store.resetFilters(); searchReset = UUID() }
             }
             HStack(spacing: 10) {
                 Toggle(T("收到日期"), isOn: $store.dateFilterEnabled).toggleStyle(.checkbox)
@@ -55,5 +51,35 @@ struct FilterBar: View {
         .onChange(of: store.dateFilterEnabled) { _, _ in store.reconcileSelection() }
         .onChange(of: store.fromDate) { _, _ in store.reconcileSelection() }
         .onChange(of: store.toDate) { _, _ in store.reconcileSelection() }
+    }
+}
+
+
+private struct ReportSearchField: View {
+    @Binding var appliedQuery: String
+    @FilterState private var draft = ""
+
+    var body: some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(T("搜索正文、发件人、附件名或主题"), text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(T("搜索邮件"))
+                .onSubmit(submit)
+            Button(MA("搜索", "Search", "Buscar"), action: submit)
+                .accessibilityIdentifier("report-search")
+            if !draft.isEmpty || !appliedQuery.isEmpty {
+                Button(T("清除搜索"), systemImage: "xmark.circle") {
+                    draft = ""; submit()
+                }.labelStyle(.iconOnly)
+            }
+        }
+        .onAppear { draft = appliedQuery }
+        .onChange(of: appliedQuery) { _, query in draft = query }
+    }
+
+    private func submit() {
+        draft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        appliedQuery = draft
     }
 }

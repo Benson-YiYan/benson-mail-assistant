@@ -1113,6 +1113,21 @@ def _error_for_report_original(chat, config):
 def _dispatch(root, request, controller=None):
     action = request.get('action') or request.get('op')
     if action == 'reports_migrate': return migrate_reports(root, _chat()._config(root), windows=WINDOWS)
+    if action == 'batch_report_action':
+        paths = request.get('paths')
+        operation = request.get('operation')
+        if (operation not in ('delete_report', 'trash_report_original') or not isinstance(paths, list)
+                or not paths or any(not isinstance(path, str) or not path for path in paths)):
+            raise ValueError('Select reports and a valid batch operation.')
+        completed, failures = [], []
+        for path in dict.fromkeys(paths):
+            try:
+                dispatch(root, {'action': operation, 'path': path}, controller)
+                completed.append(path)
+            except Exception as error:
+                detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__
+                failures.append({'path': path, 'error': detail})
+        return {'completed': completed, 'failures': failures}
     if action in ('delete_report', 'trash_report_original'):
         from . import mail_agent as agent
         chat = _chat()

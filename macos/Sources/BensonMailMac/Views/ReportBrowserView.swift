@@ -9,6 +9,18 @@ struct ReportBrowserView: View {
     @BrowserState private var path: [String] = []
     @BrowserState private var showMultiSummary = false
     @BrowserState private var reportActionError = ""
+    @BrowserState private var batchMode = false
+    @BrowserState private var selectedReportIDs: Set<String> = []
+    @ObservedObject private var tools: AssistantTools
+
+    init(store: MailStore) {
+        self.store = store
+        self.tools = store.assistantTools
+    }
+
+    private var batchSelection: [Report] { visible.filter { selectedReportIDs.contains($0.id) } }
+    private var deleteLabel: String { MA("删除报告", "Delete report", "Eliminar informe") }
+    private var trashLabel: String { MA("移到邮箱垃圾箱", "Move to mailbox Trash", "Mover a la papelera del buzón") }
 
     private var visible: [Report] { treeEnabled ? ReportTree.reports(store.filteredReports, in: path, levels: store.reportTreeLevels) : store.filteredReports }
     private func folderLabel(_ key: String, level: Int, parent: [String] = []) -> String {
@@ -20,9 +32,21 @@ struct ReportBrowserView: View {
             HStack(spacing: 8) {
                 Text(T("邮件报告")).font(.headline)
                 Spacer()
-                Button(T("多选总结"), systemImage: "square.stack.3d.up") { showMultiSummary = true }
-                    .disabled(store.reports.allSatisfy { ReportTree.isMultiSummary($0) })
-                    .accessibilityIdentifier("multi-summary-open")
+                if batchMode {
+                    Menu(MA("批量操作", "Batch actions", "Acciones en lote")) {
+                        Button(deleteLabel, role: .destructive) { performBatch(original: false) }
+                        Button(trashLabel, role: .destructive) { performBatch(original: true) }
+                            .disabled(batchSelection.contains { ReportTree.isMultiSummary($0) || !$0.originalMessageAvailable })
+                    }
+                    .disabled(batchSelection.isEmpty || tools.busy)
+                    .accessibilityIdentifier("report-batch-menu")
+                    Button(MA("完成", "Done", "Listo")) { batchMode = false; selectedReportIDs.removeAll() }
+                        .disabled(tools.busy)
+                } else {
+                    Button(T("多选总结"), systemImage: "square.stack.3d.up") { showMultiSummary = true }
+                        .disabled(store.reports.allSatisfy { ReportTree.isMultiSummary($0) })
+                        .accessibilityIdentifier("multi-summary-open")
+                }
                 Toggle(T("报告树"), isOn: $treeEnabled).toggleStyle(.switch).controlSize(.small)
                     .accessibilityIdentifier("report-tree-toggle")
                     .help(store.reportTreeLevels.map(\.label).joined(separator: " → "))
@@ -78,18 +102,29 @@ struct ReportBrowserView: View {
                     if let report = visible.first(where: { $0.id == id }) { store.select(report) }
                 })) {
                     ForEach(visible) { report in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(report.title).lineLimit(1)
-                            if !report.sender.isEmpty { Text(report.sender).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                            Text(report.receivedLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Group {
+                            if batchMode {
+                                Toggle(isOn: Binding(get: { selectedReportIDs.contains(report.id) }, set: { selected in
+                                    if selected { selectedReportIDs.insert(report.id) }
+                                    else { selectedReportIDs.remove(report.id) }
+                                })) { reportLabel(report) }
+                                    .toggleStyle(.checkbox)
+                                    .disabled(tools.busy)
+                            } else {
+                                reportLabel(report)
+                            }
                         }.padding(.vertical, 3).tag(report.id)
                             .contextMenu {
-                                Button(MA("删除报告", "Delete report", "Eliminar informe"), role: .destructive) {
-                                    performReportAction(report, original: false)
+                                Button(MA("多选", "Select multiple", "Selección múltiple")) {
+                                    batchMode = true
+                                    selectedReportIDs.insert(report.id)
+                                }.disabled(tools.busy)
+                                if !batchMode {
+                                    Divider()
+                                    Button(deleteLabel, role: .destructive) { performReportAction(report, original: false) }
+                                    Button(trashLabel, role: .destructive) { performReportAction(report, original: true) }
+                                        .disabled(ReportTree.isMultiSummary(report))
                                 }
-                                Button(MA("移到邮箱垃圾箱", "Move to mailbox Trash", "Mover a la papelera del buzón"), role: .destructive) {
-                                    performReportAction(report, original: true)
-                                }.disabled(ReportTree.isMultiSummary(report))
                             }
                     }
                 }.listStyle(.sidebar)
@@ -102,6 +137,9 @@ struct ReportBrowserView: View {
         .onChange(of: store.reportTreeLevels) { _, levels in path = []; treeEnabled = !levels.isEmpty }
         .onChange(of: treeEnabled) { _, _ in path = [] }
         .onChange(of: store.filteredReports.map(\.id)) { _, _ in path = ReportTree.validPath(path, in: store.filteredReports, levels: store.reportTreeLevels) }
+        .onChange(of: visible.map(\.id)) { _, ids in selectedReportIDs.formIntersection(ids) }
+        .onChange(of: path) { _, _ in selectedReportIDs.removeAll() }
+        .onChange(of: treeEnabled) { _, _ in selectedReportIDs.removeAll() }
         .sheet(isPresented: $showMultiSummary) { MultiSummaryView(store: store) }
         .alert(MA("报告操作失败", "Report action failed", "Falló la acción del informe"),
                isPresented: Binding(get: { !reportActionError.isEmpty }, set: { if !$0 { reportActionError = "" } })) {
@@ -109,8 +147,43 @@ struct ReportBrowserView: View {
         } message: { Text(reportActionError) }
     }
 
+    private func reportLabel(_ report: Report) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(report.title).lineLimit(1)
+            if !report.sender.isEmpty { Text(report.sender).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            Text(report.receivedLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    private func performBatch(original: Bool) {
+        let selection = batchSelection
+        guard !tools.busy, !selection.isEmpty,
+              !original || selection.allSatisfy({ !ReportTree.isMultiSummary($0) && $0.originalMessageAvailable }) else { return }
+        let count = selection.count
+        let prompt = original
+            ? MA("将所选的 \(count) 封邮件原件移到邮箱垃圾箱？", "Move \(count) selected original emails to mailbox Trash?", "¿Mover \(count) mensajes originales a la papelera del buzón?")
+            : MA("将所选的 \(count) 份报告移到废纸篓？", "Move \(count) selected reports to Trash?", "¿Mover \(count) informes a la papelera?")
+        guard agentConfirm(prompt) else { return }
+        Task {
+            let operation = original ? "trash_report_original" : "delete_report"
+            guard let result = await tools.perform("batch_report_action", ["operation": operation, "paths": selection.map(\.id)]) else {
+                reportActionError = tools.error.isEmpty ? T("操作失败，请重试。") : tools.error
+                return
+            }
+            let completed = result["completed"] as? [String] ?? []
+            selectedReportIDs.subtract(completed)
+            if !original && !completed.isEmpty { store.scanReports() }
+            let failures = result["failures"] as? [[String: String]] ?? []
+            if !failures.isEmpty {
+                reportActionError = failures.map { failure in
+                    let title = selection.first { $0.id == failure["path"] }?.title ?? ""
+                    return title + " · " + (failure["error"] ?? "")
+                }.joined(separator: "\n")
+            }
+        }
+    }
+
     private func performReportAction(_ report: Report, original: Bool) {
-        let tools = store.assistantTools
         let prompt = original
             ? MA("将这封邮件的原件移到邮箱垃圾箱？", "Move this original email to mailbox Trash?", "¿Mover el correo original a la papelera del buzón?")
             : MA("将这份本地报告移到废纸篓？", "Move this local report to Trash?", "¿Mover este informe local a la papelera?")

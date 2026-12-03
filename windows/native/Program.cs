@@ -294,6 +294,8 @@ sealed partial class MainWindow : Window
     readonly TextBox model = new() { Header = L.T("模型名"), PlaceholderText = L.T("填写服务商提供的模型名") };
     readonly PasswordBox apiKey = new() { Header = "API Key", PlaceholderText = L.T("留空保留此地址已保存的 Key") };
     readonly TextBox interval = new() { Text = "60", Width = 130, Header = L.T("自定义间隔（秒）") };
+    string appliedReportQuery = "";
+    Button reportSearchButton = null!;
     readonly TextBox search = new() { PlaceholderText = L.T("搜索正文、发件人、附件名"), HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly TextBox sender = new() { Header = L.T("发件人"), PlaceholderText = L.T("姓名或邮箱") };
     readonly CalendarDatePicker from = new() { Header = L.T("起始日期"), PlaceholderText = L.T("不限"), MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -315,6 +317,11 @@ sealed partial class MainWindow : Window
     const int MinimumMultiSummarySelection = 2;
     const int MaximumMultiSummarySelection = 100;
     Button multiSummaryButton = null!;
+    DropDownButton reportBatchButton = null!;
+    Button finishReportBatch = null!;
+    MenuFlyoutItem batchDeleteReport = null!, batchTrashOriginal = null!;
+    readonly HashSet<string> batchReportPaths = new(StringComparer.OrdinalIgnoreCase);
+    bool reportBatchMode, reportBatchBusy;
     readonly MarkdownReportView preview = new() { VerticalAlignment = VerticalAlignment.Stretch };
     readonly Button toggle = new() { Content = L.T("开始监听"), CornerRadius = new CornerRadius(4) };
     readonly Button check = new() { Content = L.T("立即检查"), CornerRadius = new CornerRadius(4) };
@@ -783,7 +790,7 @@ sealed partial class MainWindow : Window
         filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         for (var i = 0; i < 3; i++) filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var reset = Action(L.T("重置"), async () => {
-            search.Text = sender.Text = ""; from.Date = to.Date = null; attachment.SelectedIndex = 0;
+            appliedReportQuery = search.Text = sender.Text = ""; from.Date = to.Date = null; attachment.SelectedIndex = 0;
             await Refresh();
         });
         var knownSender = KnownSenderButton();
@@ -799,14 +806,18 @@ sealed partial class MainWindow : Window
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.Children.Add(search);
+        reportSearchButton = Action(AT("搜索", "Search", "Buscar"), ApplyReportSearch);
+        Secondary(reportSearchButton);
+        Grid.SetColumn(reportSearchButton, 1); toolbar.Children.Add(reportSearchButton);
         filterButton = new Button { FontFamily = MailTypography.Font, Content = Row(new SymbolIcon(Symbol.Filter) { Width = 16 },
             new TextBlock { FontFamily = MailTypography.Font, Text = L.T("筛选") }) };
         filterButton.Click += (_, _) => reportFilters.Visibility = reportFilters.Visibility == Visibility.Visible
             ? Visibility.Collapsed : Visibility.Visible;
         Secondary(filterButton);
-        Grid.SetColumn(filterButton, 1); toolbar.Children.Add(filterButton);
-        Grid.SetColumn(reportCount, 2); toolbar.Children.Add(reportCount);
+        Grid.SetColumn(filterButton, 2); toolbar.Children.Add(filterButton);
+        Grid.SetColumn(reportCount, 3); toolbar.Children.Add(reportCount);
         multiSummaryButton = Action(L.Bootstrap("多选总结", "Summarize selected", "Resumir selección"), MultiSummary);
         reportTree.Checked += async (_, _) => {
             var selected = SelectedReport;
@@ -843,7 +854,24 @@ sealed partial class MainWindow : Window
         reportFolderHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         reportFolderHeader.Children.Add(reportTreeUp);
         Grid.SetColumn(reportCurrentFolder, 1); reportFolderHeader.Children.Add(reportCurrentFolder);
-        reportBrowser.Children.Add(Stack(Row(reportTree, multiSummaryButton), reportPathScroll, reportFolderHeader));
+        reportBatchButton = new DropDownButton { Content = AT("批量操作", "Batch actions", "Acciones en lote") };
+        batchDeleteReport = new MenuFlyoutItem { Text = DeleteReportLabel };
+        batchTrashOriginal = new MenuFlyoutItem { Text = TrashOriginalLabel };
+        batchDeleteReport.Click += async (_, _) => await Guard(() => ExecuteReportBatch(false));
+        batchTrashOriginal.Click += async (_, _) => await Guard(() => ExecuteReportBatch(true));
+        var batchMenu = new MenuFlyout();
+        batchMenu.Items.Add(batchDeleteReport);
+        batchMenu.Items.Add(batchTrashOriginal);
+        reportBatchButton.Flyout = batchMenu;
+        finishReportBatch = Action(AT("完成", "Done", "Listo"), () => {
+            if (!reportBatchBusy) {
+                reportBatchMode = false;
+                batchReportPaths.Clear();
+                RenderReportRows(SelectedReport?.path);
+            }
+            return Task.CompletedTask;
+        });
+        reportBrowser.Children.Add(Stack(Row(reportTree, multiSummaryButton, reportBatchButton, finishReportBatch), reportPathScroll, reportFolderHeader));
         Grid.SetRow(reports, 1); reportBrowser.Children.Add(reports);
         Grid.SetRow(reportFolderScroll, 1); reportBrowser.Children.Add(reportFolderScroll);
         reading.Children.Add(Card(reportBrowser, 6));
@@ -882,7 +910,11 @@ sealed partial class MainWindow : Window
         {
             if (initialized && !exitRequested) { searchTimer.Stop(); searchTimer.Start(); }
         }
-        search.TextChanged += (_, _) => QueueReportRefresh();
+        search.KeyDown += async (_, e) => {
+            if (e.Key != Windows.System.VirtualKey.Enter) return;
+            e.Handled = true;
+            await Guard(ApplyReportSearch);
+        };
         sender.TextChanged += (_, _) => QueueReportRefresh();
         from.DateChanged += (_, _) => QueueReportRefresh();
         to.DateChanged += (_, _) => QueueReportRefresh();
@@ -1528,19 +1560,25 @@ sealed partial class MainWindow : Window
             "AI 已完成，但没有返回报告路径。", "AI finished but did not return a report path.", "La IA terminó, pero no devolvió la ruta del informe."));
 
         // Reveal the new report even if the user had narrowed the report page with search or filters.
-        search.Text = sender.Text = "";
+        appliedReportQuery = search.Text = sender.Text = "";
         from.Date = to.Date = null;
         attachment.SelectedIndex = 0;
         await Refresh(summaryPath, revealTreeSelection: true);
         detail.Text = L.Bootstrap("多选总结已完成。", "Multi-email summary is complete.", "El resumen de varios correos está listo.");
     }
+    Task ApplyReportSearch()
+    {
+        appliedReportQuery = search.Text.Trim();
+        return Refresh();
+    }
+
     async Task Refresh(string? selectedOverride = null, bool revealTreeSelection = false)
     {
         if (exitRequested) return;
         searchTimer.Stop();
         var generation = ++reportGeneration;
         var selected = selectedOverride ?? SelectedReport?.path;
-        var result = await bridge.Call("reports", new { query = search.Text, sender = sender.Text,
+        var result = await bridge.Call("reports", new { query = appliedReportQuery, sender = sender.Text,
             start = from.Date?.ToString("yyyy-MM-dd") ?? "", end = to.Date?.ToString("yyyy-MM-dd") ?? "",
             attachments = attachment.SelectedIndex == 1 ? "有附件" : attachment.SelectedIndex == 2 ? "无附件" : "全部" });
         if (exitRequested || generation != reportGeneration) return;
@@ -1608,6 +1646,8 @@ sealed partial class MainWindow : Window
                 // rows that actually contain the next path component.
                 shown = shown.Where(report => ReportTreeSegments(report).Count > reportTreePath.Count);
                 Func<Report, string> key = report => ReportTreeSegments(report)[reportTreePath.Count];
+                batchReportPaths.Clear();
+                UpdateReportBatchToolbar();
                 var grouped = shown.GroupBy(key).ToArray();
                 var dateFolders = grouped.Length > 0 && grouped.All(group => IsReportDateFolder(group.Key));
                 var ordered = dateFolders
@@ -1638,7 +1678,10 @@ sealed partial class MainWindow : Window
                 return;
             }
         }
-        foreach (var report in shown) {
+        var visible = shown.ToArray();
+        batchReportPaths.IntersectWith(visible.Select(report => report.path));
+        UpdateReportBatchToolbar();
+        foreach (var report in visible) {
             var lines = Stack(new TextBlock { FontFamily = MailTypography.Font, Text = report.title, FontSize = 15,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
                 new TextBlock { FontFamily = MailTypography.Font, Text = report.sender, FontSize = 12, Opacity = .7, TextTrimming = TextTrimming.CharacterEllipsis },
@@ -1647,14 +1690,86 @@ sealed partial class MainWindow : Window
             var item = new ListViewItem { Tag = report, Content = lines,
                 Padding = new Thickness(12), CornerRadius = new CornerRadius(4),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            if (reportBatchMode) {
+                var check = new CheckBox { Content = lines, IsChecked = batchReportPaths.Contains(report.path),
+                    IsEnabled = !reportBatchBusy, HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+                check.Checked += (_, _) => { batchReportPaths.Add(report.path); UpdateReportBatchToolbar(); };
+                check.Unchecked += (_, _) => { batchReportPaths.Remove(report.path); UpdateReportBatchToolbar(); };
+                item.Content = check;
+            }
             item.ContextFlyout = ReportActionsMenu(report);
             reports.Items.Add(item);
             if (report.path == selected) reports.SelectedItem = item;
         }
     }
+    string DeleteReportLabel => AT("删除报告", "Delete report", "Eliminar informe");
+    string TrashOriginalLabel => AT("移到邮箱垃圾箱", "Move to mailbox Trash", "Mover a la papelera del buzón");
+    static bool CanTrashOriginal(Report report) => report.original_available && !report.is_multi_summary;
+
+    void UpdateReportBatchToolbar()
+    {
+        multiSummaryButton.Visibility = reportBatchMode ? Visibility.Collapsed : Visibility.Visible;
+        reportBatchButton.Visibility = finishReportBatch.Visibility = reportBatchMode ? Visibility.Visible : Visibility.Collapsed;
+        reportBatchButton.IsEnabled = batchReportPaths.Count > 0 && !reportBatchBusy;
+        finishReportBatch.IsEnabled = !reportBatchBusy;
+        batchTrashOriginal.IsEnabled = batchReportPaths.Count > 0 &&
+            !reportRows.Any(report => batchReportPaths.Contains(report.path) && !CanTrashOriginal(report));
+    }
+
+    async Task ExecuteReportBatch(bool original)
+    {
+        if (reportBatchBusy) return;
+        var selected = reportRows.Where(report => batchReportPaths.Contains(report.path)).ToArray();
+        if (selected.Length == 0 || (original && selected.Any(report => !CanTrashOriginal(report)))) return;
+        reportBatchBusy = true;
+        UpdateReportBatchToolbar();
+        try {
+            var label = original ? TrashOriginalLabel : DeleteReportLabel;
+            var count = selected.Length;
+            var prompt = original
+                ? AT($"将所选的 {count} 封邮件原件移到邮箱垃圾箱？", $"Move {count} selected original emails to mailbox Trash?", $"¿Mover {count} mensajes originales a la papelera del buzón?")
+                : AT($"将所选的 {count} 份报告移到回收站？", $"Move {count} selected reports to the Recycle Bin?", $"¿Mover {count} informes a la papelera de reciclaje?");
+            if (!await AgentConfirm(label, prompt)) return;
+            var result = await bridge.Call("assistant_features", new {
+                action = "batch_report_action",
+                operation = original ? "trash_report_original" : "delete_report",
+                paths = selected.Select(report => report.path).ToArray()
+            });
+            var completed = AgentItems(result, "completed").Select(item => item.GetString() ?? "").ToArray();
+            batchReportPaths.ExceptWith(completed);
+            reportBatchBusy = false;
+            if (!original && completed.Length > 0) await Refresh();
+            else RenderReportRows(SelectedReport?.path);
+            var failures = AgentItems(result, "failures").Select(item => {
+                var name = selected.FirstOrDefault(report => string.Equals(report.path, JsonText(item, "path"), StringComparison.OrdinalIgnoreCase))?.title;
+                return name + " · " + JsonText(item, "error");
+            });
+            detail.Text = AT($"已完成 {completed.Length} 项", $"{completed.Length} completed", $"{completed.Length} completados")
+                + "\n" + string.Join("\n", failures);
+        } finally {
+            reportBatchBusy = false;
+            UpdateReportBatchToolbar();
+        }
+    }
+
     MenuFlyout ReportActionsMenu(Report report)
     {
         var menu = new MenuFlyout();
+        var selectMultiple = new MenuFlyoutItem {
+            Text = AT("多选", "Select multiple", "Selección múltiple"), IsEnabled = !reportBatchBusy
+        };
+        selectMultiple.Click += (_, _) => {
+            DispatcherQueue.TryEnqueue(() => {
+                if (exitRequested || reportBatchBusy) return;
+                reportBatchMode = true;
+                batchReportPaths.Add(report.path);
+                RenderReportRows(SelectedReport?.path);
+            });
+        };
+        menu.Items.Add(selectMultiple);
+        if (reportBatchMode) return menu;
+        menu.Items.Add(new MenuFlyoutSeparator());
         void Add(string label, string prompt, string action, bool enabled)
         {
             var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
@@ -2190,6 +2305,11 @@ sealed partial class MainWindow : Window
             "Leave blank to use the built-in prompt. Custom text is added as extra instructions and sent with the six-section report format.",
             "Déjalo en blanco para usar las instrucciones predeterminadas. El texto personalizado se agrega como requisito adicional junto con el formato de seis secciones.");
         multiSummaryButton.Content = L.Bootstrap("多选总结", "Summarize selected", "Resumir selección");
+        reportSearchButton.Content = AT("搜索", "Search", "Buscar");
+        reportBatchButton.Content = AT("批量操作", "Batch actions", "Acciones en lote");
+        finishReportBatch.Content = AT("完成", "Done", "Listo");
+        batchDeleteReport.Text = DeleteReportLabel;
+        batchTrashOriginal.Text = TrashOriginalLabel;
     }
 
     async Task ChangeLanguage(string code, bool persist = true)
@@ -2488,11 +2608,13 @@ sealed partial class MainWindow : Window
             UpdateMultiSummaryItemStates(limitList, new[] { selectedAtLimit }, MaximumMultiSummarySelection - 1);
             Check(unselectedAtLimitRow.IsEnabled && selectedAtLimitRow.IsEnabled,
                 "After deselecting one item, the UI enables another valid item");
-            search.Text = "合同.pdf"; await ReportsReady(1);
+            search.Text = "合同.pdf"; await ApplyReportSearch(); await ReportsReady(1);
             Check(reports.Items.Count == 1, "Attachment filename search");
-            search.Text = "不存在"; await ReportsReady(0);
+            search.Text = "不存在"; await ReportsReady(1);
+            Check(reports.Items.Count == 1, "Typing a search draft does not apply it");
+            await ApplyReportSearch(); await ReportsReady(0);
             Check(reports.Items.Count == 0, "Search excludes unmatched reports");
-            search.Text = ""; attachment.SelectedIndex = 2; await ReportsReady(0);
+            search.Text = ""; await ApplyReportSearch(); attachment.SelectedIndex = 2; await ReportsReady(0);
             Check(reports.Items.Count == 0, "Attachment filter");
             attachment.SelectedIndex = 0; from.Date = new DateTimeOffset(new DateTime(2026, 10, 18, 12, 0, 0)); await ReportsReady(0);
             Check(reports.Items.Count == 0, "Compact date picker filter");
