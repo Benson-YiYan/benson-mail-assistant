@@ -10,6 +10,8 @@ private struct AgentRule: Identifiable {
     var destination = ""
     var tone = ""
     var instructions = ""
+    var replyMode = "ai"
+    var replyBody = ""
     var remind = true
     var allMail = false
 
@@ -22,16 +24,21 @@ private struct AgentRule: Identifiable {
         destination = values["destination"] as? String ?? destination
         tone = values["tone"] as? String ?? tone
         instructions = values["instructions"] as? String ?? instructions
+        replyMode = values["reply_mode"] as? String ?? replyMode
+        replyBody = values["reply_body"] as? String ?? replyBody
         remind = values["remind"] as? Bool ?? remind
         allMail = action == "reply" && value.isEmpty
     }
 
     var data: [String: Any] {
         ["enabled": enabled, "field": field, "comparison": comparison, "value": action == "reply" && allMail ? "" : value,
-         "action": action, "destination": destination, "tone": tone, "instructions": instructions, "remind": remind]
+         "action": action, "destination": destination, "tone": tone, "instructions": instructions, "remind": remind,
+         "reply_mode": customReply ? "custom" : "ai", "reply_body": customReply ? replyBody : ""]
     }
+    var customReply: Bool { action == "reply" && replyMode == "custom" }
     var valid: Bool {
         (action == "reply" && allMail || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            && (!customReply || (!replyBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && replyBody.unicodeScalars.count <= 16000))
             && (!["move", "save", "attachments"].contains(action) || !destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }
@@ -117,8 +124,17 @@ struct MailAgentRulesView: View {
                 }
             }
             if rule.wrappedValue.action == "reply" {
-                TextField(MA("语气（选填）", "Tone (optional)", "Tono (opcional)"), text: rule.tone)
-                TextField(MA("回复要求（选填）", "Reply instructions (optional)", "Instrucciones (opcionales)"), text: rule.instructions)
+                Picker(MA("回复方式", "Reply mode", "Modo de respuesta"), selection: rule.replyMode) {
+                    Text(MA("AI 生成", "Generate with AI", "Generar con IA")).tag("ai")
+                    Text(MA("自定义回复", "Custom reply", "Respuesta personalizada")).tag("custom")
+                }
+                if rule.wrappedValue.customReply {
+                    TextField(MA("回复正文", "Reply body", "Cuerpo de la respuesta"),
+                              text: rule.replyBody, axis: .vertical).lineLimit(3...8)
+                } else {
+                    TextField(MA("语气（选填）", "Tone (optional)", "Tono (opcional)"), text: rule.tone)
+                    TextField(MA("回复要求（选填）", "Reply instructions (optional)", "Instrucciones (opcionales)"), text: rule.instructions)
+                }
                 Toggle(MA("自动回复前提醒", "Notify before replying automatically", "Avisar antes de responder"), isOn: rule.remind)
             } else if ["move", "save", "attachments"].contains(rule.wrappedValue.action) {
                 HStack {

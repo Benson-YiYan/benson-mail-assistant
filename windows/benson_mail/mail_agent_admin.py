@@ -24,7 +24,7 @@ SETTINGS = {
     'ui_language': 'zh', 'ai_provider': 'api', 'output_dir': '', 'autostart': False,
     'usage_rates': {}, 'mailbox_monitoring': {},
 }
-RULE_FIELDS = ('enabled', 'field', 'comparison', 'value', 'action', 'destination', 'tone', 'instructions', 'remind')
+RULE_FIELDS = ('enabled', 'field', 'comparison', 'value', 'action', 'destination', 'tone', 'instructions', 'reply_mode', 'reply_body', 'remind')
 
 
 def _login_path():

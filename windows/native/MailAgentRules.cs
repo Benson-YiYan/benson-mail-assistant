@@ -261,6 +261,15 @@ sealed partial class MainWindow
         instructions.AcceptsReturn = true;
         instructions.TextWrapping = TextWrapping.Wrap;
         instructions.MaxHeight = 90;
+        var replyMode = Choice(AT("回复方式", "Reply mode", "Modo de respuesta"), new[] { "ai", "custom" },
+            key => key == "custom" ? AT("自定义回复", "Custom reply", "Respuesta personalizada")
+                : AT("AI 生成", "Generate with AI", "Generar con IA"), JsonText(rule, "reply_mode"), 0);
+        var replyBody = Input(AT("回复正文", "Reply body", "Cuerpo de la respuesta"), JsonText(rule, "reply_body"));
+        replyBody.AcceptsReturn = true;
+        replyBody.TextWrapping = TextWrapping.Wrap;
+        replyBody.MinHeight = 76;
+        replyBody.MaxHeight = 150;
+        replyBody.MaxLength = 16000;
         var enabled = new CheckBox { Content = AT("启用", "Enabled", "Activada"), IsChecked = Flag("enabled", true) };
         var remind = new CheckBox { Content = AT("自动回复前提醒", "Notify before automatically replying", "Avisar antes de responder"), IsChecked = Flag("remind", true) };
         var all = new CheckBox { Content = AT("自动回复所有邮件", "Automatically reply to all mail", "Responder a todos los correos"),
@@ -296,12 +305,15 @@ sealed partial class MainWindow
         Grid.SetColumn(field, 1); conditions.Children.Add(field);
         Grid.SetColumn(compare, 2); conditions.Children.Add(compare);
         Grid.SetColumn(value, 3); conditions.Children.Add(value);
-        var respondent = Stack(tone, instructions, remind);
+        var respondent = Stack(replyMode, tone, instructions, replyBody, remind);
         var execution = Row(new TextBlock { Text = actionLabel, VerticalAlignment = VerticalAlignment.Center }, action);
         string ActionKey() => AgentRuleActions[action.SelectedIndex];
+        bool CustomReply() => ActionKey() == "reply" && replyMode.SelectedIndex == 1;
         void RefreshForm()
         {
             var key = ActionKey();
+            tone.Visibility = instructions.Visibility = CustomReply() ? Visibility.Collapsed : Visibility.Visible;
+            replyBody.Visibility = CustomReply() ? Visibility.Visible : Visibility.Collapsed;
             all.Visibility = respondent.Visibility = key == "reply" ? Visibility.Visible : Visibility.Collapsed;
             conditions.Visibility = key == "reply" && all.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
             target.Visibility = key is "move" or "save" or "attachments" ? Visibility.Visible : Visibility.Collapsed;
@@ -317,20 +329,23 @@ sealed partial class MainWindow
         }
         RefreshForm();
         action.SelectionChanged += (_, _) => UpdateForm();
+        replyMode.SelectionChanged += (_, _) => UpdateForm();
         all.Checked += (_, _) => UpdateForm(); all.Unchecked += (_, _) => UpdateForm();
         enabled.Checked += (_, _) => changed(); enabled.Unchecked += (_, _) => changed();
         remind.Checked += (_, _) => changed(); remind.Unchecked += (_, _) => changed();
         field.SelectionChanged += (_, _) => changed(); compare.SelectionChanged += (_, _) => changed();
-        foreach (var text in new[] { value, destination, tone, instructions }) text.TextChanged += (_, _) => changed();
+        foreach (var text in new[] { value, destination, tone, instructions, replyBody }) text.TextChanged += (_, _) => changed();
         object Data() => new {
             enabled = enabled.IsChecked == true,
             field = AgentRuleFields[field.SelectedIndex], comparison = AgentRuleComparisons[compare.SelectedIndex],
             action = ActionKey(), value = ActionKey() == "reply" && all.IsChecked == true ? "" : value.Text.Trim(),
             destination = destination.Text.Trim(), tone = tone.Text.Trim(), instructions = instructions.Text.Trim(),
+            reply_mode = CustomReply() ? "custom" : "ai", reply_body = CustomReply() ? replyBody.Text : "",
             remind = remind.IsChecked == true
         };
         bool Valid() => (conditions.Visibility == Visibility.Collapsed || !string.IsNullOrWhiteSpace(value.Text))
-            && (target.Visibility == Visibility.Collapsed || !string.IsNullOrWhiteSpace(destination.Text));
+            && (target.Visibility == Visibility.Collapsed || !string.IsNullOrWhiteSpace(destination.Text))
+            && (!CustomReply() || !string.IsNullOrWhiteSpace(replyBody.Text));
         return new RuleEditor(Card(Stack(header, execution, all, conditions, respondent, target), 10), Data, Valid, up, down, delete);
     }
 }
