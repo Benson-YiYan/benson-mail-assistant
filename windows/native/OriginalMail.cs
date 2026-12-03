@@ -54,30 +54,26 @@ sealed partial class MainWindow
     async Task ShowMailLinks()
     {
         if (SelectedReport is not Report report) return;
-        var original = await bridge.Call("read_original", new { path = report.path });
+        var result = await bridge.Call("assistant_features", new { action = "report_links", path = report.path });
         var content = Stack();
-        if (original.TryGetProperty("links", out var links) && links.ValueKind == JsonValueKind.Array) {
+        if (result.TryGetProperty("links", out var links) && links.ValueKind == JsonValueKind.Array) {
             foreach (var link in links.EnumerateArray()) {
-                var address = link.GetString();
+                var address = JsonText(link, "url");
                 if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
                     (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) continue;
-                content.Children.Add(new HyperlinkButton {
-                    Content = new TextBlock { Text = address, TextWrapping = TextWrapping.Wrap },
-                    NavigateUri = uri
-                });
+                var row = Stack(
+                    new TextBlock { Text = JsonText(link, "title", address), TextWrapping = TextWrapping.Wrap,
+                        FontFamily = MailTypography.Font, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                    new HyperlinkButton { NavigateUri = uri,
+                        Content = new TextBlock { Text = JsonText(link, "display", address), TextWrapping = TextWrapping.Wrap } }
+                );
+                row.Spacing = 4;
+                content.Children.Add(row);
             }
         }
         if (content.Children.Count == 0)
             content.Children.Add(Note(OriginalLabel("在本地保存的邮件原文中没有找到网页链接。",
                 "No web links were found in the saved email.", "No se encontraron enlaces web en el correo guardado.")));
-        else {
-            var subject = JsonText(original, "title", report.title);
-            content.Children.Insert(0, new TextBlock {
-                Text = string.IsNullOrWhiteSpace(subject) ? report.title : subject,
-                FontFamily = MailTypography.Font, FontSize = 16, TextWrapping = TextWrapping.Wrap,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
-            });
-        }
         var scroll = Scroll(content);
         scroll.MaxHeight = 420;
         await new ContentDialog { XamlRoot = layout.XamlRoot,

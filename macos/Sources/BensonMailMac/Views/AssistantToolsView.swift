@@ -190,7 +190,7 @@ struct MailLinksView: View {
     @Environment(\.openURL) private var openURL
     let tools: AssistantTools
     let report: Report
-    @ToolState private var links: [String] = []
+    @ToolState private var links: [[String: String]] = []
     @ToolState private var loading = true
     @ToolState private var error = ""
 
@@ -210,12 +210,17 @@ struct MailLinksView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(report.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        ForEach(links, id: \.self) { link in
-                            if let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
-                                Button { openURL(url) } label: {
-                                    Text(link).multilineTextAlignment(.leading)
-                                }.buttonStyle(.link)
+                        ForEach(links.indices, id: \.self) { index in
+                            let link = links[index]
+                            if let address = link["url"], let url = URL(string: address),
+                               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(link["title"] ?? address).font(.headline)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Button { openURL(url) } label: {
+                                        Text(link["display"] ?? address).multilineTextAlignment(.leading)
+                                    }.buttonStyle(.link)
+                                }
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -225,7 +230,7 @@ struct MailLinksView: View {
         .padding(22).frame(width: 620, height: 340, alignment: .topLeading)
         .task {
             if let result = await tools.perform("report_links", ["path": report.id]) {
-                links = result["links"] as? [String] ?? []
+                links = result["links"] as? [[String: String]] ?? []
             } else {
                 error = MA("无法读取邮件链接，请重试。", "Could not read email links. Try again.", "No se pudieron leer los enlaces del correo. Inténtalo de nuevo.")
             }

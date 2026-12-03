@@ -1113,14 +1113,14 @@ def _dispatch(root, request, controller=None):
         return usage_balance(root)
     if action == 'usage_rates': return usage_rates(root, request)
     if action == 'report_links':
-        from mail_links import email_links
+        from mail_links import email_link_entries
         chat = _chat()
         report = chat._report(root, request['path'], chat._config(root))
         try:
             message = read_metadata(root, report)
         except FileNotFoundError:
             message = {}
-        return {'links': email_links(message) if isinstance(message, dict) and not message.get('unavailable') else []}
+        return {'links': email_link_entries(message) if isinstance(message, dict) and not message.get('unavailable') else []}
     if action in ('sources', 'report_sources'): return report_sources(root, request['path'])
     if action in ('diagnostics', 'diagnostics_export'): return diagnostics_export(root, request.get('destination') or request.get('directory', ''))
     if action == 'history_preview': return history_preview(root, request, controller)

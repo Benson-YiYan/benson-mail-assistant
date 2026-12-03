@@ -1132,6 +1132,15 @@ def _dispatch(root, request, controller=None):
             agent._trash(root, config, {'report': str(report), 'mailbox': mailbox,
                                         'uid': str(source.get('uid') or ''), 'validity': validity}, controller)
         return {'ok': True}
+    if action == 'report_links':
+        from .mail_links import email_link_entries
+        chat = _chat()
+        report = chat._report(root, request['path'], chat._config(root))
+        try:
+            message = read_metadata(root, report)
+        except FileNotFoundError:
+            message = {}
+        return {'links': email_link_entries(message) if isinstance(message, dict) and not message.get('unavailable') else []}
     if action == 'mail_agent':
         from .mail_agent import dispatch as dispatch_mail_agent
         if controller is not None and request.get('op') == 'send':

@@ -31,7 +31,7 @@ class PageText(HTMLParser):
             self.parts.append(text)
 
 
-def _fetch(url, headers=None):
+def _fetch(url, headers=None, *, timeout=8, read_limit=524288):
     for _ in range(4):
         if len(url) > 2048 or any(ord(c) <= 32 or ord(c) == 127 or c == '\\' for c in url):
             raise ValueError('Invalid public HTTPS URL.')
@@ -47,7 +47,7 @@ def _fetch(url, headers=None):
         # Connect to one validated address; keep hostname verification and SNI.
         import truststore
         context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        conn = http.client.HTTPSConnection(host, timeout=8, context=context)
+        conn = http.client.HTTPSConnection(host, timeout=timeout, context=context)
         conn._create_connection = lambda address, timeout, source_address: socket.create_connection(
             (str(addresses[0]), 443), timeout, source_address)
         try:
@@ -61,7 +61,7 @@ def _fetch(url, headers=None):
                 continue
             if response.status != 200:
                 raise ValueError(f'Web request failed (HTTP {response.status}).')
-            return url, response.getheader('Content-Type', '').lower(), response.read(524288)
+            return url, response.getheader('Content-Type', '').lower(), response.read(read_limit)
         finally:
             conn.close()
     raise ValueError('Too many web redirects.')
