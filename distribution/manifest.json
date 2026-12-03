@@ -2,32 +2,32 @@
   "schema_version": 1,
   "platforms": {
     "windows-x64": {
-      "version": "202612031211",
-      "sha256": "7b8aa82c184f57f91f17fa302893fadffb156134e90379bef1ae78b56aa16af2",
-      "size": 26203901,
+      "version": "202612031228",
+      "sha256": "47b3ab6722d1f1993c64171b214b4fee39f71f4fba9fe37036bbfeb399cd15f4",
+      "size": 26198773,
       "notes": {
-        "zh": "报告新增右键菜单，卸载时默认保留小秘书对话和工作区。",
-        "en": "Adds report context menus and keeps MailAgent chats and the workspace by default when uninstalling.",
-        "es": "Añade menús contextuales en los informes y conserva las conversaciones y el espacio de trabajo al desinstalar por defecto."
+        "zh": "链接弹窗为每条链接显示原始链接文字或网站标题。",
+        "en": "The Links dialog shows original link text or a website title for each link.",
+        "es": "El cuadro de enlaces muestra el texto original o el título del sitio web para cada enlace."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.1/BensonMail-Windows-x64-Setup-202612031211.exe"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.2/BensonMail-Windows-x64-Setup-202612031228.exe"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.1/BensonMail-Windows-x64-Setup-202612031211.exe"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.2/BensonMail-Windows-x64-Setup-202612031228.exe"
     },
     "macos-arm64": {
-      "version": "202612031211",
-      "sha256": "90b6c372e423d0d2df427e330404c39aa49e9a3e48161617d45304daaa3216b5",
-      "size": 34932334,
+      "version": "202612031232",
+      "sha256": "ac532908c5eef71ad8f8081f188334f183e542aad332061c8a1dc0bd5f369c3c",
+      "size": 34947408,
       "notes": {
-        "zh": "报告新增右键菜单，卸载时默认保留小秘书对话和工作区。",
-        "en": "Adds report context menus and keeps MailAgent chats and the workspace by default when uninstalling.",
-        "es": "Añade menús contextuales en los informes y conserva las conversaciones y el espacio de trabajo al desinstalar por defecto."
+        "zh": "链接弹窗为每条链接显示原始链接文字或网站标题。",
+        "en": "The Links dialog shows original link text or a website title for each link.",
+        "es": "El cuadro de enlaces muestra el texto original o el título del sitio web para cada enlace."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.1/BensonMail-Mac-AppleSilicon-202612031211.dmg"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.2/BensonMail-Mac-AppleSilicon-202612031232.dmg"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.1/BensonMail-Mac-AppleSilicon-202612031211.dmg"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261203.2/BensonMail-Mac-AppleSilicon-202612031232.dmg"
     },
     "macos-x86_64": {
       "version": "202611271357",
