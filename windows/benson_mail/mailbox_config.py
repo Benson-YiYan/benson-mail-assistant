@@ -530,7 +530,7 @@ def gmail_connection_error(stage, error):
 def connect(config, secret, context=None, select_folder=True):
     value = normalize(config)
     if value.get('mail_provider') == 'gmail' and value.get('mail_auth') == 'oauth2':
-        from .gmail_api import GmailMailbox
+        from .gmail_api import GmailAPIError, GmailMailbox
         stage = 'proxy'
         try:
             proxy = resolve_proxy(value)
@@ -545,9 +545,19 @@ def connect(config, secret, context=None, select_folder=True):
                     'proxy_host': value['proxy_host'], 'proxy_port': value['proxy_port'],
                 })
             from .ai_api import tls_context
-            client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=context or tls_context())
+            gmail_context = context or tls_context()
+            client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=gmail_context)
             stage = 'profile'
-            client.verify()
+            try:
+                client.verify()
+            except GmailAPIError as error:
+                if error.status != 401 or value.get('oauth_mode') != 'managed':
+                    raise
+                stage = 'oauth.refresh_after_401'
+                token = managed_oauth_token(config, secret, force_refresh=True)
+                client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=gmail_context)
+                stage = 'profile'
+                client.verify()
             return client
         except Exception as error:
             wrapped = gmail_connection_error(stage, error)

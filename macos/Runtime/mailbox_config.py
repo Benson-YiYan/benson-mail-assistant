@@ -517,7 +517,7 @@ def gmail_connection_error(stage, error):
 def connect(config, secret, context=None, select_folder=True):
     value = normalize(config)
     if value.get('mail_provider') == 'gmail' and value.get('mail_auth') == 'oauth2':
-        from gmail_api import GmailMailbox
+        from gmail_api import GmailAPIError, GmailMailbox
         stage = 'proxy'
         try:
             proxy = resolve_proxy(value)
@@ -529,9 +529,19 @@ def connect(config, secret, context=None, select_folder=True):
                 token, _ = access_token(secret, {'provider': 'google', 'client_id': value.get('oauth_client_id', ''), 'email': value['account'], 'proxy': proxy})
             # Raw legacy access tokens remain supported by access_token; new
             # sign-ins are validated as refreshable bundles by the helper above.
-            client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=context or ssl.create_default_context())
+            gmail_context = context or ssl.create_default_context()
+            client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=gmail_context)
             stage = 'profile'
-            client.verify()
+            try:
+                client.verify()
+            except GmailAPIError as error:
+                if error.status != 401 or value.get('oauth_mode') != 'managed':
+                    raise
+                stage = 'oauth.refresh_after_401'
+                token = managed_oauth_token(config, secret, force_refresh=True)
+                client = GmailMailbox(token, value['mail_folder'], proxy=proxy, context=gmail_context)
+                stage = 'profile'
+                client.verify()
             if select_folder:
                 stage = 'label'
                 if client.select(value["mail_folder"], readonly=True)[0] != 'OK':
