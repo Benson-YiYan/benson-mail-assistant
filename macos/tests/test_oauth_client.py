@@ -353,6 +353,17 @@ class OAuthClientTests(unittest.TestCase):
                 oauth_client._verify_microsoft_mailbox("outlook-access", email, {})
         self.assertNotIn("outlook-access", str(caught.exception))
 
+        detail = mailbox_config.MailConnectionError(
+            "阶段：XOAUTH2 认证\nAUTHENTICATE failed outlook-access [MAIL_AUTH_REJECTED; OS=None]"
+        )
+        with patch.object(mailbox_config, "connect", side_effect=detail):
+            with self.assertRaisesRegex(RuntimeError, "could not verify IMAP access") as caught:
+                oauth_client._verify_microsoft_mailbox("outlook-access", email, {})
+        self.assertIn("XOAUTH2", str(caught.exception))
+        self.assertIn("MAIL_AUTH_REJECTED", str(caught.exception))
+        self.assertNotIn("outlook-access", str(caught.exception))
+
+
     def test_microsoft_does_not_accept_graph_or_wrong_resource_scope(self):
         config = oauth_client._provider_config("microsoft")
         for grant in (

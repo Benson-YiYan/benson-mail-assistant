@@ -332,9 +332,9 @@ def _verify_microsoft_mailbox(access_token, requested_email, mailbox_proxy):
     # Microsoft Graph UserInfo requires a Graph token. Test this IMAP token on
     # its own resource, with the exact requested mailbox as the XOAUTH2 user.
     if __package__:
-        from .mailbox_config import connect
+        from .mailbox_config import MailConnectionError, connect, redact_mail_error
     else:
-        from mailbox_config import connect
+        from mailbox_config import MailConnectionError, connect, redact_mail_error
     settings = {
         "account": requested_email, "host": MICROSOFT_IMAP_HOST, "port": 993,
         "security": "ssl", "mail_folder": "INBOX", "mail_provider": "outlook",
@@ -343,6 +343,12 @@ def _verify_microsoft_mailbox(access_token, requested_email, mailbox_proxy):
     }
     try:
         connection = connect(settings, access_token)
+    except MailConnectionError as error:
+        detail = '\n'.join(redact_mail_error(line, access_token, requested_email)
+                           for line in str(error).splitlines())
+        raise RuntimeError(
+            "Microsoft could not verify IMAP access to the entered mailbox.\n" + detail
+        ) from None
     except Exception:
         raise RuntimeError(
             "Microsoft could not verify IMAP access to the entered mailbox. "
