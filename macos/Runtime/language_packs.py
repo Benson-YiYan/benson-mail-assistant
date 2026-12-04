@@ -1,12 +1,15 @@
-"""Download data-only language packs from the official, TLS-verified release manifest."""
+"""Install data-only language packs from verified sources with detailed diagnostics."""
 import hashlib
+from http.client import HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import ssl
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -17,7 +20,48 @@ API_URL = 'https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/conte
 MAX_BYTES = 2 * 1024 * 1024
 
 class LanguagePackError(RuntimeError):
-    pass
+    def __init__(self, message, *, code='LANG_PACK_INVALID', http_status=None):
+        super().__init__(message)
+        self.error_code = code
+        self.http_status = http_status
+
+
+def _source_failures(message, code, failures):
+    details = '\n'.join(f'{number}. {error} [{error.error_code}]'
+                        for number, error in enumerate(failures, 1))
+    http_status = next((error.http_status for error in reversed(failures)
+                        if error.http_status is not None), None)
+    return LanguagePackError(f'{message}\n{details}', code=code, http_status=http_status)
+
+
+def _system_codes(error):
+    return ''.join(f'; {label}={value}' for label, field in (
+        ('OS', 'errno'), ('WIN', 'winerror'), ('TLS', 'verify_code'))
+        if type(value := getattr(error, field, None)) is int)
+
+
+def _http_error(status):
+    return LanguagePackError(f'Language download server returned an error [HTTP={status}]',
+                             code='LANG_HTTP', http_status=status)
+
+
+def _network_error(error):
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        code, detail = 'LANG_TLS_CERTIFICATE', 'TLS certificate verification failed'
+    elif isinstance(reason, ssl.SSLError):
+        code, detail = 'LANG_TLS', 'TLS connection failed'
+    elif isinstance(reason, socket.gaierror):
+        code, detail = 'LANG_DNS', 'DNS lookup failed'
+    elif isinstance(reason, TimeoutError):
+        code, detail = 'LANG_TIMEOUT', 'Connection or read timed out'
+    elif isinstance(reason, ConnectionRefusedError):
+        code, detail = 'LANG_CONNECTION_REFUSED', 'Connection refused'
+    elif isinstance(reason, IncompleteRead):
+        code, detail = 'LANG_INCOMPLETE', 'Language download was incomplete'
+    else:
+        code, detail = 'LANG_NETWORK', 'Language download connection failed'
+    return LanguagePackError(f'{detail} [HTTP=none{_system_codes(reason)}]', code=code)
 
 def safe_url(url):
     if not isinstance(url, str): raise LanguagePackError('Invalid language-pack URL')
@@ -42,17 +86,18 @@ def fetch_bytes(url, limit=MAX_BYTES):
     try:
         with urllib.request.urlopen(request,context=context,timeout=25) as response:
             safe_url(response.geturl())
-            if response.status != 200: raise LanguagePackError('Language download returned HTTP ' + str(response.status))
+            if response.status != 200: raise _http_error(response.status)
             length=response.headers.get('Content-Length')
             if length and (not length.isdigit() or int(length)>limit): raise LanguagePackError('Language pack exceeds size limit')
             data=response.read(limit+1)
             if len(data)>limit: raise LanguagePackError('Language pack exceeds size limit')
             if length and len(data)!=int(length): raise LanguagePackError('Language download was incomplete')
             return data
-    except LanguagePackError: raise
-    except Exception as error:
-        # Never echo a URL, proxy credential, response body or untrusted exception text.
-        raise LanguagePackError('Language download failed ('+type(error).__name__+'); check the network and retry') from None
+    except urllib.error.HTTPError as error:
+        raise _http_error(error.code) from None
+    except (OSError, HTTPException) as error:
+        # Never echo a URL, proxy credential, response body or raw exception text.
+        raise _network_error(error) from None
 
 def validate_pack(data, code, platform):
     if code not in CODES or platform not in PLATFORMS: raise LanguagePackError('Unsupported language or platform')
@@ -99,15 +144,72 @@ def status(root,platform,installed=None):
 
 def load_manifest(fetch=None):
     fetch=fetch or fetch_bytes
+    failures = []
     for url in (MANIFEST_URL,API_URL):
         try:
             value=json.loads(fetch(url))
             if isinstance(value,dict) and value.get('schema_version')==1 and isinstance(value.get('language_packs'),dict): return value
-        except (ValueError,LanguagePackError): pass
-    raise LanguagePackError('Could not retrieve language-pack metadata; check the network and retry')
+            raise ValueError('Invalid language manifest schema')
+        except LanguagePackError as error:
+            failures.append(error)
+        except ValueError:
+            failures.append(LanguagePackError('Invalid language-pack manifest', code='LANG_MANIFEST_INVALID'))
+    raise _source_failures('Could not retrieve language-pack metadata.', 'LANG_MANIFEST_UNAVAILABLE', failures)
 
-def download(root,code,platform,manifest=None,fetch=None):
+
+def _bundled_pack(code, platform):
+    bundle = getattr(sys, '_MEIPASS', None) if getattr(sys, 'frozen', False) else None
+    if not bundle or platform != 'windows':
+        return None
+    source = Path(bundle) / 'BensonMailLanguagePacks' / (code + '.json')
+    try:
+        if source.is_symlink():
+            raise LanguagePackError('Bundled language pack is a symbolic link')
+        with source.open('rb') as stream:
+            data = stream.read(MAX_BYTES + 1)
+        validate_pack(data, code, platform)
+        return data
+    except FileNotFoundError:
+        return None
+    except LanguagePackError:
+        raise LanguagePackError('Bundled language pack is damaged. Reinstall Email Assistant.',
+                                code='LANG_BUNDLE_INVALID') from None
+    except OSError as error:
+        raise LanguagePackError(f'Cannot read the bundled language pack [HTTP=none{_system_codes(error)}]',
+                                code='LANG_BUNDLE_READ') from None
+
+
+def _save_pack(root, code, data):
+    directory = Path(root) / 'languages'
+    target = directory / (code + '.json')
+    try:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if directory.is_symlink() or target.is_symlink():
+            raise LanguagePackError('Language pack path must not be a symbolic link', code='LANG_SAVE_PATH')
+        descriptor, name = tempfile.mkstemp(prefix='.' + code + '-', suffix='.part', dir=directory)
+        try:
+            with os.fdopen(descriptor, 'wb') as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name, target)
+        finally:
+            Path(name).unlink(missing_ok=True)
+    except OSError as error:
+        raise LanguagePackError(f'Cannot save the language pack. Check free space and folder permissions. '
+                                f'[{type(error).__name__}; HTTP=none{_system_codes(error)}]',
+                                code='LANG_SAVE_FAILED') from None
+    return {'ok': True, 'code': code, 'path': str(target)}
+
+
+def download(root,code,platform,manifest=None,fetch=None,*,offline=False):
     if code not in CODES or platform not in PLATFORMS: raise LanguagePackError('Unsupported language or platform')
+    if manifest is None:
+        data = _bundled_pack(code, platform)
+        if data is not None:
+            return _save_pack(root, code, data)
+    if offline:
+        raise LanguagePackError('No bundled language pack was found.', code='LANG_BUNDLE_MISSING')
     fetch=fetch or fetch_bytes
     manifest=manifest if manifest is not None else load_manifest(fetch)
     try:
@@ -120,22 +222,15 @@ def download(root,code,platform,manifest=None,fetch=None):
         for url in urls: safe_url(url)
     except (KeyError,TypeError,AssertionError):
         raise LanguagePackError('Language pack is not available in the official manifest') from None
-    directory=Path(root)/'languages'; directory.mkdir(parents=True,exist_ok=True,mode=0o700)
-    target=directory/(code+'.json')
-    if directory.is_symlink() or target.is_symlink(): raise LanguagePackError('Language pack path must not be a symbolic link')
-    last=None
+    failures = []
     for url in dict.fromkeys(urls):
         try:
             data=fetch(url)
-            if len(data)!=size or hashlib.sha256(data).hexdigest()!=digest: raise LanguagePackError('Language pack failed integrity verification')
+            if len(data)!=size or hashlib.sha256(data).hexdigest()!=digest:
+                raise LanguagePackError('Language pack failed integrity verification', code='LANG_CHECKSUM')
             validate_pack(data,code,platform)
-            descriptor,name=tempfile.mkstemp(prefix='.'+code+'-',suffix='.part',dir=directory)
-            try:
-                with os.fdopen(descriptor,'wb') as stream: stream.write(data); stream.flush(); os.fsync(stream.fileno())
-                os.replace(name,target)
-            finally:
-                Path(name).unlink(missing_ok=True)
-            return {'ok':True,'code':code,'path':str(target)}
-        except (LanguagePackError,OSError) as error: last=error
-    if isinstance(last,LanguagePackError): raise last
-    raise LanguagePackError('Language pack could not be saved; check file permissions and retry')
+        except LanguagePackError as error:
+            failures.append(error)
+        else:
+            return _save_pack(root, code, data)
+    raise _source_failures('Could not install the language pack from its listed sources.', 'LANG_SOURCES_FAILED', failures)

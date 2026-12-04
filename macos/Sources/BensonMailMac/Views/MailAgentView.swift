@@ -6,6 +6,7 @@ func MA(_ zh: String, _ en: String, _ es: String) -> String {
     switch AppLanguage.shared.code {
     case "en": en
     case "es": es
+    case "chinglish": AppLanguage.shared.translate(zh)
     default: zh
     }
 }
