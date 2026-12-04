@@ -112,7 +112,7 @@ struct MailAgentRulesView: View {
                     Picker(MA("当", "When", "Cuando"), selection: rule.field) {
                         Text(MA("正文", "Body", "Cuerpo")).tag("body")
                         Text(MA("标题", "Subject", "Asunto")).tag("subject")
-                        Text(MA("发件人", "Sender", "Remitente")).tag("sender")
+                        Text(MA("发件邮箱", "Sender email", "Correo del remitente")).tag("sender")
                         Text(MA("收件邮箱", "Receiving mailbox", "Buzón receptor")).tag("mailbox")
                     }
                     Picker("", selection: rule.comparison) {

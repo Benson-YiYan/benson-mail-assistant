@@ -15,7 +15,7 @@ sealed partial class MainWindow
     static string[] AgentRuleActions => new[] { "move", "save", "trash", "attachments", "reply" };
     static string RuleField(string key) => key switch {
         "subject" => AT("标题", "Subject", "Asunto"),
-        "sender" => AT("发件人", "Sender", "Remitente"),
+        "sender" => AT("发件邮箱", "Sender email", "Correo del remitente"),
         "mailbox" => AT("收件邮箱", "Receiving mailbox", "Buzón receptor"),
         _ => AT("正文", "Body", "Mensaje")
     };

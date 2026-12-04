@@ -1,5 +1,6 @@
 """MailAgent rule storage and preview."""
 import json
+from email.utils import parseaddr
 from pathlib import Path
 
 if __package__:
@@ -50,6 +51,15 @@ def matches(rule, message):
     if not value:
         return rule['action'] == 'reply'
     actual = str(message.get(key) or '').strip().casefold()
+    if rule['field'] == 'sender':
+        actual = parseaddr(str(message.get('sender') or message.get('from') or ''))[1].strip().casefold()
+        if '@' not in actual:
+            return False
+        # Existing rules may contain a complete From header rather than an address.
+        if '<' in value and '>' in value:
+            address = parseaddr(value)[1].strip().casefold()
+            if '@' in address:
+                value = address
     return {'equals': actual == value, 'contains': value in actual,
             'not_contains': value not in actual}[rule['comparison']]
 
