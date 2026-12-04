@@ -17,6 +17,18 @@ enum MarkdownDocument {
             .map { String(format: "%02x", $0) }.joined() as NSString
     }
 
+    static func cached(_ markdown: String, mode: String) -> String? {
+        renderedCache.object(forKey: cacheKey(markdown, mode: mode)) as String?
+    }
+
+    static func prepareReports(_ reports: [Report]) {
+        let markdown = reports.filter { $0.url.pathExtension.lowercased() == "md" }.map(\.text)
+        _ = try? renderBatch(markdown)
+        for report in reports where report.url.pathExtension.lowercased() != "md" {
+            _ = try? render(report.text, mode: "plain")
+        }
+    }
+
     static func render(_ markdown: String, mode: String = "markdown") throws -> String {
         if mode == "markdown" { return try renderBatch([markdown])[0] }
         let key = cacheKey(markdown, mode: mode)
@@ -99,14 +111,16 @@ struct MarkdownReportView: View {
     @MarkdownState private var renderedInput = ""
     @MarkdownState private var displayedHTML = ""
     private var inputIdentity: String { mode + "\0" + text }
-    private var currentHTML: String { renderedInput == inputIdentity ? html : "" }
+    private var currentHTML: String {
+        MarkdownDocument.cached(text, mode: mode) ?? (renderedInput == inputIdentity ? html : "")
+    }
     private var ready: Bool { !currentHTML.isEmpty && displayedHTML == currentHTML }
     var body: some View {
         // Keep the native renderer mounted through loading and errors. Changing a
         // transparent Group's child inside VSplitView can recreate the split item,
         // restart this task and endlessly alternate between loading and content.
         ZStack(alignment: .topLeading) {
-            NativeMarkdownView(html: currentHTML, onRendered: { displayedHTML = $0 })
+            NativeMarkdownView(html: currentHTML, replacesBody: true, onRendered: { displayedHTML = $0 })
                 .opacity(ready ? 1 : 0)
                 .allowsHitTesting(ready)
                 .accessibilityHidden(!ready)
@@ -114,8 +128,12 @@ struct MarkdownReportView: View {
                 ScrollView { VStack(alignment: .leading) { Text(T(error)).foregroundStyle(.secondary); Text(text).textSelection(.enabled) } }
             } else if !ready { ProgressView() }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).task(id: mode + "\0" + text) {
-            html = ""; error = ""; displayedHTML = ""
+            html = ""; error = ""
             renderedInput = inputIdentity
+            if let cached = MarkdownDocument.cached(text, mode: mode) {
+                html = cached
+                return
+            }
             do {
                 let rendered = try await Task.detached { try MarkdownDocument.render(text, mode: mode) }.value
                 guard !Task.isCancelled else { return }
@@ -227,6 +245,7 @@ struct NativeMarkdownView: NSViewRepresentable {
     let html: String
     var preservesScrollPosition = false
     var historyLimit = 0
+    var replacesBody = false
     var onRendered: ((String) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
@@ -241,10 +260,11 @@ struct NativeMarkdownView: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onRendered = onRendered
+        coordinator.replacesBody = replacesBody
         guard !html.isEmpty, coordinator.previous != html else { return }
         coordinator.previous = html
         coordinator.historyLimit = historyLimit
-        if preservesScrollPosition {
+        if preservesScrollPosition || replacesBody {
             if coordinator.finished { coordinator.updateTranscript(view) }
             else if coordinator.loadCount == 0 {
                 coordinator.loadCount = 1
@@ -258,6 +278,7 @@ struct NativeMarkdownView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var previous: String?
         var navigation: WKNavigation?
+        var replacesBody = false
         var onRendered: ((String) -> Void)?
         var finished = false
         var loadCount = 0
@@ -273,7 +294,7 @@ struct NativeMarkdownView: NSViewRepresentable {
                   start.upperBound <= end.lowerBound else { return }
             updating = true
             let limit = historyLimit
-            let revealEarlier = applied != nil && limit > appliedHistoryLimit
+            let revealEarlier = replacesBody || (applied != nil && limit > appliedHistoryLimit)
             let body = String(next[start.upperBound..<end.lowerBound])
             Task { @MainActor [weak self, weak view] in
                 guard let self, let view else { return }
@@ -304,6 +325,7 @@ struct NativeMarkdownView: NSViewRepresentable {
                 } catch {
                     self.failure = error.localizedDescription
                 }
+                self.onRendered?(next)
                 self.applied = next
                 self.appliedHistoryLimit = limit
                 self.updating = false

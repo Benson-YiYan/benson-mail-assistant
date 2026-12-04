@@ -540,12 +540,22 @@ final class MailStore: ObservableObject {
             let unchanged = reports.count == found.count && zip(reports, found).allSatisfy {
                 $0.id == $1.id && $0.modified == $1.modified && $0.metadataModified == $1.metadataModified
             }
-            if !unchanged { reports = found; reconcileSelection() }
+            if !unchanged {
+                reports = found
+                reconcileSelection()
+                let prepared = Array(found.prefix(32))
+                Task.detached(priority: .utility) { MarkdownDocument.prepareReports(prepared) }
+            }
         }
     }
     func select(_ report: Report) {
+        let changed = selected?.id != report.id || selected?.modified != report.modified
         selected = report
         reportText = report.text.isEmpty ? "报告无法读取，请检查文件权限。" : report.text
+        if changed, let index = reports.firstIndex(where: { $0.id == report.id }) {
+            let neighbors = Array(reports[max(0, index - 4)..<min(reports.count, index + 5)])
+            Task.detached(priority: .utility) { MarkdownDocument.prepareReports(neighbors) }
+        }
     }
     func applyRegeneratedReport(_ originalPath: String, url: URL, text: String) {
         guard let original = reports.first(where: { $0.id == originalPath }) else { return }
