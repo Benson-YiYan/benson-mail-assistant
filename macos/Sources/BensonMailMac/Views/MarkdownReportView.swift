@@ -12,24 +12,74 @@ enum MarkdownDocument {
         return cache
     }()
 
+    private static func cacheKey(_ markdown: String, mode: String) -> NSString {
+        SHA256.hash(data: Data((mode + "\0" + markdown).utf8))
+            .map { String(format: "%02x", $0) }.joined() as NSString
+    }
+
     static func render(_ markdown: String, mode: String = "markdown") throws -> String {
-        let key = SHA256.hash(data: Data((mode + "\0" + markdown).utf8)).map { String(format: "%02x", $0) }.joined() as NSString
+        if mode == "markdown" { return try renderBatch([markdown])[0] }
+        let key = cacheKey(markdown, mode: mode)
         if let cached = renderedCache.object(forKey: key) { return cached as String }
-        let process = Process(), input = Pipe(), output = Pipe()
-        process.executableURL = ServiceInstaller.worker
-        process.arguments = ["--render-markdown", mode]
-        process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
-        try process.run()
-        try input.fileHandleForWriting.write(contentsOf: Data(markdown.utf8))
-        try input.fileHandleForWriting.close()
-        let bytes = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0, let fragment = String(data: bytes, encoding: .utf8) else {
-            throw NSError(domain: "BensonMail.Markdown", code: 1, userInfo: [NSLocalizedDescriptionKey: "Markdown 排版失败，原文仍可复制或打开。"])
-        }
+        let bytes = try runRenderer(arguments: ["--render-markdown", mode], input: Data(markdown.utf8))
+        guard let fragment = String(data: bytes, encoding: .utf8) else { throw renderFailure() }
         let rendered = html(fragment)
         renderedCache.setObject(rendered as NSString, forKey: key, cost: rendered.utf8.count)
         return rendered
+    }
+
+    static func renderBatch(_ markdown: [String]) throws -> [String] {
+        var documents = [String?](repeating: nil, count: markdown.count)
+        var missing: [Int] = []
+        for index in markdown.indices {
+            if let cached = renderedCache.object(forKey: cacheKey(markdown[index], mode: "markdown")) {
+                documents[index] = cached as String
+            } else {
+                missing.append(index)
+            }
+        }
+        if !missing.isEmpty {
+            let input = try JSONEncoder().encode(missing.map { markdown[$0] })
+            let bytes = try runRenderer(arguments: ["--render-markdown-batch"], input: input)
+            let fragments = try JSONDecoder().decode([String].self, from: bytes)
+            guard fragments.count == missing.count else { throw renderFailure() }
+            for (index, fragment) in zip(missing, fragments) {
+                let rendered = html(fragment)
+                documents[index] = rendered
+                renderedCache.setObject(rendered as NSString, forKey: cacheKey(markdown[index], mode: "markdown"), cost: rendered.utf8.count)
+            }
+        }
+        return try documents.map {
+            guard let document = $0 else { throw renderFailure() }
+            return document
+        }
+    }
+
+    private static func renderFailure() -> NSError {
+        NSError(domain: "BensonMail.Markdown", code: 1, userInfo: [NSLocalizedDescriptionKey: "Markdown 排版失败，原文仍可复制或打开。"])
+    }
+
+    private static func runRenderer(arguments: [String], input: Data) throws -> Data {
+        let process = Process(), output = Pipe()
+        // A regular input file avoids pipe deadlock when a large batch produces
+        // output before its complete request has been written.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MailAssistant-Render-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("input.json")
+        try input.write(to: file)
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        process.executableURL = ServiceInstaller.worker
+        process.arguments = arguments
+        process.standardInput = handle
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let bytes = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw renderFailure() }
+        return bytes
     }
     static func html(_ fragment: String) -> String {
         """
@@ -46,20 +96,26 @@ struct MarkdownReportView: View {
     var mode = "markdown"
     @MarkdownState private var html = ""
     @MarkdownState private var error = ""
+    @MarkdownState private var renderedInput = ""
+    @MarkdownState private var displayedHTML = ""
+    private var inputIdentity: String { mode + "\0" + text }
+    private var currentHTML: String { renderedInput == inputIdentity ? html : "" }
+    private var ready: Bool { !currentHTML.isEmpty && displayedHTML == currentHTML }
     var body: some View {
         // Keep the native renderer mounted through loading and errors. Changing a
         // transparent Group's child inside VSplitView can recreate the split item,
         // restart this task and endlessly alternate between loading and content.
         ZStack(alignment: .topLeading) {
-            NativeMarkdownView(html: html)
-                .opacity(html.isEmpty ? 0 : 1)
-                .allowsHitTesting(!html.isEmpty)
-                .accessibilityHidden(html.isEmpty)
-            if !error.isEmpty {
+            NativeMarkdownView(html: currentHTML, onRendered: { displayedHTML = $0 })
+                .opacity(ready ? 1 : 0)
+                .allowsHitTesting(ready)
+                .accessibilityHidden(!ready)
+            if renderedInput == inputIdentity && !error.isEmpty {
                 ScrollView { VStack(alignment: .leading) { Text(T(error)).foregroundStyle(.secondary); Text(text).textSelection(.enabled) } }
-            } else if html.isEmpty { ProgressView() }
+            } else if !ready { ProgressView() }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).task(id: mode + "\0" + text) {
-            html = ""; error = ""
+            html = ""; error = ""; displayedHTML = ""
+            renderedInput = inputIdentity
             do {
                 let rendered = try await Task.detached { try MarkdownDocument.render(text, mode: mode) }.value
                 guard !Task.isCancelled else { return }
@@ -124,9 +180,9 @@ struct ConversationTranscriptView: View {
                     let welcome = Self.escape(welcomeText ?? T("可以针对这封邮件和附件继续提问，也可以添加文件。对话会自动保存。"))
                     let rendered = try await Task.detached {
                         var fragments: [String] = []
-                        for (role, content, files) in rows {
+                        let documents = try MarkdownDocument.renderBatch(rows.map { $0.1 })
+                        for ((role, content, files), document) in zip(rows, documents) {
                             let label = role == "user" ? userLabel : assistantLabel
-                            let document = try MarkdownDocument.render(content)
                             let body = document.components(separatedBy: "<body>").last?.components(separatedBy: "</body>").first ?? Self.escape(content)
                             let side = role == "user" ? "user" : "assistant"
                             fragments.append("<div class='bubble-row " + side + "'><section class='bubble'><strong class='speaker'>" + label + "</strong>" + body +
@@ -171,6 +227,7 @@ struct NativeMarkdownView: NSViewRepresentable {
     let html: String
     var preservesScrollPosition = false
     var historyLimit = 0
+    var onRendered: ((String) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -183,6 +240,7 @@ struct NativeMarkdownView: NSViewRepresentable {
     }
     func updateNSView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.onRendered = onRendered
         guard !html.isEmpty, coordinator.previous != html else { return }
         coordinator.previous = html
         coordinator.historyLimit = historyLimit
@@ -194,11 +252,13 @@ struct NativeMarkdownView: NSViewRepresentable {
             }
         } else {
             coordinator.finished = false
-            view.loadHTMLString(html, baseURL: nil)
+            coordinator.navigation = view.loadHTMLString(html, baseURL: nil)
         }
     }
     final class Coordinator: NSObject, WKNavigationDelegate {
         var previous: String?
+        var navigation: WKNavigation?
+        var onRendered: ((String) -> Void)?
         var finished = false
         var loadCount = 0
         var failure = ""
@@ -251,6 +311,10 @@ struct NativeMarkdownView: NSViewRepresentable {
             }
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if loadCount == 0 {
+                guard navigation === self.navigation else { return }
+                if let previous { onRendered?(previous) }
+            }
             finished = true
             if loadCount > 0 { updateTranscript(webView) }
         }

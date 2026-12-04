@@ -1,6 +1,13 @@
 import Foundation
 
 struct Report: Identifiable {
+    private static let receivedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
     let url: URL
     let modified: Date
     var metadataModified: Date? = nil
@@ -40,11 +47,7 @@ struct Report: Identifiable {
     }
     var receivedLabel: String {
         if let receivedAt {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "zh_CN")
-            formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-            formatter.dateFormat = "yyyy-MM-dd HH:mm"
-            return formatter.string(from: receivedAt) + T(" · 北京时间")
+            return Self.receivedFormatter.string(from: receivedAt) + T(" · 北京时间")
         }
         let stem = url.deletingPathExtension().lastPathComponent
         if let range = stem.range(of: #"-\d{2}-\d{2}(?:-\d+)?$"#, options: .regularExpression) {

@@ -14,6 +14,13 @@ def main():
             os.environ[variable] = args[index + 1]
             del args[index:index + 2]
     operation = args.pop(0) if args else '--daemon'
+    if operation == '--render-markdown-batch':
+        from markdown_render import render
+        request = json.load(sys.stdin)
+        if not isinstance(request, list) or any(not isinstance(text, str) for text in request):
+            raise ValueError('Invalid Markdown batch.')
+        json.dump([render(text) for text in request], sys.stdout, ensure_ascii=False)
+        return
     if operation == '--render-markdown':
         from markdown_render import render
         print(render(sys.stdin.read(), args[0] if args else "markdown"), end='')

@@ -33,3 +33,15 @@ class MarkdownRenderingTests(unittest.TestCase):
         self.assertIn(expected, render(original, 'email-html'))
         legacy = '## Blocked email original\n\n```text\nBody (text/html):\n' + original + '\n```\n'
         self.assertIn(expected, render(legacy))
+
+
+    def test_worker_batch_preserves_message_order_unicode_and_markdown(self):
+        import json
+        import subprocess
+        texts = ["## 第一封\n\n**合同** [链接](https://example.org)",
+                 "", "| A | B |\n|---|---|\n|一|二|", "<script>alert(1)</script>"]
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[1] / "Runtime" / "worker_main.py"),
+             "--render-markdown-batch"],
+            input=json.dumps(texts), text=True, capture_output=True, check=True, timeout=10)
+        self.assertEqual(json.loads(result.stdout), [render(text) for text in texts])
