@@ -46,76 +46,76 @@
   },
   "language_packs": {
     "windows-zh": {
-      "version": "202611271350",
-      "sha256": "6c0abce14218422323e709d3d923c47ef06ef20bb25791f38e0d81652717e25b",
-      "size": 36292,
+      "version": "202612050900",
+      "sha256": "8c488ec1dd12f5e6d0e863f87581985c59360048f6e73e3477fcc43d0452dbff",
+      "size": 40566,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/windows/zh.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-windows-zh-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-windows-zh-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/windows/zh.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     },
     "windows-en": {
-      "version": "202611271350",
-      "sha256": "c366d7a2a6b120478c9afc8fab08179d54ce2191bc4eae25f4d407f29b21a782",
-      "size": 148092,
+      "version": "202612050900",
+      "sha256": "9db7c5e4db43a3495d9da1173c956fbb13647944e1c47d36d7d4fbba9105b1ac",
+      "size": 161214,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/windows/en.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-windows-en-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-windows-en-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/windows/en.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     },
     "windows-es": {
-      "version": "202611271350",
-      "sha256": "c26532de8a5c14297f0262f72625a4a5207af93104838eb64c346f7a2a8d95bc",
-      "size": 163494,
+      "version": "202612050900",
+      "sha256": "975f5219d8c5e313dc287ba08744a778998ca8c0fd4dd683f5995d1cc76f79f5",
+      "size": 178325,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/windows/es.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-windows-es-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-windows-es-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/windows/es.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     },
     "windows-chinglish": {
-      "version": "202611271350",
-      "sha256": "8bd72bc20883ad97e1ac340d538e0018b14c021a00e5df833fc20d7077aed395",
-      "size": 332510,
+      "version": "202612050900",
+      "sha256": "1182bda46ef33d20233ba0441453766a42fbed0286ac833439d9a3a9c6aed420",
+      "size": 366610,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/windows/chinglish.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-windows-chinglish-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-windows-chinglish-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/windows/chinglish.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     },
     "macos-zh": {
-      "version": "202611271350",
-      "sha256": "1c9913d50d78f0eb8534f1fe32383a38bd23c34878c8527246dd3833078c405d",
-      "size": 36225,
+      "version": "202612050900",
+      "sha256": "1fc7c9b1bad902682f28a3e6405a83aad01496df8956f157ebae4636a57e5772",
+      "size": 39476,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/macos/zh.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-macos-zh-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-macos-zh-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/macos/zh.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     },
     "macos-en": {
-      "version": "202611271350",
-      "sha256": "480c8bea9dc015a73dbc11729f77a0ff0df8e3b4aedefb987dafeb354e8dd11e",
-      "size": 145481,
+      "version": "202612050900",
+      "sha256": "e4af164b5bd1336afc2def7738476f1efa213a289f8cd3ebee5487a87dc6317e",
+      "size": 157082,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/macos/en.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-macos-en-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-macos-en-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/macos/en.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     },
     "macos-es": {
-      "version": "202611271350",
-      "sha256": "1b3f6dcec3647ee72f8b243def31e180bb75ce0aac5e9bdd83fce291d8358ab8",
-      "size": 160787,
+      "version": "202612050900",
+      "sha256": "751aed0d99018582a86cffc0b7246798a93ff9b2419b9dbb6aa4e37f49bfcea5",
+      "size": 173489,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/macos/es.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-macos-es-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-macos-es-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/macos/es.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     },
     "macos-chinglish": {
-      "version": "202611271350",
-      "sha256": "0884addc0efde9e5604b6b4d00eedcac6dc9c2ffbdfc8df6f997fd0a5ebd0f28",
-      "size": 326654,
+      "version": "202612050900",
+      "sha256": "91fc61bd201ba212f85dea09d11434e56f1120231595d027b1b9aefa0213398c",
+      "size": 357435,
+      "url": "https://raw.githubusercontent.com/Benson-YiYan/benson-mail-assistant/95044f5d5eb47f22bb921df6c333c703674fbfe5/distribution/languages/macos/chinglish.json",
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261127/BensonMail-Language-macos-chinglish-202611271350.json"
-      ],
-      "url": "https://apparent-restaurants-apartment-participate.trycloudflare.com/downloads/BensonMail-Language-macos-chinglish-202611271350.json"
+        "https://api.github.com/repos/Benson-YiYan/benson-mail-assistant/contents/distribution/languages/macos/chinglish.json?ref=95044f5d5eb47f22bb921df6c333c703674fbfe5"
+      ]
     }
   }
 }
