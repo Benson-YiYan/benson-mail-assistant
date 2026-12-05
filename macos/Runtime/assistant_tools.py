@@ -497,9 +497,14 @@ def _proxy_smtp_classes(proxy, context):
 
     class ProxySMTPSSL(smtplib.SMTP_SSL):
         def _get_socket(self, host, port, timeout):
-            # SMTP_SSL.connect() wraps the returned raw socket exactly once.
-            return (proxy_socket(proxy, host, port, timeout) if proxy else
-                    socket.create_connection((host, port), timeout))
+            # SMTP_SSL performs TLS in _get_socket, which this override replaces.
+            raw = (proxy_socket(proxy, host, port, timeout) if proxy else
+                   socket.create_connection((host, port), timeout))
+            try:
+                return context.wrap_socket(raw, server_hostname=host)
+            except BaseException:
+                raw.close()
+                raise
     return ProxySMTP, ProxySMTPSSL
 
 
@@ -662,7 +667,16 @@ def _reply_send_locked(root, request, controller, path, chat):
             existing_draft['send_state'] = 'not_sent'
             existing_draft.pop('send_started_at', None)
         chat._atomic(path, json.dumps(existing_draft, ensure_ascii=False))
-        raise RuntimeError(detail) from None
+        facts = [type(error).__name__, 'stage=' + ('submission' if submitting else 'connection_or_auth'),
+                 'server=' + str(server or 'gmail.googleapis.com'), 'port=' + str(port or 443)]
+        for label, attribute in (('SMTP', 'smtp_code'), ('OS', 'errno'), ('TLS', 'verify_code')):
+            code = getattr(error, attribute, None)
+            if code is not None:
+                facts.append(label + '=' + str(code))
+        diagnostic = detail + ' [' + '; '.join(facts) + ']'
+        existing_draft['send_error'] = diagnostic
+        chat._atomic(path, json.dumps(existing_draft, ensure_ascii=False))
+        raise RuntimeError(diagnostic) from None
     sent_at = datetime.now(timezone.utc).isoformat()
     value = json.loads(path.read_text(encoding='utf-8'))
     value.update({'draft': request['draft'], 'recipient': recipient,

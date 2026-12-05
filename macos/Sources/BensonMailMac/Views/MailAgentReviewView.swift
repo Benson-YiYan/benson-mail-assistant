@@ -67,7 +67,7 @@ struct MailAgentReviewView: View {
                     let row = journal[index]
                     VStack(alignment: .leading, spacing: 5) {
                         Text(row["subject"] as? String ?? "").font(.callout.bold())
-                        Text(["time", "mailbox", "action", "status"].compactMap { row[$0] as? String }.joined(separator: " · "))
+                        Text(["time", "mailbox", "action", "status", "error"].compactMap { row[$0] as? String }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary)
                     }.textSelection(.enabled)
                 }

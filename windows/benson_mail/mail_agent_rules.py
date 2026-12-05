@@ -86,24 +86,36 @@ def dispatch(root, config, request, reports):
 
 
 def apply(root, message, raw, move, notify, controller=None):
-    """Process the first matching rule once per incoming message."""
+    """Run matching rules independently; stop after moving the source message."""
+    if message.get('historical'):
+        return False
+    path = Path(root) / 'mail_agent_rules.json'
+    if not path.is_file():
+        return False
+    message = normalize(message)
+    for rule in json.loads(path.read_text(encoding='utf-8')):
+        if matches(rule, message):
+            if _apply_rule(root, message, raw, move, notify, controller, rule):
+                return True
+    return False
+
+
+def _apply_rule(root, message, raw, move, notify, controller, rule):
     import hashlib
     from datetime import datetime, timezone
     from email.utils import parseaddr
-    if message.get('historical'):
-        return False
     root = Path(root)
-    path = root / 'mail_agent_rules.json'
-    if not path.is_file():
-        return False
-    rules = json.loads(path.read_text(encoding='utf-8'))
-    message = normalize(message)
-    rule = next((row for row in rules if matches(row, message)), None)
-    if not rule:
-        return False
     action = rule['action']
     identity = hashlib.sha256(json.dumps([message.get(k) for k in
         ('mailbox_key', 'uidvalidity', 'uid')]).encode()).hexdigest()
+    # Honor pre-upgrade records only for the action they actually executed.
+    legacy = root / 'mail_agent_rules' / (identity + '.json')
+    if legacy.is_file():
+        previous = json.loads(legacy.read_text())
+        if previous.get('action') == action:
+            return previous.get('status') == 'done' and action in ('move', 'trash')
+    fingerprint = hashlib.sha256(json.dumps(rule, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    identity = hashlib.sha256((identity + ':' + fingerprint).encode()).hexdigest()
     marker = root / 'mail_agent_rules' / (identity + '.json')
     with chat._locked(marker):
         if marker.is_file():
@@ -164,8 +176,10 @@ def apply(root, message, raw, move, notify, controller=None):
                         send(root, config, entry, controller)
             if entry['status'] == 'started':
                 entry['status'] = 'done'
-        except Exception:
+        except Exception as error:
             entry['status'] = 'failed'
+            entry['error'] = str(error)
+            entry['error_type'] = type(error).__name__
         chat._atomic(marker, json.dumps(entry, ensure_ascii=False))
         return entry['status'] == 'done' and action in ('move', 'trash')
 
@@ -216,7 +230,7 @@ def review(root, config, request, controller):
         records = [json.loads(p.read_text()) for p in sorted(directory.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)]
         if op == 'rules_pending':
             return {'drafts': [row for row in records if row['status'] == 'pending']}
-        return {'entries': [{k: row.get(k, '') for k in ('time','mailbox','subject','action','status')} for row in records[:100]]}
+        return {'entries': [{k: row.get(k, '') for k in ('time','mailbox','subject','action','status','error','error_type')} for row in records[:100]]}
     identifier = request.get('id', '')
     if not isinstance(identifier, str) or len(identifier) != 64 or any(c not in '0123456789abcdef' for c in identifier):
         raise ValueError('Invalid draft.')
