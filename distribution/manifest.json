@@ -2,32 +2,32 @@
   "schema_version": 1,
   "platforms": {
     "windows-x64": {
-      "version": "202612040904",
-      "sha256": "8330512f3f61a14b95eef8b6ce2da23975182e2a8b987e5281b51f7f66ad8c24",
-      "size": 26218362,
+      "version": "202612050942",
+      "sha256": "ee789734aedd834d00547b984a6e8869c8ab499cbc91dda3b946ccbd98aba153",
+      "size": 26224924,
       "notes": {
-        "zh": "Windows x64 完整安装包，功能与上一正式版一致。",
-        "en": "Windows x64 installer with the same functionality as the previous release.",
-        "es": "Instalador de Windows x64 con las mismas funciones que la versión anterior."
+        "zh": "修复自动回复规则冲突、补齐翻译及语言下载诊断；Mac 修复 SMTP SSL 发信连接。",
+        "en": "Fixes overlapping automatic-reply rules, translations and language downloads; repairs Mac SMTP SSL connections.",
+        "es": "Corrige reglas de respuesta superpuestas, traducciones y descargas de idiomas; repara conexiones SMTP SSL en Mac."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261204/BensonMail-Windows-x64-Setup-202612040904.exe"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261205/BensonMail-Windows-x64-Setup-202612050942.exe"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261204/BensonMail-Windows-x64-Setup-202612040904.exe"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261205/BensonMail-Windows-x64-Setup-202612050942.exe"
     },
     "macos-arm64": {
-      "version": "202612040906",
-      "sha256": "05b8bd29f02618f616533fbc8723cf3527a74f35f7c2f609cf78249e69eb9301",
-      "size": 35987588,
+      "version": "202612050945",
+      "sha256": "a114202c2b5e1647d1325b26a761e6833b92ace3727199bf3f8952e3f2b85715",
+      "size": 36873520,
       "notes": {
-        "zh": "Mac 优化报告切换，提前准备排版并复用显示页面，对话采用批量排版。",
-        "en": "Mac report display preparation, a reused display page, and batch conversation rendering.",
-        "es": "Preparación de informes en Mac, reutilización de la vista y procesamiento de conversaciones por lotes."
+        "zh": "修复自动回复规则冲突、补齐翻译及语言下载诊断；Mac 修复 SMTP SSL 发信连接。",
+        "en": "Fixes overlapping automatic-reply rules, translations and language downloads; repairs Mac SMTP SSL connections.",
+        "es": "Corrige reglas de respuesta superpuestas, traducciones y descargas de idiomas; repara conexiones SMTP SSL en Mac."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261204/BensonMail-Mac-AppleSilicon-202612040906.dmg"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261205/BensonMail-Mac-AppleSilicon-202612050945.dmg"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261204/BensonMail-Mac-AppleSilicon-202612040906.dmg"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261205/BensonMail-Mac-AppleSilicon-202612050945.dmg"
     },
     "macos-x86_64": {
       "version": "202611271357",
