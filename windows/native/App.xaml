@@ -5,6 +5,9 @@
     xmlns:controls="using:Microsoft.UI.Xaml.Controls">
     <Application.Resources>
         <ResourceDictionary>
+            <!-- Some shared WinUI runtimes omit this brush referenced by control
+                 templates. Keep a local fallback so loading the window cannot fail. -->
+            <SolidColorBrush x:Key="TabViewScrollButtonBackground" Color="Transparent" />
             <ResourceDictionary.MergedDictionaries>
                 <controls:XamlControlsResources />
             </ResourceDictionary.MergedDictionaries>
