@@ -44,6 +44,9 @@ internal static class Program
     internal static bool Uninstall => Path.GetFileName(Environment.ProcessPath ?? "").StartsWith("Uninstall-BensonMail-", StringComparison.OrdinalIgnoreCase);
     internal static void Trace(string stage)
     {
+        // Record ordinary launches as well: field failures cannot rely on CI flags.
+        try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "BensonMail-startup-trace.txt"),
+            DateTimeOffset.Now.ToString("O") + " " + stage + Environment.NewLine); } catch { }
         var index = Array.IndexOf(Args, "--self-test");
         if (index < 0) index = Array.IndexOf(Args, "--uninstall-ui-test");
         if (index >= 0 && index + 1 < Args.Length)
@@ -51,6 +54,23 @@ internal static class Program
     }
     [STAThread]
     static void Main(string[] args)
+    {
+        Args = args;
+        try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "BensonMail-startup-trace.txt"), ""); } catch { }
+        AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
+            StartupFailure(eventArgs.ExceptionObject as Exception ?? new Exception("Unhandled process failure"));
+        try { Run(args); }
+        catch (Exception error) { StartupFailure(error); Environment.ExitCode = 1; }
+    }
+    internal static void StartupFailure(Exception error)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "BensonMail-startup-error.txt");
+        try { File.WriteAllText(path, DateTimeOffset.Now.ToString("O") + Environment.NewLine + error); } catch { }
+        Trace("Startup failure: " + error.GetType().Name + " HRESULT=0x" + error.HResult.ToString("X8"));
+        // Avoid localization here: its own initialization may be the failure.
+        try { Desktop.StartupMessage("Mail Assistant startup failed.\n" + path + "\n" + error.GetType().Name + " (0x" + error.HResult.ToString("X8") + ")"); } catch { }
+    }
+    static void Run(string[] args)
     {
         // The official Windows App SDK module initializer establishes the shared
         // runtime dependency before Main, including with DISABLE_XAML_GENERATED_MAIN.
@@ -97,9 +117,8 @@ internal static class Program
         }
         catch (Exception e)
         {
-            var path = Path.Combine(Path.GetTempPath(), "BensonMail-startup-error.txt");
-            File.WriteAllText(path, e.ToString());
-            Desktop.Message(L.T("启动失败，错误详情已保存至：") + path);
+            StartupFailure(e);
+            Environment.ExitCode = 1;
         }
     }
 }
@@ -112,7 +131,7 @@ public sealed partial class MailApp : Application
         Program.Trace("App constructor");
         UnhandledException += (_, e) =>
         {
-            Program.Trace("Unhandled: " + e.Exception);
+            Program.Trace("Unhandled: " + e.Exception.GetType().Name);
             var index = Array.IndexOf(Program.Args, "--self-test");
             if (index < 0) index = Array.IndexOf(Program.Args, "--uninstall-ui-test");
             if (index >= 0)
@@ -121,6 +140,7 @@ public sealed partial class MailApp : Application
                 e.Handled = true;
                 Environment.Exit(1);
             }
+            else Program.StartupFailure(e.Exception);
         };
         InitializeComponent();
         Program.Trace("Control resources");
@@ -1886,7 +1906,9 @@ sealed partial class MainWindow : Window
         if (initialized) return;
         try
         {
+            Program.Trace("Requesting startup configuration");
             var config = await bridge.Call("config");
+            Program.Trace("Startup configuration received");
             if (config.TryGetProperty("report_migration", out var migration) &&
                 migration.TryGetProperty("errors", out var migrationErrors) && migrationErrors.ValueKind == JsonValueKind.Array) {
                 foreach (var problem in migrationErrors.EnumerateArray())
