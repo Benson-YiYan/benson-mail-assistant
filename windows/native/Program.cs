@@ -345,7 +345,7 @@ sealed partial class MainWindow : Window
     const int MinimumMultiSummarySelection = 2;
     const int MaximumMultiSummarySelection = 100;
     Button multiSummaryButton = null!;
-    DropDownButton reportBatchButton = null!;
+    Button reportBatchButton = null!;
     Button finishReportBatch = null!, selectAllReports = null!;
     readonly Dictionary<string, CheckBox> batchReportChecks = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> untrashableBatchPaths = new(StringComparer.OrdinalIgnoreCase);
@@ -889,7 +889,7 @@ sealed partial class MainWindow : Window
         reportFolderHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         reportFolderHeader.Children.Add(reportTreeUp);
         Grid.SetColumn(reportCurrentFolder, 1); reportFolderHeader.Children.Add(reportCurrentFolder);
-        reportBatchButton = new DropDownButton { Content = AT("批量操作", "Batch actions", "Acciones en lote") };
+        reportBatchButton = new Button { Content = AT("批量操作", "Batch actions", "Acciones en lote") + " ▾" };
         batchDeleteReport = new MenuFlyoutItem { Text = DeleteReportLabel };
         batchTrashOriginal = new MenuFlyoutItem { Text = TrashOriginalLabel };
         batchDeleteReport.Click += async (_, _) => await Guard(() => ExecuteReportBatch(false));
@@ -2379,7 +2379,7 @@ sealed partial class MainWindow : Window
             "Déjalo en blanco para usar las instrucciones predeterminadas. El texto personalizado se agrega como requisito adicional junto con el formato de seis secciones.");
         multiSummaryButton.Content = L.Bootstrap("多选总结", "Summarize selected", "Resumir selección");
         reportSearchButton.Content = AT("搜索", "Search", "Buscar");
-        reportBatchButton.Content = AT("批量操作", "Batch actions", "Acciones en lote");
+        reportBatchButton.Content = AT("批量操作", "Batch actions", "Acciones en lote") + " ▾";
         finishReportBatch.Content = AT("完成", "Done", "Listo");
         batchDeleteReport.Text = DeleteReportLabel;
         batchTrashOriginal.Text = TrashOriginalLabel;
