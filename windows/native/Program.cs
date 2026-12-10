@@ -163,6 +163,7 @@ sealed class Bridge : IDisposable
     readonly SemaphoreSlim writes = new(1);
     long sequence;
     volatile bool shuttingDown;
+    Exception? terminalFailure;
     public event Action<JsonElement>? Event;
     public Bridge(string? fixture)
     {
@@ -205,6 +206,7 @@ sealed class Bridge : IDisposable
         {
             lock (gate)
             {
+                terminalFailure = e;
                 foreach (var source in pending.Values) source.TrySetException(e);
                 pending.Clear();
             }
@@ -218,7 +220,10 @@ sealed class Bridge : IDisposable
         if (command == "shutdown") shuttingDown = true;
         var id = Interlocked.Increment(ref sequence);
         var source = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (gate) pending.Add(id, source);
+        lock (gate) {
+            if (terminalFailure != null) throw new IOException("Mail background process is unavailable.", terminalFailure);
+            pending.Add(id, source);
+        }
         await writes.WaitAsync();
         try
         {
@@ -227,7 +232,10 @@ sealed class Bridge : IDisposable
         }
         catch { lock (gate) pending.Remove(id); throw; }
         finally { writes.Release(); }
-        return await source.Task;
+        try {
+            // A dead worker before its first request must not leave startup waiting forever.
+            return command == "config" ? await source.Task.WaitAsync(TimeSpan.FromSeconds(60)) : await source.Task;
+        } finally { lock (gate) pending.Remove(id); }
     }
     internal Task WaitForExit() => process.WaitForExitAsync();
     public void Dispose()
