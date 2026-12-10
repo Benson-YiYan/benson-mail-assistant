@@ -134,7 +134,7 @@ class GmailMailbox:
         _request(self.token, '/profile', proxy=self.proxy, context=self.context)
 
     def verify_messages(self):
-        _request(self.token, '/messages', {'q': 'labelId:' + self.selected, 'maxResults': 1},
+        _request(self.token, '/messages', {'labelIds': [self.selected], 'maxResults': 1},
                  proxy=self.proxy, context=self.context)
 
     def list(self):
@@ -167,7 +167,9 @@ class GmailMailbox:
     def uid(self, command, *args):
         command = command.lower()
         if command == 'search':
-            query = 'labelId:' + self.selected
+            if not self.selected:
+                raise ValueError('Select a Gmail label before searching messages.')
+            query = ''
             if len(args) >= 2 and str(args[1]).upper() == 'SINCE':
                 since = datetime.datetime.strptime(args[2], '%d-%b-%Y').date()
                 query += ' after:' + since.isoformat()
@@ -176,7 +178,9 @@ class GmailMailbox:
                 query += ' before:' + before.isoformat()
             ids, page = [], None
             while True:
-                params = {'q': query, 'maxResults': 500}
+                params = {'labelIds': [self.selected], 'maxResults': 500}
+                if query:
+                    params['q'] = query.strip()
                 if page:
                     params['pageToken'] = page
                 data = _request(self.token, '/messages', params, proxy=self.proxy, context=self.context)

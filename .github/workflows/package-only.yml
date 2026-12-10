@@ -59,6 +59,9 @@ jobs:
           python ../script/build_language_packs.py --output evidence/test-language-packs
           if ($LASTEXITCODE -ne 0) { throw 'Language fixture generation failed' }
           $env:BENSON_MAIL_TEST_LANGUAGE_PACKS = (Resolve-Path evidence/test-language-packs/windows).Path
+          $setup = (Get-ChildItem dist -Filter 'BensonMail-Windows-x64-Setup-*.exe' | Select-Object -First 1).FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File script/check_prerequisites.ps1 -Evidence evidence -Setup "$setup" -ProvisionSharedRuntimes
+          if ($LASTEXITCODE -ne 0) { throw 'Shared runtime verification failed' }
           $exe = (Get-ChildItem dist -Recurse -Filter 'BensonMail-*.exe' | Where-Object Name -Match '^BensonMail-\d{12}\.exe$' | Select-Object -First 1).FullName
           if (!$exe) { throw 'Packaged application executable not found' }
           $result = Join-Path $PWD 'evidence/package-startup-result.json'

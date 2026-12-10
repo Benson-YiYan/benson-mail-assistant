@@ -161,6 +161,8 @@ class GmailMailbox:
     def uid(self, command, *args):
         command = command.lower()
         if command == 'search':
+            if not self.selected:
+                raise ValueError('Select a Gmail label before searching messages.')
             query = ''
             if len(args) >= 2 and str(args[1]).upper() == 'SINCE':
                 since = datetime.datetime.strptime(args[2], '%d-%b-%Y').date()
