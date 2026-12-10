@@ -1,170 +1,99 @@
-# Email Assistant
+# Mail Assistant
 
-[简体中文](README.md) · [Español](README.es.md) · [Download](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest)
+[简体中文](README.md) · [Español](README.es.md) · [Download](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest) · [User guide](https://benson-yiyan.github.io/benson-mail-assistant/guide/en/) · [Privacy](https://benson-yiyan.github.io/benson-mail-assistant/privacy.html)
 
-Turn each new email into six sections: **notice, sender, summary, actions, attachment contents and a suggested reply**.
+Turn incoming mail into six sections: **new-mail notice, sender, summary, actions, attachment content and suggested reply**. Native Mac / Windows interfaces, multiple mailboxes and your choice of AI. You can also write replies yourself.
 
-Native Windows and Mac interfaces, multiple mailboxes and your choice of AI. **Checks without new mail or pending retries do not call AI. Replies are never sent automatically.**
+The application is free. API, Codex CLI and DeepSeek Harness costs and terms depend on their providers. Monitoring without new mail or queued analysis retries does not call AI; chats, search planning and draft generation can still incur AI costs.
 
-## Download
+## Download and install
 
-Download an installer from the [latest release](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest). You do not need the source code or a terminal.
-
-| Computer | Package | Requirements |
+| Platform | Current installer | Requirements |
 | --- | --- | --- |
 | Windows x64 | `BensonMail-Windows-x64-Setup-….exe` | Windows 10 / 11 |
-| Apple silicon Mac | `BensonMail-Mac-AppleSilicon-….dmg` | macOS 14+ |
-| Intel Mac | `BensonMail-Mac-Intel-….dmg` | macOS 14+ |
+| Apple Silicon Mac | `BensonMail-Mac-AppleSilicon-….dmg` | macOS 14+ |
 
-Windows and Mac packages in one release may have different version numbers. Verify downloads using `SHA256SUMS.txt`.
+**[Latest release and notes](https://github.com/Benson-YiYan/benson-mail-assistant/releases/latest)**. The current release has no updated Intel Mac package; an Apple Silicon package is not an Intel installer. Filenames contain build versions; `SHA256SUMS.txt` is included.
 
-- **Windows:** run Setup and choose the installation folder and shortcuts. Existing installations can be upgraded in place.
-- **Mac:** open the matching DMG and drag the app into Applications. Check your processor in About This Mac.
-- Windows Setup checks .NET 8 and Windows App Runtime 1.8 (WinUI 3), asks for confirmation before downloading missing components, and reuses compatible installations. Mac includes its required runtime. Neither platform requires Python or Homebrew setup.
-- Installers are not publisher code-signed, and the Mac app is not Apple-notarized. Verify the download source and follow the operating system's approval controls if prompted.
+- **Windows:** run the installer and choose locations, shortcuts, report folder and assistant workspace. Missing .NET 8 / Windows App Runtime 1.8 components are downloaded after consent, with actual progress and cancellation; compatible installed components are reused.
+- **Mac:** open the DMG and drag the app into Applications. The package has no Developer ID signature or Apple notarization; check its source and follow the operating system's opening instructions.
+- Both packages include their Python runtime. No separate Python / Homebrew installation is needed. Install and configure Codex CLI / DeepSeek Harness separately if using them.
 
-## Get started
+## First use
 
-1. **Connect a mailbox.** Choose a preset and sign in on the provider’s official page. Gmail browser sign-in uses the Gmail API and does not require IMAP. Outlook/Microsoft 365 and other IMAP providers need IMAP enabled. Users do not register OAuth apps or enter client IDs, secrets, tenants or tokens. Other providers may require an app password or authorization code. A setup guide is available in the app.
-2. **Choose AI.** Configure a Chat Completions-compatible API base URL, key and model, or use your installed and configured Codex / DeepSeek Harness. Harness is not bundled, and no free AI service is included. API mode does not require Codex.
-3. **Choose a report folder and start monitoring.** Checks default to 60 seconds and can be customized. Empty checks do not call AI.
+1. **Mailbox:** Gmail browser sign-in uses the Gmail API; app-password connections use IMAP / SMTP. Outlook / Microsoft 365 browser sign-in uses IMAP / SMTP and may need IMAP enabled or administrator approval. Other providers use app passwords or client authorization codes. Custom IMAP servers and mailbox proxies are supported. Browser sign-in does not require users to create OAuth applications or enter client secrets. A production publishing status does not by itself remove Google's unverified-app warning.
+2. **AI:** configure a Chat Completions-compatible API, Codex CLI or DeepSeek Harness, including model and applicable reasoning level. The assistant uses the same AI service settings. The first-run wizard supports mailbox and AI setup.
+3. **Reports and monitoring:** choose a report folder and start monitoring; the default interval is 60 seconds. A newly added mailbox establishes its starting point without analyzing all old mail. Use historical-mail analysis for earlier messages. Monitoring resumes from saved progress, provided the mail remains in scope.
 
-**A newly added mailbox's first check records a starting point; it does not analyze your entire old inbox.** After that, monitoring catches up on messages received while paused or powered off, provided they remain in scope. Mailbox settings keep the selected folder and add an optional Read all mail folders switch for every selectable folder exposed by the provider.
+Gmail AI features require explicit per-account consent before mail content is used for analysis, questions or generated replies. **Handwritten replies do not call AI.** A connection test does not verify the entire receive / AI / send workflow.
 
-## Features
+## Reports and Ask about email
 
-- Multiple mailboxes, provider presets and custom IMAP host, port and encryption; choose one folder per account or enable reading all selectable folders.
-- Six-section Markdown reports, with legacy TXT viewing support.
-- Custom summary prompts and one combined report from previously read emails, including messages from different mailboxes.
-- Reports organized by receiving mailbox, date and sender; optional Report tree browsing alongside the flat list.
-- Local search across message bodies, senders and attachment names; date, sender and attachment filters.
-- Simplified Chinese, English and Spanish interfaces and new reports; existing reports remain unchanged.
-- Tray/menu bar operation, configurable intervals and report locations.
-- In-app update downloads: when several sources are available, bounded speed probes select a faster route; network failures try another source. SHA256 is verified before installation. Uninstall can retain settings and reports.
+| Feature | Behavior |
+| --- | --- |
+| Reports and tree | Markdown reports, with older text reports readable; organize by receiving account, date and sender email, or use a flat list. |
+| Search and filters | Submit with Search or Enter, rather than every keystroke. Date, sender and attachment filters apply to locally saved data. |
+| Multi-select | Enter from a report's context menu, select all, then use Batch actions to delete reports or move original messages to mailbox Trash. Deleting a report moves it to the system Trash / Recycle Bin without deleting server mail. Trashing the original does not delete its local report. |
+| Original email | View cached original content; HTML defaults to readable text; Mac additionally offers a raw-HTML view, while Windows shows readable content. Missing originals are reported, not replaced with generated summaries. |
+| Links | List email URLs in a dialog. Hyperlinks use anchor text as their heading; plain URLs contact the domain’s public HTTPS homepage for a site title, falling back to the domain. This is not necessarily the exact linked page title. Open in the default browser. Links in reports and chats are clickable too. |
+| Regenerate / combined summary | Re-analyze original mail using current AI settings, or summarize multiple messages together. This can incur AI charges. Failed regeneration preserves the previous report. |
+| Ask about email | Follow-up questions grounded in selected originals and readable attachments; Markdown, extra files, loading conversations and streaming. History browsing and conversation switching remain available during generation. |
 
-Attachment analysis depends on extractable text; scanned images and encrypted documents may not be readable. Search covers locally saved mail data and reports, not your entire remote inbox.
+Default report layout: `Mail/receiving-account/date/From sender/report.md`. Times use Beijing time. Originals, attachment caches and internal indexes live in application data rather than requiring manual JSON management.
 
-### Report folders and Report tree
+### Reply with AI or write it yourself
 
-Choose a report root in General settings, for example `Documents/Mail`. Reports use this structure:
+Opening Reply prefills the recipient and reply subject, preferring the original `Reply-To` when present. Write a body, choose a saved sending mailbox, attach files and save or send: **AI draft generation is optional**. Generated drafts accept tone and extra instructions. Mac follows the interface language; Windows lets you choose a separate draft language.
 
-```text
-Mail/
-└── 123@456.com/
-    └── 2026-10-21/
-        └── From 234@567.com/
-            └── example-11-53.md
-```
+Manual sending displays the sender, recipient, subject, body and attachments for confirmation. Gmail OAuth sends through the Gmail API; other supported connections use SMTP. A custom IMAP server does not imply the app can infer its SMTP endpoint. Delivery depends on provider permissions, networking and proxy settings. If submission is uncertain, check Sent mail before retrying.
 
-The first folder identifies the added mailbox that received the message. Dates and filename times use Beijing time; sender folders use email addresses. Unknown receiving accounts and senders use `unknown-account` and `From unknown-sender`, respectively. Characters unsuitable for filenames are safely replaced.
+## The assistant
 
-Enable Report tree in Mail reports to browse mailbox → date → sender → report. Disable it to return to the flat list. Changing the view does not change where files are saved.
+- Multiple conversations, naming after the first message, empty-chat cleanup, context compression, Markdown, streaming and copying a conversation as Markdown.
+- Select mailboxes, messages or uploaded files. **Remote mailbox searches require explicit mailbox selection**; selecting one report supplies that message's original, not access to every mailbox. Gmail AI consent still applies.
+- Read diagnostic events, times, stages, error codes and sanitized diagnostics from retained application logs, not arbitrary raw log messages; propose or perform supported sending, moving mail to Trash, batch report deletion, report grouping, incoming-rule changes and selected application settings.
+- Gmail Trash operations require additional modification permission; IMAP moves depend on provider Trash / MOVE support.
+- Supported settings include check interval, model / reasoning, notifications / quiet hours, language, report location, summary prompt, startup, usage rates and mailbox monitoring. Credentials, connection targets and the assistant's own approval controls are excluded. **Not every application setting is editable by the assistant.**
+- Mailbox folder listing is available. Current conversation actions do not create, rename or delete server mailbox folders; report-tree groups and workspace folders are different objects.
 
-Report folders contain report files only. Original message data and JSON indexes stay in the application's own data folder; indexes stored beside reports by older versions move there automatically. No manual cleanup is needed. Keeping reports during uninstall also retains this internal data so that reading original messages and asking questions can continue after reinstalling.
+### Web, workspace and generated files
 
-## Screenshots
+Use the chat's “+” menu to select inputs and require or forbid web search, workspace references and file generation independently. Unspecified options are omitted from the selection banner.
 
-Screenshots show synthetic test messages, not real user mail.
+Automatic public search and page reading are enabled by default in AI Services → assistant settings. The application asks the current AI to plan queries and retrieves public results and text; it does not control your browser. Login pages, CAPTCHAs and JavaScript-only content may be unavailable. Web content is not guaranteed to be reliable.
 
-![Windows report view](docs/images/windows.png)
+The workspace defaults to Documents and can be moved to another path. Organize folders, save original mail / reports / uploads, read workspace files and generate or modify supported files. Output formats include TXT, Markdown, CSV, DOCX, XLSX and PPTX; direct text editing supports TXT, Markdown and CSV. Office output uses structured content templates, not a complete Office editor. Reading has file-count, size and context limits, and does not ingest an unlimited workspace at once. The assistant has no general-purpose terminal or unrestricted access to the whole computer.
 
-![Mac report view](docs/images/macos.png)
+### Approval and incoming rules
 
-## Data and limitations
+Assistant operations require approval by default. Sending goes to Reply Review; other operations go to Pending Actions. Disabling approval for an operation lets the application attempt it directly. Use application receipts to determine success, not the AI's wording alone. Review drafts are editable and accept attachments.
 
-Your selected AI service receives message text and readable attachment text. Choose a service suitable for that data. Credentials use operating system protection; never include credentials or private messages in issues. AI connection tests may use provider credits.
+Incoming rules match **body, subject, sender email or receiving mailbox** using equals / contains / does not contain. Actions include moving mail, saving originals, moving to Trash, downloading attachments and automatic replies. Multiple matching rules run in order; a successful move or Trash operation stops subsequent processing. Rules do not automatically replay against all old mail.
 
-Gmail and Outlook/Microsoft 365 use browser OAuth sign-in with automatic renewal; users do not enter tokens or OAuth app details. Gmail uses `gmail.readonly` to read mail and `gmail.send` to send replies only after confirmation. Outlook uses IMAP to receive mail and SMTP to send replies; Microsoft work/school accounts may require administrator approval. Windows installer/update flows were tested on a GitHub Windows runner. Intel Mac tests ran under Rosetta, not on physical Intel hardware. Google permission verification is pending; an unverified-app warning and the current OAuth user cap may apply. Gmail content is not sent to AI by default. Before using AI features with Gmail, enable the per-mailbox consent switch; turning it off blocks future transfers.
+Even Reply to all skips automated mail, mailing lists, delivery reports, spam, self-addressed mail and noreply / no-reply / mailer-daemon / postmaster addresses to avoid reply loops.
 
-## Guides and development
+Automatic replies can use AI or fixed custom text; custom text does not call AI. Notify before automatic reply queues a review; disabling it permits automatic sending. This setting is separate from assistant-operation approvals: **the app can send automatically when configured to do so**.
 
-| Platform | User guide | Build and test |
-| --- | --- | --- |
-| Windows | [English](windows/README.en.md) / [中文](windows/README.md) / [Español](windows/README.es.md) | [Development](windows/docs/DEVELOPMENT.md) |
-| Mac | [English](macos/README.en.md) / [中文](macos/README.md) / [Español](macos/README.es.md) | [Development](macos/docs/DEVELOPMENT.md) |
+## Blocking, settings and data
 
-Source lives in `windows/` and `macos/`. Public build adaptations may differ from the commits used for the verified downloadable packages; release notes identify their versions and test scope.
+- Sender allowlists / blocklists and spam policies control automatic summaries. “Use original content as the report for blocked emails” creates readable local original-mail reports without AI. Turning it off does not remove existing reports.
+- Saving settings temporarily pauses active monitoring and then restores it; already-paused monitoring stays paused. Notifications, quiet hours, logs, historical analysis, diagnostic export and AI usage / cost records are available. Estimates are not provider invoices.
+- Mailboxes support direct, system, HTTP CONNECT and SOCKS5 proxies. AI and webpage retrieval use different network paths; do not assume browser or mailbox proxy choices govern every request. Retain error stages, HTTP / SMTP / OS codes and application versions when reporting failures.
+- In-app updates download and verify SHA256 before installation confirmation; installation can be deferred and downloads cancelled. Usage distinguishes provider-reported costs from estimates. Supported official DeepSeek / OpenRouter endpoints offer manual balance checks; account balance is not this app’s spending.
+- Mac mailbox management provides batch connection tests and Keychain authorization access; operating-system prompts depend on current permissions and credential state.
+- Simplified Chinese, English, Spanish and Chinglish are supported through bundled or downloadable language data. New reports follow the chosen language; existing reports and originals are not translated automatically.
+- Credentials use macOS Keychain or Windows current-user protection. Mail, reports, attachments, drafts and conversations are primarily local. AI features send relevant inputs to your configured provider; public web retrieval contacts websites. Do not post secrets or private messages in issues.
+- Uninstallers offer “Keep assistant conversations and workspace,” alongside separate report / configuration retention choices. **This does not preserve every Ask about email conversation.** Export important content first. Deleting local reports does not delete server mail; moving originals to mailbox Trash changes server mail.
 
-[Report a problem](https://github.com/Benson-YiYan/benson-mail-assistant/issues) with your OS version, app version and sanitized error details.
+## Guides, verification and development
 
-If this little secretary saves you time, a ⭐ is welcome.
+[Full guide](https://benson-yiyan.github.io/benson-mail-assistant/guide/en/) · [Windows setup](windows/README.en.md) · [Mac setup](macos/README.en.md) · [Windows development](windows/docs/DEVELOPMENT.md) · [Mac development](macos/docs/DEVELOPMENT.md)
 
-## Languages and language packs
+Windows builds test packaged startup and relevant installation flows; release notes describe each release's actual verification scope. Offline and connection tests do not establish delivery for every provider. Attachment extraction depends on format, size, encryption and OCR quality.
 
-The interface, installer and uninstaller support **Simplified Chinese, English and Spanish**. First use selects Chinese for Chinese system languages, Spanish for Spanish system languages and English otherwise. You can change it in General settings. Windows Setup offers **Download Simplified Chinese**, **Download English** and **Download Spanish**.
+Synthetic screenshots; appearance may differ from the current version:
 
-Only installed language packs can be used. Choosing a missing language asks “You have not downloaded this language. Download it now?” Confirm to download; cancelling or a failed download keeps the current language. New reports use the selected language with the same six analysis requirements; existing reports are not translated. The product name is **Email Assistant** in English and **Asistente de correo electrónico** in Spanish.
+![Windows reports](docs/images/windows.png)
+![Mac reports](docs/images/macos.png)
 
-## Mailbox proxies
-
-Each mailbox can use Direct, System proxy, HTTP CONNECT or SOCKS5. In mailbox settings, open Advanced connection and proxy options; start v2rayN or your proxy app and use its actual listening host, port and protocol. Save and test before resuming monitoring. A failed proxy never silently switches to Direct. The setting covers Gmail API, OAuth requests, and other providers’ IMAP/SMTP connections, not AI API traffic. PAC scripts and authenticated proxies are not supported.
-
-## Update distribution / 更新分发
-
-Stable manifest: [`distribution/manifest.json`](distribution/manifest.json). Source, documentation, language packs and installers are maintained in this repository: [Benson-YiYan/benson-mail-assistant](https://github.com/Benson-YiYan/benson-mail-assistant). Platform packages remain separate assets in the same release.
-
-The legacy update address `benson-mail-updates/main/manifest.json` remains available. The update server synchronizes the same manifest there so older versions can continue checking for and downloading updates. The separate `benson-mail-updates` repository contains only this compatibility entry. If an update check fails, a “Download the latest version from GitHub” button appears. Installing over the existing version preserves mailbox and AI settings and reports.
-
-## Summarize again and ask about an email
-
-Select a report and choose Summarize again to regenerate all six sections in the current interface language. A failed attempt preserves the previous report. The saved email index provides the original message; older reports without that index show an explanation.
-
-Ask about this email supports follow-up questions and additional files selected with the file picker. Each email has its own saved conversation that can be reopened. Factual answers use the original email and readable original attachments. Conversation is included, but generated reports, previous answers and compressed summaries are not factual evidence. Long conversations compress earlier turns into a summary while keeping recent messages, with a compression indicator. Compression is not word-for-word preservation; the complete conversation remains locally saved. Quote and verify critical figures or wording. Internal source labels are kept out of reports and chat answers.
-
-Automatic, historical, regenerated and multi-email summaries no longer use a fixed 60,000-character context cap; when the provider advertises a model window, preflight checks use a token budget with room reserved for the answer. Unknown limits are left to the provider; default chat estimates only trigger earlier-message compression and do not impose a hard cap on the original email or current question. File extraction, individual questions, request transport and local history still have their own resource limits; incomplete extraction is disclosed.
-
-These actions call your configured AI and may incur charges. Supplementary files are read only for text extraction; unreadable or oversized files cause an explicit error. No emails are sent. Conversation history is stored in local application data. Uninstalling removes it even when mailbox and AI settings are retained; copy any conversations you need before uninstalling.
-
-## Sender rules and spam
-
-Under **Mailbox & checks** (Mac) or **Email and checks** (Windows) → Block emails, choose a blacklist or whitelist. Blacklisted senders are skipped; a whitelist summarizes only listed senders. An empty whitelist skips all new emails. Rules apply to every configured mailbox and match complete sender addresses without case sensitivity. Add, select in bulk, or remove addresses.
-
-“Do not summarize spam (some providers may not support this)” uses explicit server flags, spam headers or the configured spam-folder names. Defaults are `Spam`, `Junk`, `Junk Email`, `Junk E-mail`, `[Gmail]/Spam`, `垃圾邮件` and `垃圾箱`; all are enabled by default. Uncheck a name to disable it while keeping it in the list. Use its Remove button or bulk delete to remove it, or restore defaults. Checked names match in full, case-insensitively, across all added accounts; an ordinary folder with the same name will also be skipped, so remove that entry to avoid a false positive. Only folders actually read by the app are checked. Providers that expose no spam indicators cannot be recognized. The option is off by default.
-
-All skipped emails, including those skipped by spam rules, stay in the same local Skipped mail list and are grouped by sender. Summarize one or several with the current language and AI settings. This is a one-time override and does not change the rules; failures keep the records. Delete record removes only the local record, never the original email. Rules apply to newly checked messages and do not remove existing reports.
-
-Drag the divider between the report and the email conversation to resize both areas.
-
-## New workflows and reliability improvements
-
-- **Reply drafts:** choose tone, language and instructions, then edit the recipient, subject and body before saving locally or copying. The app never sends the draft automatically.
-- **Enhanced attachment reading:** images and scanned PDFs first use native local OCR; extracted text then goes to the selected AI. System language support, file limits and recognition quality apply. Unreadable content is reported, and recognition is not guaranteed.
-- **Older-mail processing:** on Mac, open **Mailbox & checks → Summarize older mail**; on Windows, open its card under **Email and checks**. Select a mailbox and date range, then preview the message list. Search by subject or sender. **Select all** and **Select none** apply to every candidate; **Select all current search results** selects only matches and keeps selections outside the search. You can also adjust messages individually. **Apply mail blocking rules** is on by default and includes sender blocklist/allowlist plus Do not summarize spam; the preview shows how many messages are skipped. Turn it off to include all unsummarized mail in this run without changing saved rules. Confirming queues processing and may incur AI charges.
-- **Summary prompts and multi-email summaries:** set a custom prompt on **AI Service** and save it with that page. It adds guidance while the app keeps its email-safety requirements and six-section report structure. On **Mail reports**, select at least two previously read emails, including emails from different mailboxes, and confirm to send their originals and readable attachment text to the current AI for one combined report. Its filename joins the email subjects in selection order with commas and is saved under `全部邮箱/多选总结/YYYY-MM-DD/`; Report tree shows this under All mailboxes → Multi-summary → date. The filename stem is capped at 64 characters and ends in `-` when truncated. AI charges may apply.
-- **Sources and continuous questions:** inspect saved original mail, attachment extraction and reading limitations. Questions use the original message and readable original attachments as factual evidence; generated reports and earlier AI replies do not replace originals. Missing sources for older mail are reported.
-- **Notifications and quiet hours:** system notifications can be paused independently of monitoring. Quiet hours, including overnight periods, keep checking mail and saving reports.
-- **Diagnostics:** manually export sanitized operational information for troubleshooting, excluding keys, message bodies, attachments and chat contents.
-- **One Save per settings page:** mailbox, AI and General settings stage edits until their page Save. Leaving a page with unsaved edits asks for confirmation. Language, report folder and login startup are managed in General settings.
-- **Windows update downloads:** General settings is a separate page. Later dismisses the download dialog while progress continues in the background; only explicit cancellation stops it. Interrupted downloads support retry/resume, package size and SHA256 are verified, and installation still requires your action.
-
-| Complete guides | 简体中文 | English | Español |
-| --- | --- | --- | --- |
-| Mac | [中文](macos/Resources/Quick-start-zh.txt) | [English](macos/Resources/Quick-start-en.txt) | [Español](macos/Resources/Quick-start-es.txt) |
-| Windows | [中文](windows/docs/Quick-start-zh.txt) | [English](windows/docs/Quick-start-en.txt) | [Español](windows/docs/Quick-start-es.txt) |
-
-## Complete feature and settings guide
-
-Step-by-step entry points for every feature and setting:
-
-- [Mac](macos/Resources/Quick-start-en.txt)
-- [Windows](windows/docs/Quick-start-en.txt)
-
-## Cost sources and account balances
-
-Open **AI Service → View usage records** to see input/output tokens, upstream-reported costs, local estimates and the number of calls covered by each source. Upstream costs take precedence per call; those calls are excluded from local estimates. Missing costs are estimated from saved rates and token usage, or shown as Unknown when the required data is absent. Currencies are kept separate; historical records are not guessed or repriced.
-
-Official OpenRouter `usage.cost` is recorded in USD. Compatible APIs must explicitly return `usage.cost` with `cost_currency`, or a cost object containing `amount` and `currency`. Other providers continue to use estimates. An upstream-reported amount is not a substitute for the final bill.
-
-Query account balance runs only when clicked, supports official DeepSeek and OpenRouter endpoints, and does not generate AI content. Balances belong to the entire provider account and may include other applications; balance changes cannot be attributed to this app. OpenRouter balance queries require management permissions, so a normal inference key may be refused. Do not replace an inference key with a management key merely to query balances. A failed query is not displayed as a zero balance.
-
-After an update downloads and passes SHA256 verification, the app asks whether to install and restart. Choosing Later keeps the verified package for installation without downloading again.
-
-Email questions: AI replies are rendered as Markdown, including headings, paragraphs, nested lists, block quotes, tables, code blocks, links and common inline formatting.
-
-## Windows features
-
-Historical-mail summaries include mailbox and date selection, subject/sender search, individual selection, Select all, Select none and Select all current search results. Mail rules are enabled by default. Candidates scroll separately while counts remain visible.
-
-Reports offer original-email viewing and copying. Replies support a saved sender mailbox and a full recipient/subject/body review before confirmed SMTP delivery. Chat supports restoring saved conversations and removing individual extra attachments. Known-sender filters, runtime records and expanded tray commands are available.
-
-Chinglish is an additional, bundled interface language available in General settings. English words are rendered as playful Chinese sounds separated by middle dots, for example 喵·瑞泼特斯. Interface labels, guides and newly generated AI email summaries use these sounds, including automatic, historical, regenerated and multi-email summaries. Markdown, addresses, links, paths, filenames, code, dates and numbers are preserved. Copyable reply drafts retain the incoming message language. Original mail and existing reports are preserved; email chat still uses normal English.
+[Privacy](https://benson-yiyan.github.io/benson-mail-assistant/privacy.html) · [Terms](https://benson-yiyan.github.io/benson-mail-assistant/terms.html) · [Report an issue](https://github.com/Benson-YiYan/benson-mail-assistant/issues)
