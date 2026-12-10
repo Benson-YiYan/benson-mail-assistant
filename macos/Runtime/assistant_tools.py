@@ -356,6 +356,21 @@ def multi_summary(root, request):
     return {'path': str(target), 'title': target.stem, 'text': rendered}
 
 
+def reply_context(root, request):
+    """Local reply headers only; no AI invocation or AI-data consent required."""
+    chat = _chat()
+    report = chat._report(root, request['path'], chat._config(root))
+    try:
+        original = chat.read_metadata(root, report)
+    except FileNotFoundError:
+        original = {}
+    recipient = parseaddr(original.get('reply_to') or original.get('sender') or original.get('from', ''))[1]
+    subject = str(original.get('subject') or '')
+    if subject and not subject.lower().startswith('re:'):
+        subject = 'Re: ' + subject
+    return {'recipient': recipient, 'subject': subject, 'report': str(report)}
+
+
 def reply_draft(root, request):
     chat = _chat(); config = chat._config(root); report = chat._report(root, request['path'], config)
     original = chat._mail_context(root, report, config, require_original=True)['original_mail']
@@ -398,12 +413,25 @@ def draft_attachments(paths):
 
 def draft_save(root, request):
     chat = _chat(); folder = (Path(root) / 'reply_drafts').resolve()
-    path = Path(request.get('draft_path') or request.get('path', '')).expanduser().resolve()
-    if not path.is_relative_to(folder) or path.suffix != '.json' or not path.is_file(): raise ValueError('Choose an existing local reply draft.')
+    existing = request.get('draft_path') or request.get('path', '')
+    initial = None
+    if not existing:
+        if not request.get('report_path'):
+            raise ValueError('Choose an existing local reply draft.')
+        initial = {**reply_context(root, {'path': request['report_path']}),
+                   'interactive_compose': True, 'sent': False,
+                   'created_at': datetime.now(timezone.utc).isoformat()}
+        path = folder / (uuid.uuid4().hex + '.json')
+    else:
+        path = Path(existing).expanduser().resolve()
+        if not path.is_relative_to(folder) or path.suffix != '.json' or not path.is_file():
+            raise ValueError('Choose an existing local reply draft.')
     text = request.get('draft', '')
     if not isinstance(text, str) or not text.strip() or len(text) > 60000: raise ValueError('Reply draft must contain between 1 and 60000 characters.')
     with chat._locked(path):
-        value = json.loads(path.read_text(encoding='utf-8'))
+        value = initial if initial is not None else json.loads(path.read_text(encoding='utf-8'))
+        if value.get('sent') is True or value.get('send_state') in ('sent', 'sending', 'unknown'):
+            raise ValueError('This reply was already sent or its send result is uncertain; create a new draft after checking Sent mail.')
         value['draft'] = text
         for key in ('recipient', 'subject'):
             if key in request:
@@ -1132,6 +1160,7 @@ def _dispatch(root, request, controller=None):
         from mail_agent import dispatch as dispatch_mail_agent
         return dispatch_mail_agent(root, request, controller)
     if action == 'multi_summary': return multi_summary(root, request)
+    if action == 'reply_context': return reply_context(root, request)
     if action in ('reply_draft', 'draft_reply'): return reply_draft(root, request)
     if action in ('draft_save', 'reply_draft_save'): return draft_save(root, request)
     if action == 'reply_send': return reply_send(root, request, controller)

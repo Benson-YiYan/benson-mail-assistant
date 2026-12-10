@@ -35,6 +35,8 @@ struct ReplyDraftView: View {
         let initial = profiles.first(where: { $0.connection.account.caseInsensitiveCompare(report.mailboxAccount) == .orderedSame })?.id
             ?? profiles.first?.id ?? ""
         _mailboxID = ToolState(initialValue: initial)
+        _recipient = ToolState(initialValue: report.senderAddress.contains("@") ? report.senderAddress : "")
+        _subject = ToolState(initialValue: report.title.lowercased().hasPrefix("re:") ? report.title : "Re: " + report.title)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -70,12 +72,12 @@ struct ReplyDraftView: View {
             HStack {
                 Button(T("保存草稿"), systemImage: "square.and.arrow.down") {
                     Task {
-                        if let saved = await tools.perform("draft_save", ["draft_path": draftPath, "draft": draft, "recipient": recipient, "subject": subject, "attachments": attachments]) {
+                        if let saved = await tools.perform("draft_save", ["draft_path": draftPath, "report_path": report.id, "draft": draft, "recipient": recipient, "subject": subject, "attachments": attachments]) {
                             draftPath = saved["path"] as? String ?? draftPath
                             tools.notice = T("已保存")
                         }
                     }
-                }.disabled(draftPath.isEmpty || draft.isEmpty || tools.busy || sent)
+                }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tools.busy || sent)
                 Picker(T("发送邮箱"), selection: $mailboxID) {
                     Text(T("请选择邮箱")).tag("")
                     ForEach(store.mailboxProfiles) { profile in
@@ -83,7 +85,7 @@ struct ReplyDraftView: View {
                     }
                 }.frame(minWidth: 230).disabled(tools.busy || store.mailboxProfiles.isEmpty)
                 Button(sent ? T("邮件已发送") : T("发送"), systemImage: sent ? "checkmark.circle.fill" : "paperplane.fill") { confirmSend = true }
-                    .disabled(sent || draftPath.isEmpty || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || recipient.isEmpty || mailboxID.isEmpty || tools.busy)
+                    .disabled(sent || subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || recipient.isEmpty || mailboxID.isEmpty || tools.busy)
                     .accessibilityIdentifier("reply-send")
             }
             if !sendStatus.isEmpty { Text(T(sendStatus)).font(.caption).foregroundStyle(sendStatus.hasPrefix("邮件已发送") ? Color.secondary : Color.orange).textSelection(.enabled) }
@@ -91,6 +93,14 @@ struct ReplyDraftView: View {
             Spacer(minLength: 0)
         }.padding(22).frame(minWidth: 720, idealWidth: 800, minHeight: 580)
             .sheet(isPresented: $confirmSend) { sendReview }
+            .task {
+                let previousRecipient = recipient
+                let previousSubject = subject
+                if let context = await tools.perform("reply_context", ["path": report.id]) {
+                    if recipient == previousRecipient, let address = context["recipient"] as? String, !address.isEmpty { recipient = address }
+                    if subject == previousSubject, let title = context["subject"] as? String, !title.isEmpty { subject = title }
+                }
+            }
     }
     private var selectedMailbox: MailboxProfile? { store.mailboxProfiles.first(where: { $0.id == mailboxID }) }
     private var sendReview: some View {
@@ -121,8 +131,8 @@ struct ReplyDraftView: View {
         }.padding(24).frame(width: 620, height: 650)
     }
     private func sendReply() async {
-        guard let profile = selectedMailbox, !draftPath.isEmpty else { return }
-        guard let saved = await tools.perform("draft_save", ["draft_path": draftPath, "draft": draft, "recipient": recipient, "subject": subject, "attachments": attachments]) else { return }
+        guard let profile = selectedMailbox else { return }
+        guard let saved = await tools.perform("draft_save", ["draft_path": draftPath, "report_path": report.id, "draft": draft, "recipient": recipient, "subject": subject, "attachments": attachments]) else { return }
         let savedPath = saved["path"] as? String ?? draftPath
         draftPath = savedPath
         guard let result = await tools.perform("reply_send", [

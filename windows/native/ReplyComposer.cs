@@ -67,8 +67,8 @@ sealed partial class MainWindow
         var instructions = new TextBox { Header = L.T("补充要求"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 80 };
         var draft = new TextBox { Header = L.T("可编辑的回复草稿"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 220 };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        var recipient = new TextBox { Header = L.T("收件人") };
-        var subject = new TextBox { Header = L.T("主题") };
+        var recipient = new TextBox { Header = L.T("收件人"), Text = report.sender_email };
+        var subject = new TextBox { Header = L.T("主题"), Text = report.title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? report.title : "Re: " + report.title };
         var attachments = new List<string>();
         var attachmentEditor = MailAttachmentPicker(attachments);
         string draftPath = "";
@@ -86,14 +86,17 @@ sealed partial class MainWindow
         var reviewedMailbox = ""; var reviewedRecipient = ""; var reviewedSubject = ""; var reviewedBody = "";
         var sending = false;
         var generating = false;
-        void UpdateSend() => send.IsEnabled = !sent && !sending && !generating && !string.IsNullOrWhiteSpace(draftPath) &&
+        void UpdateSend() {
+            saveDraft.IsEnabled = !sent && !sending && !generating && !string.IsNullOrWhiteSpace(draft.Text);
+            send.IsEnabled = !sent && !sending && !generating && !string.IsNullOrWhiteSpace(subject.Text) &&
             !string.IsNullOrWhiteSpace(draft.Text) && !string.IsNullOrWhiteSpace(recipient.Text) && mailbox.SelectedIndex >= 0;
+        }
         void EndReview() {
             review.Visibility = cancelReview.Visibility = reviewContent.Visibility = Visibility.Collapsed;
             tone.IsEnabled = language.IsEnabled = instructions.IsEnabled = generate.IsEnabled = !sent && !sending;
             recipient.IsEnabled = subject.IsEnabled = draft.IsEnabled = mailbox.IsEnabled = !sent && !sending;
             attachmentEditor.IsEnabled = !sent && !sending;
-            saveDraft.IsEnabled = !sent && !sending && draftPath.Length > 0;
+            saveDraft.IsEnabled = !sent && !sending && !string.IsNullOrWhiteSpace(draft.Text);
             UpdateSend();
         }
         var copy = new Button { Content = L.T("复制草稿"), IsEnabled = false };
@@ -113,12 +116,13 @@ sealed partial class MainWindow
         };
         saveDraft.Click += async (_, _) => {
             saveDraft.IsEnabled = false;
-            try { await Assistant("draft_save", new { draft_path = draftPath, draft = draft.Text, recipient = recipient.Text, subject = subject.Text, attachments = attachments.ToArray() }); status.Text = L.T("本地草稿已保存，尚未发送。"); }
+            try { var saved = await Assistant("draft_save", new { draft_path = draftPath, report_path = report.path, draft = draft.Text, recipient = recipient.Text, subject = subject.Text, attachments = attachments.ToArray() }); draftPath = JsonText(saved, "path", draftPath); status.Text = L.T("本地草稿已保存，尚未发送。"); }
             catch (Exception error) { status.Text = L.T(error.Message); }
             finally { saveDraft.IsEnabled = true; }
         };
         copy.Click += (_, _) => { var data = new DataPackage(); data.SetText(draft.Text); Clipboard.SetContent(data); status.Text = L.T("草稿已复制，尚未发送。"); };
-        draft.TextChanged += (_, _) => UpdateSend(); recipient.TextChanged += (_, _) => UpdateSend();
+        subject.TextChanged += (_, _) => UpdateSend();
+        draft.TextChanged += (_, _) => { copy.IsEnabled = draft.Text.Length > 0; UpdateSend(); }; recipient.TextChanged += (_, _) => UpdateSend();
         mailbox.SelectionChanged += (_, _) => UpdateSend();
         cancelReview.Click += (_, _) => EndReview();
         send.Click += (_, _) => {
@@ -142,9 +146,9 @@ sealed partial class MainWindow
             if (sending || sent || reviewedMailbox.Length == 0) return;
             sending = true; review.IsEnabled = cancelReview.IsEnabled = false; status.Text = L.T("正在发送…");
             try {
-                var saved = await Assistant("draft_save", new { draft_path = draftPath, draft = reviewedBody, recipient = reviewedRecipient, subject = reviewedSubject, attachments = attachments.ToArray() });
+                var saved = await Assistant("draft_save", new { draft_path = draftPath, report_path = report.path, draft = reviewedBody, recipient = reviewedRecipient, subject = reviewedSubject, attachments = attachments.ToArray() });
                 draftPath = JsonText(saved, "path", draftPath);
-                var result = await Assistant("reply_send", new { draft_path = draftPath, draft = reviewedBody,
+                var result = await Assistant("reply_send", new { draft_path = draftPath, report_path = report.path, draft = reviewedBody,
                     recipient = reviewedRecipient, subject = reviewedSubject, mailbox_id = reviewedMailbox, confirmed = true });
                 sent = result.TryGetProperty("sent", out var delivered) && delivered.ValueKind == JsonValueKind.True;
                 if (!sent) throw new InvalidOperationException(L.T("发送失败，请检查邮箱设置。"));
@@ -157,6 +161,16 @@ sealed partial class MainWindow
         var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Title = L.T("回复"), CloseButtonText = L.T("关闭"),
             Content = Scroll(Stack(tone, language, instructions, Row(generate, copy, saveDraft), recipient, subject, attachmentEditor, draft, mailbox, send, reviewContent, Row(review, cancelReview), status)) };
         dialog.Closing += (_, args) => { if (sending) args.Cancel = true; };
+        dialog.Opened += async (_, _) => {
+            var previousRecipient = recipient.Text; var previousSubject = subject.Text;
+            try {
+                var context = await Assistant("reply_context", new { path = report.path });
+                var address = JsonText(context, "recipient"); var title = JsonText(context, "subject");
+                if (recipient.Text == previousRecipient && address.Length > 0) recipient.Text = address;
+                if (subject.Text == previousSubject && title.Length > 0) subject.Text = title;
+            } catch (Exception error) { status.Text = L.T(error.Message); }
+        };
+        UpdateSend();
         await dialog.ShowAsync();
     }
 }
