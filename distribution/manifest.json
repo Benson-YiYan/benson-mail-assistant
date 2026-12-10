@@ -2,32 +2,32 @@
   "schema_version": 1,
   "platforms": {
     "windows-x64": {
-      "version": "202612100916",
-      "sha256": "59e94abf260319c12beedebb5b890d375f617af59c2ffaf9f256d7d688aa2538",
-      "size": 28923209,
+      "version": "202612101413",
+      "sha256": "5dddee0e86d949afe051451f41794259166a531073a9936be9da161653d37e77",
+      "size": 26217859,
       "notes": {
-        "zh": "修复 Windows 启动白屏、卡死和闪退；完善启动错误记录及后台退出处理。",
-        "en": "Fixes Windows startup blank screens, hangs and crashes; improves startup diagnostics and worker exit handling.",
-        "es": "Corrige la pantalla blanca, los bloqueos y cierres al iniciar Windows; mejora el registro de errores y la gestión del proceso de fondo."
+        "zh": "回复支持手写并直接保存、发送，无需 AI 生成；打开即填入收件邮箱和主题；修正 Gmail 标签查询参数，保留 Windows 启动修复。",
+        "en": "Write, save and send replies without AI generation; prefill recipient and subject; correct Gmail label queries and retain the Windows startup fix.",
+        "es": "Redacta, guarda y envía respuestas sin generar con IA; completa destinatario y asunto; corrige las consultas de etiquetas de Gmail y conserva la solución de inicio de Windows."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261210/BensonMail-Windows-x64-Setup-202612100916.exe"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261210.1/BensonMail-Windows-x64-Setup-202612101413.exe"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261210/BensonMail-Windows-x64-Setup-202612100916.exe"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261210.1/BensonMail-Windows-x64-Setup-202612101413.exe"
     },
     "macos-arm64": {
-      "version": "202612050945",
-      "sha256": "a114202c2b5e1647d1325b26a761e6833b92ace3727199bf3f8952e3f2b85715",
-      "size": 36873520,
+      "version": "202612101413",
+      "sha256": "5d0873ef6fe692455992815ded123ba9bdfc1d987e6254774f0d4a3d7a170a7a",
+      "size": 36078589,
       "notes": {
-        "zh": "修复自动回复规则冲突、补齐翻译及语言下载诊断；Mac 修复 SMTP SSL 发信连接。",
-        "en": "Fixes overlapping automatic-reply rules, translations and language downloads; repairs Mac SMTP SSL connections.",
-        "es": "Corrige reglas de respuesta superpuestas, traducciones y descargas de idiomas; repara conexiones SMTP SSL en Mac."
+        "zh": "回复支持手写并直接保存、发送，无需 AI 生成；打开即填入收件邮箱和主题；修正 Gmail 标签查询参数，保留 Windows 启动修复。",
+        "en": "Write, save and send replies without AI generation; prefill recipient and subject; correct Gmail label queries and retain the Windows startup fix.",
+        "es": "Redacta, guarda y envía respuestas sin generar con IA; completa destinatario y asunto; corrige las consultas de etiquetas de Gmail y conserva la solución de inicio de Windows."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261205/BensonMail-Mac-AppleSilicon-202612050945.dmg"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261210.1/BensonMail-Mac-AppleSilicon-202612101413.dmg"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261205/BensonMail-Mac-AppleSilicon-202612050945.dmg"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261210.1/BensonMail-Mac-AppleSilicon-202612101413.dmg"
     },
     "macos-x86_64": {
       "version": "202611271357",
