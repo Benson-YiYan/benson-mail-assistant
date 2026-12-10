@@ -52,6 +52,20 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Build installer
         run: ./build.ps1
+      - name: Verify packaged Windows application starts
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          python ../script/build_language_packs.py --output evidence/test-language-packs
+          if ($LASTEXITCODE -ne 0) { throw 'Language fixture generation failed' }
+          $env:BENSON_MAIL_TEST_LANGUAGE_PACKS = (Resolve-Path evidence/test-language-packs/windows).Path
+          $exe = (Get-ChildItem dist -Recurse -Filter 'BensonMail-*.exe' | Where-Object Name -Match '^BensonMail-\d{12}\.exe$' | Select-Object -First 1).FullName
+          if (!$exe) { throw 'Packaged application executable not found' }
+          $result = Join-Path $PWD 'evidence/package-startup-result.json'
+          $process = Start-Process -FilePath $exe -ArgumentList @('--self-test', "`"$result`"") -PassThru
+          if (!$process.WaitForExit(120000)) { Stop-Process -Id $process.Id -Force; throw 'Packaged application startup timed out' }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $result)) { throw 'Packaged application startup failed' }
+          if (!(Get-Content $result -Raw | ConvertFrom-Json).ok) { throw 'Packaged application self-test failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: BensonMail-Windows-x64
