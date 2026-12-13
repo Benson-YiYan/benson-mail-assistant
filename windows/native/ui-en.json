@@ -1260,7 +1260,23 @@
     "保留小秘书对话和工作区": "Keep MailAgent chats and workspace",
     "确认删除小秘书对话和工作区？": "Delete MailAgent chats and workspace?",
     "\n将删除小秘书对话和由邮件小秘书管理的工作区项目。": "\nMailAgent chats and managed workspace items will be deleted.",
-    "被屏蔽的邮件使用原文作为报告": "Use original blocked emails as reports"
+    "被屏蔽的邮件使用原文作为报告": "Use original blocked emails as reports",
+    "保存记忆": "Save memory",
+    "保存指令": "Save instructions",
+    "记忆与指令": "Memory & instructions",
+    "memory.md 保存长期记忆，agent.md 保存自定义指令；新对话自动载入，修改后下一轮生效。": "memory.md stores memory and agent.md stores custom instructions. New chats load them automatically; changes apply next turn.",
+    "导入 EML": "Import EML",
+    "EML 邮件模板": "EML email template",
+    "选择 EML…": "Choose EML…",
+    "使用导入邮件的正文和附件，不调用 AI；收件人仍为来信的回复地址。": "Use the imported email's body and attachments without AI; replies still go to the incoming message's reply address.",
+    "邮件文件": "Email file",
+    "邮件已导出：": "Email exported: ",
+    "更新记忆": "update memory",
+    "EML 内置附件：": "Attachments included in EML: ",
+    "已导入邮件模板，请核对收件人、主题、正文和附件后发送。": "Email template imported. Check the recipient, subject, body and attachments before sending.",
+    "此模板没有可显示的文本正文，将发送 EML 中的图片、格式及附件内容。": "This template has no displayable text body; its EML image, formatting and attachment content will be sent.",
+    "已载入 EML 邮件模板；内置附件会随邮件发送，修改正文将更新模板正文。": "An EML email template is loaded. Included attachments will be sent; editing the body updates the template body.",
+    "导出邮件": "Export email"
   },
   "templates": [
     {

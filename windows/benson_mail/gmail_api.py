@@ -247,14 +247,15 @@ class GmailMailbox:
         return 'OK', [b'LOGOUT completed']
 
 
-def send_message(token, account, recipient, subject, body, proxy=None, context=None, attachments=()):
-    message = email.message.EmailMessage()
-    message['From'] = account
-    message['To'] = recipient
-    message['Subject'] = subject
-    message['Auto-Submitted'] = 'auto-generated'
-    message.set_content(body)
-    for filename, content in attachments:
-        message.add_attachment(content, maintype='application', subtype='octet-stream', filename=filename)
+def send_message(token, account, recipient, subject, body, proxy=None, context=None, attachments=(), message=None):
+    if message is None:
+        message = email.message.EmailMessage()
+        message['From'] = account
+        message['To'] = recipient
+        message['Subject'] = subject
+        message['Auto-Submitted'] = 'auto-generated'
+        message.set_content(body)
+        for filename, content in attachments:
+            message.add_attachment(content, maintype='application', subtype='octet-stream', filename=filename)
     encoded = base64.urlsafe_b64encode(message.as_bytes()).decode().rstrip('=')
     return _request(token, '/messages/send', method='POST', body={'raw': encoded}, proxy=proxy, context=context)

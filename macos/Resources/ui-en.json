@@ -1238,7 +1238,20 @@
     "保留小秘书对话和工作区": "Keep MailAgent chats and workspace",
     "请先将工作区迁移到独立文件夹，再卸载。": "Move the workspace to a separate folder before uninstalling.",
     "确认删除小秘书对话和工作区？": "Delete MailAgent chats and workspace?",
-    "\n将删除小秘书对话和由邮件小秘书管理的工作区项目。": "\nMailAgent chats and managed workspace items will be deleted."
+    "\n将删除小秘书对话和由邮件小秘书管理的工作区项目。": "\nMailAgent chats and managed workspace items will be deleted.",
+    "记忆与指令": "Memory & instructions",
+    "更新记忆": "Update memory",
+    "导入 EML": "Import EML",
+    "选择 EML 邮件": "Choose EML message",
+    "尚未选择邮件": "No message selected",
+    "保存规则时导入邮件内容和附件，不调用 AI。收件人仍为来信的回复地址。": "Saving imports the message content and attachments without AI. Replies still go to the incoming message’s reply address.",
+    "导出邮件": "Export email",
+    "邮件已导出": "Email exported",
+    "EML 内置附件": "Attachments in EML",
+    "memory.md 保存长期记忆，agent.md 保存自定义指令。新对话会自动载入；修改后下一轮生效。": "memory.md stores long-term memory; agent.md stores custom instructions. New chats load them automatically; edits apply on the next turn.",
+    "重新载入": "Reload",
+    "作为邮件内容导入，不是添加 .eml 附件": "Import as message content, not as an .eml attachment",
+    "导入邮件": "Import email"
   },
   "templates": [
     {

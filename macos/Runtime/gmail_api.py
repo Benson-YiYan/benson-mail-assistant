@@ -3,6 +3,7 @@ import base64
 import datetime
 import email
 import email.policy
+import email.parser
 import json
 import zlib
 import re
@@ -194,6 +195,8 @@ class GmailMailbox:
             return 'OK', [' '.join(self._ids).encode()]
         if command == 'fetch':
             sequence = str(args[0])
+            fields = str(args[1]) if len(args) > 1 else ''
+            header_only = 'HEADER.FIELDS' in fields.upper()
             requested = []
             for part in sequence.split(','):
                 if ':' in part:
@@ -206,21 +209,28 @@ class GmailMailbox:
                 message_id = self._ids.get(uid)
                 if not message_id:
                     continue
-                item = _request(self.token, '/messages/' + urllib.parse.quote(message_id), {'format': 'full'}, proxy=self.proxy, context=self.context)
-                payload = item.get('payload', {})
-                hdr = _headers(payload)
+                params = {'format': 'metadata', 'metadataHeaders': [
+                    'Subject', 'From', 'Date', 'X-Spam-Flag', 'X-Spam-Status', 'X-Junk-Status']}
+                if not header_only:
+                    params = {'format': 'raw'}
+                item = _request(self.token, '/messages/' + urllib.parse.quote(message_id), params,
+                                proxy=self.proxy, context=self.context)
                 raw = _raw_message(item)
+                parsed = email.parser.BytesParser(policy=email.policy.default).parsebytes(raw) if raw else None
+                hdr = ({key.lower(): str(parsed.get(key, '')) for key in
+                        ('Subject', 'From', 'Date', 'X-Spam-Flag', 'X-Spam-Status', 'X-Junk-Status')}
+                       if parsed is not None else _headers(item.get('payload', {})))
                 internal = datetime.datetime.fromtimestamp(int(item.get('internalDate', 0)) / 1000, datetime.timezone.utc)
                 flags = [b'\\Seen'] if 'UNREAD' not in item.get('labelIds', []) else []
                 meta = (f'{uid} UID {uid} FLAGS ('.encode() + b' '.join(flags) + b') INTERNALDATE "' +
                         internal.strftime('%d-%b-%Y %H:%M:%S %z').encode() + b'"')
-                if 'BODY.PEEK[HEADER.FIELDS' in sequence.upper():
+                if header_only:
                     header = email.message.EmailMessage(policy=email.policy.default)
                     for key in ('subject', 'from', 'date', 'x-spam-flag', 'x-spam-status', 'x-junk-status'):
                         if hdr.get(key):
                             header[key] = hdr[key]
                     rows.append((meta, header.as_bytes()))
-                elif 'BODY.PEEK[]' in sequence.upper() or 'RFC822' in sequence.upper():
+                elif 'BODY.PEEK[]' in fields.upper() or 'RFC822' in fields.upper():
                     rows.append((meta, raw))
                 else:
                     rows.append((meta, b''))
@@ -243,14 +253,15 @@ class GmailMailbox:
         return 'OK', [b'LOGOUT completed']
 
 
-def send_message(token, account, recipient, subject, body, proxy=None, context=None, attachments=()):
-    message = email.message.EmailMessage()
-    message['From'] = account
-    message['To'] = recipient
-    message['Subject'] = subject
-    message['Auto-Submitted'] = 'auto-generated'
-    message.set_content(body)
-    for filename, content in attachments:
-        message.add_attachment(content, maintype='application', subtype='octet-stream', filename=filename)
+def send_message(token, account, recipient, subject, body, proxy=None, context=None, attachments=(), message=None):
+    if message is None:
+        message = email.message.EmailMessage()
+        message['From'] = account
+        message['To'] = recipient
+        message['Subject'] = subject
+        message['Auto-Submitted'] = 'auto-generated'
+        message.set_content(body)
+        for filename, content in attachments:
+            message.add_attachment(content, maintype='application', subtype='octet-stream', filename=filename)
     encoded = base64.urlsafe_b64encode(message.as_bytes()).decode().rstrip('=')
     return _request(token, '/messages/send', method='POST', body={'raw': encoded}, proxy=proxy, context=context)

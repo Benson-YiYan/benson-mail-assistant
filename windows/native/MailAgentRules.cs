@@ -32,7 +32,7 @@ sealed partial class MainWindow
         "reply" => AT("自动回复", "Automatic reply", "Respuesta automática"),
         _ => key
     };
-    sealed record RuleEditor(FrameworkElement View, Func<object> Data, Func<bool> Valid, Button Up, Button Down, Button Delete);
+    sealed record RuleEditor(FrameworkElement View, Func<object> Data, Func<bool> Valid, Button Up, Button Down, Button Delete, Action<JsonElement> Saved);
 
     async Task ShowAgentRules() => await ShowAgentRules(await AgentCall("rules"));
 
@@ -150,7 +150,9 @@ sealed partial class MainWindow
                 var data = Data();
                 var response = await AgentCall(persist ? "rules_save" : "rules_preview", ("rules", data));
                 if (persist) {
-                    baseline = JsonSerializer.Serialize(data);
+                    var savedRules = AgentItems(response, "rules").ToArray();
+                    for (var index = 0; index < Math.Min(rules.Count, savedRules.Length); index++) rules[index].Saved(savedRules[index]);
+                    baseline = JsonSerializer.Serialize(Data());
                     Status(AT("已保存来信规则", "Incoming mail rules saved", "Reglas guardadas"));
                 } else {
                     var labels = AgentItems(response, "matches").Select(item => string.Join(" · ", new[] {
@@ -261,9 +263,22 @@ sealed partial class MainWindow
         instructions.AcceptsReturn = true;
         instructions.TextWrapping = TextWrapping.Wrap;
         instructions.MaxHeight = 90;
-        var replyMode = Choice(AT("回复方式", "Reply mode", "Modo de respuesta"), new[] { "ai", "custom" },
+        var replyModes = new[] { "ai", "custom", "eml" };
+        var replyMode = Choice(AT("回复方式", "Reply mode", "Modo de respuesta"), replyModes,
             key => key == "custom" ? AT("自定义回复", "Custom reply", "Respuesta personalizada")
+                : key == "eml" ? AT("导入 EML", "Import EML", "Importar EML")
                 : AT("AI 生成", "Generate with AI", "Generar con IA"), JsonText(rule, "reply_mode"), 0);
+        var replyEmlPath = Input(AT("EML 邮件模板", "EML email template", "Plantilla de correo EML"), JsonText(rule, "reply_eml_path"));
+        replyEmlPath.IsReadOnly = true;
+        var importEml = new Button { Content = AT("选择 EML…", "Choose EML…", "Elegir EML…") };
+        var replyEml = Stack(replyEmlPath, importEml, Note(AT("使用导入邮件的正文和附件，不调用 AI；收件人仍为来信的回复地址。", "Use the imported email's body and attachments without AI; replies still go to the incoming message's reply address.", "Usa cuerpo y adjuntos del correo importado sin IA; la respuesta se envía a la dirección de respuesta del mensaje entrante.")));
+        importEml.Click += async (_, _) => {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add(".eml");
+            var file = await picker.PickSingleFileAsync();
+            if (file != null) { replyEmlPath.Text = file.Path; changed(); }
+        };
         var replyBody = Input(AT("回复正文", "Reply body", "Cuerpo de la respuesta"), JsonText(rule, "reply_body"));
         replyBody.AcceptsReturn = true;
         replyBody.TextWrapping = TextWrapping.Wrap;
@@ -307,15 +322,17 @@ sealed partial class MainWindow
         Grid.SetColumn(field, 1); conditions.Children.Add(field);
         Grid.SetColumn(compare, 2); conditions.Children.Add(compare);
         Grid.SetColumn(value, 3); conditions.Children.Add(value);
-        var respondent = Stack(replyMode, tone, instructions, replyBody, remind);
+        var respondent = Stack(replyMode, tone, instructions, replyBody, replyEml, remind);
         var execution = Row(new TextBlock { Text = actionLabel, VerticalAlignment = VerticalAlignment.Center }, action);
         string ActionKey() => AgentRuleActions[action.SelectedIndex];
         bool CustomReply() => ActionKey() == "reply" && replyMode.SelectedIndex == 1;
+        bool EmlReply() => ActionKey() == "reply" && replyMode.SelectedIndex == 2;
         void RefreshForm()
         {
             var key = ActionKey();
-            tone.Visibility = instructions.Visibility = CustomReply() ? Visibility.Collapsed : Visibility.Visible;
+            tone.Visibility = instructions.Visibility = CustomReply() || EmlReply() ? Visibility.Collapsed : Visibility.Visible;
             replyBody.Visibility = CustomReply() ? Visibility.Visible : Visibility.Collapsed;
+            replyEml.Visibility = EmlReply() ? Visibility.Visible : Visibility.Collapsed;
             all.Visibility = respondent.Visibility = key == "reply" ? Visibility.Visible : Visibility.Collapsed;
             conditions.Visibility = key == "reply" && all.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
             target.Visibility = key is "move" or "save" or "attachments" ? Visibility.Visible : Visibility.Collapsed;
@@ -336,18 +353,24 @@ sealed partial class MainWindow
         enabled.Checked += (_, _) => changed(); enabled.Unchecked += (_, _) => changed();
         remind.Checked += (_, _) => changed(); remind.Unchecked += (_, _) => changed();
         field.SelectionChanged += (_, _) => changed(); compare.SelectionChanged += (_, _) => changed();
-        foreach (var text in new[] { value, destination, tone, instructions, replyBody }) text.TextChanged += (_, _) => changed();
+        foreach (var text in new[] { value, destination, tone, instructions, replyBody, replyEmlPath }) text.TextChanged += (_, _) => changed();
         object Data() => new {
             enabled = enabled.IsChecked == true,
             field = AgentRuleFields[field.SelectedIndex], comparison = AgentRuleComparisons[compare.SelectedIndex],
             action = ActionKey(), value = ActionKey() == "reply" && all.IsChecked == true ? "" : value.Text.Trim(),
             destination = destination.Text.Trim(), tone = tone.Text.Trim(), instructions = instructions.Text.Trim(),
-            reply_mode = CustomReply() ? "custom" : "ai", reply_body = CustomReply() ? replyBody.Text : "",
+            reply_mode = ActionKey() == "reply" ? replyModes[replyMode.SelectedIndex] : "ai", reply_body = CustomReply() ? replyBody.Text : "",
+            reply_eml_path = EmlReply() ? replyEmlPath.Text : "",
             remind = remind.IsChecked == true
         };
         bool Valid() => (conditions.Visibility == Visibility.Collapsed || !string.IsNullOrWhiteSpace(value.Text))
             && (target.Visibility == Visibility.Collapsed || !string.IsNullOrWhiteSpace(destination.Text))
-            && (!CustomReply() || !string.IsNullOrWhiteSpace(replyBody.Text));
-        return new RuleEditor(Card(Stack(header, execution, all, conditions, respondent, target), 10), Data, Valid, up, down, delete);
+            && (!CustomReply() || !string.IsNullOrWhiteSpace(replyBody.Text))
+            && (!EmlReply() || !string.IsNullOrWhiteSpace(replyEmlPath.Text));
+        void Saved(JsonElement saved) {
+            var snapshot = JsonText(saved, "reply_eml_path");
+            if (EmlReply() && snapshot.Length > 0) replyEmlPath.Text = snapshot;
+        }
+        return new RuleEditor(Card(Stack(header, execution, all, conditions, respondent, target), 10), Data, Valid, up, down, delete, Saved);
     }
 }

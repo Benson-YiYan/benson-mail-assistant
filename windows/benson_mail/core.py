@@ -451,6 +451,10 @@ class Service:
                         raw, received = box.fetch(int(key))
                     with check_stage('message_read'):
                         job['message']=extract_message(raw, received)
+                    from .eml_tools import cache_original, MAX_ORIGINAL_BYTES
+                    if len(raw) <= MAX_ORIGINAL_BYTES:
+                        job['message']['raw_eml_path'] = cache_original(policy_root, raw)
+                    job['message']['mail_folder'] = self.config.get('mail_folder', 'INBOX')
                     job['message'].update(uid=str(key), uidvalidity=validity, mailbox_key=mailbox_id(self.config),
                                           mailbox_account=normalize(self.config)['account'])
                     if job.get('historical'): job['message']['historical'] = True

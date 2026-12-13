@@ -17,6 +17,7 @@ struct MailAgentView: View {
     @StateObject private var reviewTools: AssistantTools
     @StateObject private var navigationTools: AssistantTools
     @StateObject private var generationTools: AssistantTools
+    @StateObject private var notesTools: AssistantTools
     @AgentState private var conversations: [[String: Any]] = []
     @AgentState private var messageCount = 0
     @AgentState private var messages: [[String: Any]] = []
@@ -45,6 +46,8 @@ struct MailAgentView: View {
     @AgentState private var webMode = "auto"
     @AgentState private var workspaceMode = "auto"
     @AgentState private var generationMode = "auto"
+    @AgentState private var memoryMode = "auto"
+    @AgentState private var showNotes = false
     @AgentState private var streamingID: String?
     @AgentState private var streamingFiles: [String] = []
     @AgentState private var streamingHistory: [[String: Any]] = []
@@ -69,6 +72,7 @@ struct MailAgentView: View {
         _reviewTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
         _navigationTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
         _generationTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
+        _notesTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
     }
 
     var body: some View {
@@ -146,6 +150,7 @@ struct MailAgentView: View {
                             .truncationMode(.middle)
                             .help(conversationTitle)
                         Spacer(minLength: 8)
+                        Button(MA("记忆与指令", "Memory & instructions", "Memoria e instrucciones"), systemImage: "book") { showNotes = true }.accessibilityIdentifier("agent-notes-open")
                         Button(MA("回复审核", "Review replies", "Revisar respuestas"), systemImage: "tray") { showReviews = true }
                             .overlay(alignment: .topTrailing) { countBadge(replyReviewCount) }
                             .help(MA("回复审核", "Review replies", "Revisar respuestas"))
@@ -181,6 +186,7 @@ struct MailAgentView: View {
         }
         .onChange(of: reviewRequest) { _, _ in showReviews = true }
         .sheet(isPresented: $showReviews, onDismiss: { Task { await listChats(); if !conversation.isEmpty { load(conversation) } } }) { MailAgentReviewView(tools: reviewTools) }
+        .sheet(isPresented: $showNotes) { AgentNotesEditor(tools: notesTools) }
         .sheet(isPresented: $workspace) { MailAgentWorkspace(tools: tools, report: report) }
         .sheet(isPresented: $showRules) { MailAgentRulesView(tools: tools) }
         .sheet(item: $pendingAction) { confirmation($0) }
@@ -203,7 +209,8 @@ struct MailAgentView: View {
         VStack(alignment: .leading, spacing: 6) {
             let labels = [(webMode, MA("联网搜索", "web search", "búsqueda web")),
                           (workspaceMode, MA("引用工作区", "workspace", "espacio de trabajo")),
-                          (generationMode, MA("生成文件", "file generation", "generación de archivos"))]
+                          (generationMode, MA("生成文件", "file generation", "generación de archivos")),
+                          (memoryMode, MA("更新记忆", "update memory", "actualizar memoria"))]
             let selected = labels.filter { $0.0 != "auto" }.map { mode, label in
                 (mode == "require" ? MA("必须", "Require: ", "Obligatorio: ") : MA("禁止", "Forbid: ", "Prohibido: ")) + label
             } + (selectedMailboxes.isEmpty ? [] : [MA("邮箱", "Mailboxes", "Buzones") + " \(selectedMailboxes.count)"])
@@ -239,7 +246,9 @@ struct MailAgentView: View {
                         modeMenu(MA("联网搜索", "Web search", "Búsqueda web"), $webMode)
                         modeMenu(MA("引用工作区", "Reference workspace", "Incluir espacio de trabajo"), $workspaceMode)
                         modeMenu(MA("生成文件", "Generate files", "Generar archivos"), $generationMode)
+                        modeMenu(MA("更新记忆", "Update memory", "Actualizar memoria"), $memoryMode)
                     } label: { Image(systemName: "plus") }
+                    .accessibilityIdentifier("agent-options-menu")
                     .accessibilityLabel(MA("对话选项", "Conversation options", "Opciones de conversación"))
                     .help(MA("对话选项", "Conversation options", "Opciones de conversación"))
                     Spacer()
@@ -273,7 +282,7 @@ struct MailAgentView: View {
         }
     }
 
-    private func modeMenu(_ label: String, _ mode: Binding<String>) -> some View {
+    func modeMenu(_ label: String, _ mode: Binding<String>) -> some View {
         Picker(label, selection: mode) {
             Text(MA("未指定", "Automatic", "Automático")).tag("auto")
             Text(MA("必须", "Require", "Obligatorio")).tag("require")
@@ -379,7 +388,7 @@ struct MailAgentView: View {
             }
             let id = conversation, attachments = files
             let values: [String: Any] = ["id": id, "text": text, "limit": max(60, messages.count), "mailboxes": selectedMailboxes.sorted(),
-                                         "reports": selectedReports.sorted(), "files": attachments.map(\.path), "workspace_mode": workspaceMode, "web_mode": webMode, "generation_mode": generationMode]
+                                         "reports": selectedReports.sorted(), "files": attachments.map(\.path), "workspace_mode": workspaceMode, "web_mode": webMode, "generation_mode": generationMode, "memory_mode": memoryMode]
             streamingHistory = messages; streamingCompressed = compressed; streamingMessageCount = messageCount
             streamingID = id; streamingQuestion = text; partialAnswer = ""; streamingFiles = attachments.map(\.path)
             question = ""; files = []

@@ -1260,7 +1260,23 @@
     "保留小秘书对话和工作区": "Conservar las conversaciones y el espacio de trabajo",
     "确认删除小秘书对话和工作区？": "¿Eliminar las conversaciones y el espacio de trabajo?",
     "\n将删除小秘书对话和由邮件小秘书管理的工作区项目。": "\nSe eliminarán las conversaciones y los elementos gestionados del espacio de trabajo.",
-    "被屏蔽的邮件使用原文作为报告": "Usar el correo bloqueado original como informe"
+    "被屏蔽的邮件使用原文作为报告": "Usar el correo bloqueado original como informe",
+    "保存记忆": "Guardar memoria",
+    "保存指令": "Guardar instrucciones",
+    "记忆与指令": "Memoria e instrucciones",
+    "memory.md 保存长期记忆，agent.md 保存自定义指令；新对话自动载入，修改后下一轮生效。": "memory.md guarda memoria y agent.md instrucciones. Se cargan al iniciar chats y los cambios se aplican en el siguiente turno.",
+    "导入 EML": "Importar EML",
+    "EML 邮件模板": "Plantilla de correo EML",
+    "选择 EML…": "Elegir EML…",
+    "使用导入邮件的正文和附件，不调用 AI；收件人仍为来信的回复地址。": "Usa cuerpo y adjuntos del correo importado sin IA; la respuesta se envía a la dirección de respuesta del mensaje entrante.",
+    "邮件文件": "Archivo de correo",
+    "邮件已导出：": "Correo exportado: ",
+    "更新记忆": "actualizar memoria",
+    "EML 内置附件：": "Adjuntos incluidos en EML: ",
+    "已导入邮件模板，请核对收件人、主题、正文和附件后发送。": "Plantilla importada. Comprueba destinatario, asunto, cuerpo y adjuntos antes de enviar.",
+    "此模板没有可显示的文本正文，将发送 EML 中的图片、格式及附件内容。": "Esta plantilla no tiene texto visible; se enviarán su contenido EML, imágenes, formato y adjuntos.",
+    "已载入 EML 邮件模板；内置附件会随邮件发送，修改正文将更新模板正文。": "Plantilla EML cargada. Se enviarán los adjuntos incluidos; editar el cuerpo actualiza el cuerpo de la plantilla.",
+    "导出邮件": "Exportar correo"
   },
   "templates": [
     {

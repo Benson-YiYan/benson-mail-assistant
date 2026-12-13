@@ -351,7 +351,7 @@ sealed partial class MainWindow : Window
     readonly HashSet<string> untrashableBatchPaths = new(StringComparer.OrdinalIgnoreCase);
     int untrashableSelectedCount;
     bool changingBatchChecks;
-    MenuFlyoutItem batchDeleteReport = null!, batchTrashOriginal = null!;
+    MenuFlyoutItem batchDeleteReport = null!, batchTrashOriginal = null!, batchExportMail = null!;
     readonly HashSet<string> batchReportPaths = new(StringComparer.OrdinalIgnoreCase);
     bool reportBatchMode, reportBatchBusy;
     readonly MarkdownReportView preview = new() { VerticalAlignment = VerticalAlignment.Stretch };
@@ -892,9 +892,12 @@ sealed partial class MainWindow : Window
         reportBatchButton = new Button { Content = AT("批量操作", "Batch actions", "Acciones en lote") + " ▾" };
         batchDeleteReport = new MenuFlyoutItem { Text = DeleteReportLabel };
         batchTrashOriginal = new MenuFlyoutItem { Text = TrashOriginalLabel };
+        batchExportMail = new MenuFlyoutItem { Text = ExportMailLabel };
+        batchExportMail.Click += async (_, _) => await Guard(ExportSelectedMail);
         batchDeleteReport.Click += async (_, _) => await Guard(() => ExecuteReportBatch(false));
         batchTrashOriginal.Click += async (_, _) => await Guard(() => ExecuteReportBatch(true));
         var batchMenu = new MenuFlyout();
+        batchMenu.Items.Add(batchExportMail);
         batchMenu.Items.Add(batchDeleteReport);
         batchMenu.Items.Add(batchTrashOriginal);
         reportBatchButton.Flyout = batchMenu;
@@ -1771,6 +1774,7 @@ sealed partial class MainWindow : Window
         }
         UpdateReportBatchToolbar();
     }
+    string ExportMailLabel => AT("导出邮件", "Export email", "Exportar correo");
     string DeleteReportLabel => AT("删除报告", "Delete report", "Eliminar informe");
     string TrashOriginalLabel => AT("移到邮箱垃圾箱", "Move to mailbox Trash", "Mover a la papelera del buzón");
     static bool CanTrashOriginal(Report report) => report.original_available && !report.is_multi_summary;
@@ -1841,6 +1845,9 @@ sealed partial class MainWindow : Window
         menu.Items.Add(selectMultiple);
         if (reportBatchMode) return menu;
         menu.Items.Add(new MenuFlyoutSeparator());
+        var export = new MenuFlyoutItem { Text = ExportMailLabel, IsEnabled = !report.is_multi_summary };
+        export.Click += async (_, _) => await Guard(() => ExportMail(report));
+        menu.Items.Add(export);
         void Add(string label, string prompt, string action, bool enabled)
         {
             var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
@@ -2382,6 +2389,7 @@ sealed partial class MainWindow : Window
         reportBatchButton.Content = AT("批量操作", "Batch actions", "Acciones en lote") + " ▾";
         finishReportBatch.Content = AT("完成", "Done", "Listo");
         batchDeleteReport.Text = DeleteReportLabel;
+        batchExportMail.Text = ExportMailLabel;
         batchTrashOriginal.Text = TrashOriginalLabel;
     }
 
@@ -2703,6 +2711,7 @@ sealed partial class MainWindow : Window
             Check((await bridge.Call("report_view")).GetProperty("report_tree").GetBoolean(),
                 "Report tree preference persists independently of editable settings pages");
             await ReportTreePointerSelfTest(Check, report);
+            EmlControlsSelfTest(Check, report);
             var syntheticMultiPath = Path.Combine(fixture!, "全部邮箱", "多选总结", "2026-11-06", "合同,邮件.md");
             var multiTreeReport = new Report(syntheticMultiPath, "合同,邮件", "多封邮件", "2026-11-06", null) {
                 day = "2026-11-06", is_multi_summary = IsMultiSummaryPath(syntheticMultiPath)

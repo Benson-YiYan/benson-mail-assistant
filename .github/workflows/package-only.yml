@@ -22,8 +22,21 @@ jobs:
           python3 -m venv .package-venv
           .package-venv/bin/python -m pip install --upgrade pip
           .package-venv/bin/python -m pip install -r requirements-build.txt
+      - name: Validate translations and backend regression tests
+        run: |
+          python3 ../script/test_language_catalogs.py
+          .package-venv/bin/python -m unittest discover -s tests -v
       - name: Build application
         run: ./script/build_and_run.sh --build-only arm64
+      - name: Packaged Mac UI regression test
+        run: python3 script/test_ui.py evidence/feature-ui dist/邮件小秘书.app
+      - name: Upload Mac UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mac-feature-ui-evidence
+          path: macos/evidence/feature-ui/
+          if-no-files-found: warn
       - name: Package DMG
         run: python3 script/package_release.py dist dist/邮件小秘书.app
       - uses: actions/upload-artifact@v4
@@ -49,7 +62,13 @@ jobs:
           dotnet-version: '8.0.x'
           global-json-file: windows/global.json
       - name: Install packaging dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt -r requirements-test.txt
+      - name: Validate translations and backend regression tests
+        run: |
+          python ../script/test_language_catalogs.py
+          if ($LASTEXITCODE -ne 0) { throw 'Language catalog validation failed' }
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Backend regression tests failed' }
       - name: Build installer
         run: ./build.ps1
       - name: Verify packaged Windows application starts

@@ -356,6 +356,105 @@ def multi_summary(root, request):
     return {'path': str(target), 'title': target.stem, 'text': rendered}
 
 
+def _eml_module():
+    if WINDOWS:
+        from . import eml_tools
+    else:
+        import eml_tools
+    return eml_tools
+
+
+def reply_import_eml(root, request):
+    eml = _eml_module(); chat = _chat()
+    template, message = eml.snapshot(root, request.get('eml_path', ''))
+    body = eml.body_preview(message)
+    context = reply_context(root, {'path': request['report_path']}) if request.get('report_path') else {}
+    previous_path = request.get('draft_path')
+    previous = {}
+    if previous_path:
+        file = Path(previous_path).expanduser().resolve()
+        folder = (Path(root) / 'reply_drafts').resolve()
+        if file.parent != folder or not file.is_file():
+            raise ValueError('Choose an existing local reply draft.')
+        previous = json.loads(file.read_text(encoding='utf-8'))
+        if previous.get('sent') or previous.get('send_state') in ('sent', 'sending', 'unknown'):
+            raise ValueError('This reply was already sent or its send result is uncertain; create a new draft.')
+    path = Path(root) / 'reply_drafts' / (uuid.uuid4().hex + '.json')
+    recipient = context.get('recipient') or previous.get('recipient') or parseaddr(str(message.get('To', '')))[1]
+    result = {'draft': body, 'recipient': recipient, 'subject': str(message.get('Subject') or context.get('subject') or ''),
+              'attachments': previous.get('attachments', []), 'imported_attachments': eml.attachment_names(message),
+              'eml_template': template, 'interactive_compose': True, 'sent': False,
+              'report': context.get('report', previous.get('report', '')),
+              'created_at': datetime.now(timezone.utc).isoformat()}
+    chat._atomic(path, json.dumps(result, ensure_ascii=False))
+    return {**result, 'path': str(path), 'draft_path': str(path)}
+
+
+def _original_report_eml(root, request, controller=None):
+    eml = _eml_module(); chat = _chat(); config = chat._config(root)
+    report = chat._report(root, request['path'], config)
+    source = read_metadata(root, report)
+    if not isinstance(source, dict) or source.get('unavailable') or source.get('multi_summary'):
+        raise ValueError('The original email is unavailable; a generated report cannot be exported as an original email.')
+    raw = eml.original_bytes(root, source)
+    if raw is None:
+        if WINDOWS:
+            from . import mail_agent as agent
+            from .mailbox_config import connect, require_ok
+            from .gmail_api import GmailMailbox, _request, _decode
+        else:
+            import mail_agent as agent
+            from mailbox_config import connect, require_ok
+            from gmail_api import GmailMailbox, _request, _decode
+        account = account_for(source, config).casefold()
+        profile = agent._accounts(config).get(account)
+        if profile is None:
+            raise ValueError('The original mailbox is no longer configured and no complete local EML is available.')
+        uid = str(source.get('uid') or '')
+        validity = str(source.get('uidvalidity') or '')
+        if not uid.isascii() or not uid.isdigit() or not validity.isascii() or not validity.isdigit():
+            raise ValueError('The original email has no verifiable server identity or complete local EML.')
+        connection, secret = _selected_mailbox(root, config, agent._account_id(profile), controller)
+        if not source.get('mail_folder') and source.get('mailbox_key') and source['mailbox_key'] != agent._account_id(profile) and not source.get('message_id'):
+            raise ValueError('The original folder cannot be verified for this older email record.')
+        if source.get('mail_folder'):
+            connection['mail_folder'] = source['mail_folder']
+        client = connect(connection, secret)
+        try:
+            if isinstance(client, GmailMailbox):
+                item = _request(client.token, '/messages/' + format(int(uid), 'x'), {'format':'raw'},
+                                proxy=client.proxy, context=client.context)
+                raw = _decode(item.get('raw'))
+            else:
+                found = client.response('UIDVALIDITY')[1]
+                if found != [validity.encode('ascii')]:
+                    raise ValueError('The mailbox folder identity changed; the original email cannot be verified.')
+                rows = require_ok(client.uid('FETCH', uid, '(UID BODY.PEEK[])'), 'FETCH')
+                raw = next((row[1] for row in rows if isinstance(row, tuple) and len(row)>1 and isinstance(row[1], bytes)), None)
+                if raw is None:
+                    raise ValueError('The original email is no longer available on the server.')
+        finally:
+            try: client.logout()
+            except Exception: pass
+        expected_id = str(source.get('message_id') or '').strip().strip('<>').casefold()
+        if expected_id:
+            actual_id = str(BytesParser(policy=policy.default).parsebytes(raw, headersonly=True).get('Message-ID') or '').strip().strip('<>').casefold()
+            if actual_id != expected_id:
+                raise ValueError('The server message does not match the stored original email identity.')
+        cache = eml.cache_original(root, raw)
+        if WINDOWS:
+            from .report_metadata import write_metadata
+        else:
+            from report_metadata import write_metadata
+        write_metadata(root, report, {**source, 'raw_eml_path': cache})
+    return raw, source
+
+
+def export_eml(root, request, controller=None):
+    raw, source = _original_report_eml(root, request, controller)
+    return {'path': _eml_module().export_bytes(raw, request.get('destination', ''), overwrite=request.get('overwrite') is True), 'bytes': len(raw)}
+
+
 def reply_context(root, request):
     """Local reply headers only; no AI invocation or AI-data consent required."""
     chat = _chat()
@@ -427,9 +526,11 @@ def draft_save(root, request):
         if not path.is_relative_to(folder) or path.suffix != '.json' or not path.is_file():
             raise ValueError('Choose an existing local reply draft.')
     text = request.get('draft', '')
-    if not isinstance(text, str) or not text.strip() or len(text) > 60000: raise ValueError('Reply draft must contain between 1 and 60000 characters.')
+    if not isinstance(text, str) or len(text) > 60000: raise ValueError('Reply draft must contain between 1 and 60000 characters.')
     with chat._locked(path):
         value = initial if initial is not None else json.loads(path.read_text(encoding='utf-8'))
+        if not text.strip() and not value.get('eml_template'):
+            raise ValueError('Reply draft must contain between 1 and 60000 characters.')
         if value.get('sent') is True or value.get('send_state') in ('sent', 'sending', 'unknown'):
             raise ValueError('This reply was already sent or its send result is uncertain; create a new draft after checking Sent mail.')
         value['draft'] = text
@@ -536,7 +637,7 @@ def _proxy_smtp_classes(proxy, context):
     return ProxySMTP, ProxySMTPSSL
 
 
-def _validate_send_fields(recipient, subject, body):
+def _validate_send_fields(recipient, subject, body, *, allow_empty_body=False):
     if not isinstance(recipient, str) or len(recipient) > 254 or any(c in recipient for c in '\r\n'):
         raise ValueError('Invalid draft recipient or subject.')
     parsed_name, parsed_address = parseaddr(recipient)
@@ -544,7 +645,7 @@ def _validate_send_fields(recipient, subject, body):
         raise ValueError('Reply recipient must be one complete email address.')
     if not isinstance(subject, str) or not subject.strip() or len(subject) > 1000 or any(c in subject for c in '\r\n'):
         raise ValueError('Invalid draft recipient or subject.')
-    if not isinstance(body, str) or not body.strip() or len(body) > 60000:
+    if not isinstance(body, str) or (not body.strip() and not allow_empty_body) or len(body) > 60000:
         raise ValueError('Reply draft must contain between 1 and 60000 characters.')
     return parsed_address
 
@@ -584,7 +685,7 @@ def _reply_send_locked(root, request, controller, path, chat):
         raise ValueError('This reply was already sent; create a new draft before sending another message.')
     if existing_draft.get('send_state') in ('sending', 'unknown'):
         raise ValueError('The previous send result is uncertain. Check the Sent folder before creating a new reply.')
-    recipient = _validate_send_fields(request.get('recipient'), request.get('subject'), request.get('draft'))
+    recipient = _validate_send_fields(request.get('recipient'), request.get('subject'), request.get('draft'), allow_empty_body=bool(existing_draft.get('eml_template')))
     if (existing_draft.get('recipient') != recipient or existing_draft.get('subject') != request.get('subject')
             or existing_draft.get('draft') != request.get('draft')):
         raise ValueError('Save the latest reply draft before sending.')
@@ -639,8 +740,11 @@ def _reply_send_locked(root, request, controller, path, chat):
     message['Auto-Submitted'] = 'auto-generated'
     message.set_content(request['draft'])
     attachments = list(draft_attachments(existing_draft.get('attachments', [])))
-    for filename, content in attachments:
-        message.add_attachment(content, maintype='application', subtype='octet-stream', filename=filename)
+    if existing_draft.get('eml_template'):
+        message = _eml_module().compose(root, existing_draft['eml_template'], connection.get('account', ''), recipient, request['subject'], request['draft'], attachments)
+    else:
+        for filename, content in attachments:
+            message.add_attachment(content, maintype='application', subtype='octet-stream', filename=filename)
     existing_draft['draft'] = request['draft']
     existing_draft['recipient'] = recipient
     existing_draft['subject'] = request['subject']
@@ -655,7 +759,7 @@ def _reply_send_locked(root, request, controller, path, chat):
             else:
                 from gmail_api import send_message
             submitting = True
-            send_message(secret, connection.get('account', ''), recipient, request['subject'], request['draft'], proxy=proxy, context=context, **({'attachments': attachments} if attachments else {}))
+            send_message(secret, connection.get('account', ''), recipient, request['subject'], request['draft'], proxy=proxy, context=context, **({'message': message} if existing_draft.get('eml_template') else {'attachments': attachments} if attachments else {}))
         elif security == 'ssl':
             with SMTP_SSL(server, port, timeout=30, context=context) as client:
                 _smtp_auth(client, connection, secret, oauth2)
@@ -1122,6 +1226,28 @@ def _error_for_report_original(chat, config):
 def _dispatch(root, request, controller=None):
     action = request.get('action') or request.get('op')
     if action == 'reports_migrate': return migrate_reports(root, _chat()._config(root), windows=WINDOWS)
+    if action == 'batch_report_action' and request.get('operation') == 'export_eml':
+        paths = request.get('paths')
+        directory = Path(request.get('directory') or '').expanduser()
+        if not isinstance(paths, list) or not paths or any(not isinstance(path, str) for path in paths) or not directory.is_absolute() or not directory.is_dir():
+            raise ValueError('Select reports and an existing export folder.')
+        completed, failures, files = [], [], []
+        eml = _eml_module()
+        for path in dict.fromkeys(paths):
+            try:
+                raw, source = _original_report_eml(root, {'path': path}, controller)
+                index = 1
+                while True:
+                    target = directory / eml.export_name(source.get('subject'), index)
+                    try:
+                        saved = eml.export_bytes(raw, target)
+                        break
+                    except FileExistsError:
+                        index += 1
+                completed.append(path); files.append(saved)
+            except Exception as error:
+                failures.append({'path': path, 'error': str(error) if isinstance(error, (ValueError, RuntimeError, OSError)) else type(error).__name__})
+        return {'completed': completed, 'failures': failures, 'files': files}
     if action == 'batch_report_action':
         paths = request.get('paths')
         operation = request.get('operation')
@@ -1160,6 +1286,8 @@ def _dispatch(root, request, controller=None):
         from mail_agent import dispatch as dispatch_mail_agent
         return dispatch_mail_agent(root, request, controller)
     if action == 'multi_summary': return multi_summary(root, request)
+    if action == 'export_eml': return export_eml(root, request, controller)
+    if action == 'reply_import_eml': return reply_import_eml(root, request)
     if action == 'reply_context': return reply_context(root, request)
     if action in ('reply_draft', 'draft_reply'): return reply_draft(root, request)
     if action in ('draft_save', 'reply_draft_save'): return draft_save(root, request)

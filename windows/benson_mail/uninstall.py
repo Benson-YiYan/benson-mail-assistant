@@ -225,9 +225,11 @@ def clear_user_data(data, keep_configuration=False, keep_report_metadata=False, 
         return
     keep = {'config.json', 'secret.bin', 'mail-secrets', 'api-keys'} if keep_configuration else set()
     if keep_report_metadata:
-        keep.add('report_metadata')
+        keep.update(('report_metadata', 'original_eml'))
+    if keep_configuration:
+        keep.update(('mail_agent_rules.json', 'eml_templates'))
     if keep_workspace:
-        keep.add('mail_agent_workspace.json')
+        keep.update(('mail_agent_workspace.json', 'eml_templates'))
     for path in data.iterdir():
         junction = hasattr(path, 'is_junction') and path.is_junction()
         if keep_workspace and path.name == 'mail_agent' and path.is_dir() and not path.is_symlink() and not junction:

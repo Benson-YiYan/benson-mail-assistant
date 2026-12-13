@@ -344,23 +344,24 @@ enum ServiceInstaller {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         if fm.fileExists(atPath: base.path) {
-            if preservingMailAgent {
-                for item in try fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil) {
-                    if item.lastPathComponent == "mail_agent_workspace.json" { continue }
-                    if item.lastPathComponent == "mail_agent",
-                       try item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isSymbolicLink != true,
-                       try item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
-                        for child in try fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil)
-                        where child.lastPathComponent != "conversations" {
-                            try fm.trashItem(at: child, resultingItemURL: nil)
-                        }
-                    } else {
-                        try fm.trashItem(at: item, resultingItemURL: nil)
+            for item in try fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil) {
+                let name = item.lastPathComponent
+                if !metadata.isEmpty && name == "original_eml" { continue }
+                if (settings != nil || preservingMailAgent) && name == "eml_templates" { continue }
+                if settings != nil && name == "mail_agent_rules.json" { continue }
+                if preservingMailAgent && name == "mail_agent_workspace.json" { continue }
+                if preservingMailAgent && name == "mail_agent",
+                   try item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isSymbolicLink != true,
+                   try item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+                    for child in try fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil)
+                    where child.lastPathComponent != "conversations" {
+                        try fm.trashItem(at: child, resultingItemURL: nil)
                     }
+                } else {
+                    try fm.trashItem(at: item, resultingItemURL: nil)
                 }
-            } else {
-                try fm.trashItem(at: base, resultingItemURL: nil)
             }
+            if (try fm.contentsOfDirectory(atPath: base.path)).isEmpty { try fm.removeItem(at: base) }
         }
         if bytes != nil || !metadata.isEmpty {
             try fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

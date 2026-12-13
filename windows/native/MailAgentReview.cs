@@ -12,18 +12,18 @@ namespace BensonMail;
 
 sealed partial class MainWindow
 {
-    sealed record ReplyReviewEdit(string Recipient, string Subject, string Body, string[] Files)
+    sealed record ReplyReviewEdit(string Recipient, string Subject, string Body, string[] Files, bool HasEml = false)
     {
         public bool Valid => !string.IsNullOrWhiteSpace(Recipient) && !string.IsNullOrWhiteSpace(Subject) &&
-            !string.IsNullOrWhiteSpace(Body);
+            (!string.IsNullOrWhiteSpace(Body) || HasEml);
         public bool Matches(ReplyReviewEdit other) => Recipient == other.Recipient && Subject == other.Subject &&
-            Body == other.Body && Files.SequenceEqual(other.Files);
+            Body == other.Body && Files.SequenceEqual(other.Files) && HasEml == other.HasEml;
         public object Payload => new { recipient = Recipient, subject = Subject, body = Body, attachments = Files };
 
         public static ReplyReviewEdit From(JsonElement row) => new(JsonText(row, "recipient"),
             JsonText(row, "subject"), JsonText(row, "body", JsonText(row, "draft")),
             AgentItems(row, "attachments").Where(file => file.ValueKind == JsonValueKind.String)
-                .Select(file => file.GetString()!).ToArray());
+                .Select(file => file.GetString()!).ToArray(), !string.IsNullOrWhiteSpace(JsonText(row, "eml_template")));
     }
 
     async Task ShowAgentPendingReplies(bool showAutomationLog = false,
@@ -219,7 +219,7 @@ sealed partial class MainWindow
                 Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             void UpdateDraft()
             {
-                current = new ReplyReviewEdit(recipient.Text, subject.Text, message.Text, files.ToArray());
+                current = new ReplyReviewEdit(recipient.Text, subject.Text, message.Text, files.ToArray(), original.HasEml);
                 var changed = !current.Matches(original);
                 if (changed) edits[id] = current;
                 else edits.Remove(id);
@@ -231,6 +231,12 @@ sealed partial class MainWindow
             message.TextChanged += (_, _) => UpdateDraft();
             var fields = Stack(Note(AT("发件邮箱", "Sending mailbox", "Buzón remitente") + "  " + JsonText(draft, "mailbox")),
                 recipient, subject, MailAttachmentPicker(files, UpdateDraft, horizontalFiles: true));
+            if (original.HasEml) {
+                var names = AgentItems(draft, "imported_attachments").Where(item => item.ValueKind == JsonValueKind.String)
+                    .Select(item => item.GetString() ?? "").ToArray();
+                fields.Children.Add(Note(AT("已载入 EML 邮件模板；内置附件会随邮件发送，修改正文将更新模板正文。", "An EML email template is loaded. Included attachments will be sent; editing the body updates the template body.", "Plantilla EML cargada. Se enviarán los adjuntos incluidos; editar el cuerpo actualiza el cuerpo de la plantilla.")));
+                if (names.Length > 0) fields.Children.Add(Note(AT("EML 内置附件：", "Attachments included in EML: ", "Adjuntos incluidos en EML: ") + string.Join(" · ", names)));
+            }
             fields.Spacing = 7;
             var actions = new Grid { ColumnSpacing = 8 };
             actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

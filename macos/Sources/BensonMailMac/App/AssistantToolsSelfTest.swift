@@ -138,10 +138,99 @@ enum AssistantToolsSelfTest {
             case "multi_summary":
                 return ["count": (request["paths"] as? [String])?.count ?? 0, "message": "Synthetic summaries complete"]
             case "reply_draft": return ["draft": "Synthetic reply", "recipient": "fixture@example.invalid", "subject": "Re: Fixture", "sent": false]
+            case "reply_context": return ["recipient": "sender@example.invalid", "subject": "Re: Fixture"]
+            case "mail_agent":
+                guard request["op"] as? String == "agent_notes" else { throw AppSelfTest.Failure("unexpected synthetic agent operation") }
+                return ["memory.md": "Synthetic long-term memory", "agent.md": "Synthetic custom instructions",
+                        "memory.md_revision": "fixture-memory", "agent.md_revision": "fixture-agent"]
             default: throw AppSelfTest.Failure("unexpected synthetic assistant tool")
             }
         }
     }
+    private final class ModeFixture: ObservableObject {
+        @Published var value = "auto"
+    }
+
+    /// Mount the actual production controls without ever activating file pickers or mail/AI actions.
+    private static func emlAndNotesStartup(store: MailStore, report: Report, tools: AssistantTools, output: URL) async throws -> [String] {
+        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        func attribute(_ node: NSObject, _ key: String, _ raw: String) -> Any? {
+            if node.responds(to: NSSelectorFromString(key)) { return node.value(forKey: key) }
+            return node.accessibilityAttributeValue(NSAccessibility.Attribute(rawValue: raw))
+        }
+        func find(_ value: Any, id: String? = nil, label: String? = nil, depth: Int = 0) -> NSObject? {
+            guard depth < 40, let node = value as? NSObject else { return nil }
+            if let id, attribute(node, "accessibilityIdentifier", "AXIdentifier") as? String == id { return node }
+            if let label {
+                let labels = [("accessibilityLabel", "AXDescription"), ("accessibilityTitle", "AXTitle"), ("accessibilityValue", "AXValue")]
+                    .compactMap { attribute(node, $0.0, $0.1) as? String }
+                if labels.contains(label) { return node }
+            }
+            for child in attribute(node, "accessibilityChildren", "AXChildren") as? [Any] ?? [] {
+                if let result = find(child, id: id, label: label, depth: depth + 1) { return result }
+            }
+            return nil
+        }
+        let browser = ReportBrowserView(store: store)
+        let agent = MailAgentView(base: store.base, offline: true, active: false, enterToSend: false, reviewRequest: UUID())
+        let language = AppLanguage.shared
+        var checks: [String] = []
+        for code in ["zh", "en", "es"] {
+            language.select(code)
+            let fixtures: [(String, AnyView, NSSize, String?, String?)] = [
+                ("context-export", AnyView(VStack(alignment: .leading, spacing: 12) { browser.reportContextActions(report) }.padding()), NSSize(width: 520, height: 300), "report-export-eml", nil),
+                ("batch-export", AnyView(VStack(alignment: .leading, spacing: 12) { browser.reportBatchActions() }.padding()), NSSize(width: 520, height: 300), "report-batch-export-eml", nil),
+                ("reply-import", AnyView(ReplyDraftView(store: store, report: report)), NSSize(width: 940, height: 780), "reply-import-eml", nil),
+                ("notes-editor", AnyView(AgentNotesEditor(tools: tools)), NSSize(width: 760, height: 620), nil, "memory.md"),
+                ("agent-notes", AnyView(agent), NSSize(width: 1140, height: 760), "agent-notes-open", nil)
+            ]
+            for (name, view, size, id, label) in fixtures {
+                let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+                let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 90, y: 90), size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: .aqua)
+                window.title = "Synthetic EML and notes startup"
+                window.contentView = host
+                window.makeKeyAndOrderFront(nil)
+                try await Task.sleep(nanoseconds: 350_000_000)
+                host.layoutSubtreeIfNeeded()
+                guard find(host, id: id, label: label) != nil else {
+                    window.orderOut(nil)
+                    throw AppSelfTest.Failure("production EML/notes startup control missing: \(name)/\(code)")
+                }
+                if name == "notes-editor", find(host, label: "agent.md") == nil {
+                    window.orderOut(nil)
+                    throw AppSelfTest.Failure("custom instructions tab missing in notes editor")
+                }
+                if name == "agent-notes", find(host, id: "agent-options-menu") == nil {
+                    window.orderOut(nil)
+                    throw AppSelfTest.Failure("production assistant conversation-options menu missing")
+                }
+                try AppSelfTest.capture(window, to: output.appendingPathComponent("eml-notes-" + name + "-" + code + ".png"))
+                window.orderOut(nil)
+            }
+            for label in [MA("更新记忆", "Update memory", "Actualizar memoria")] {
+                let fixture = ModeFixture()
+                let binding = Binding(get: { fixture.value }, set: { fixture.value = $0 })
+                let host = NSHostingView(rootView: agent.modeMenu(label, binding).pickerStyle(.radioGroup).padding(24))
+                let window = NSWindow(contentRect: NSRect(x: 90, y: 90, width: 580, height: 270), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                window.contentView = host
+                window.makeKeyAndOrderFront(nil)
+                try await Task.sleep(nanoseconds: 180_000_000)
+                for choice in [MA("未指定", "Automatic", "Automático"), MA("必须", "Require", "Obligatorio"), MA("禁止", "Forbid", "Prohibido")] {
+                    guard find(host, label: choice) != nil else {
+                        window.orderOut(nil)
+                        throw AppSelfTest.Failure("production three-state assistant options missing: \(label)/\(choice)/\(code)")
+                    }
+                }
+                guard fixture.value == "auto" else { throw AppSelfTest.Failure("opening options changed the default mode") }
+                window.orderOut(nil)
+            }
+        }
+        checks.append("Production report context and batch export menu contents, reply EML import, assistant notes/options entry points and memory.md/agent.md editor mount in Chinese, English and Spanish; synthetic tool executor only")
+        checks.append("The production assistant mode picker constructs Automatic/Require/Forbid for memory updates without opening file pickers or accessing mail/AI")
+        return checks
+    }
+
     static func run(store: MailStore, output: URL) async throws -> [String] {
         guard store.isTest, var report = store.reports.first else { throw AppSelfTest.Failure("isolated report fixture required") }
         report.body = """
@@ -315,6 +404,7 @@ enum AssistantToolsSelfTest {
         }
         checks.append("twenty-one real-window captures: separate reply, original-mail and source panes, usage with unknown counters, history/multi-summary selection and quiet-hours tools render in Chinese, English and Spanish")
         checks.append("current native feature label fallback takes precedence over installed legacy language packs")
+        checks += try await emlAndNotesStartup(store: store, report: report, tools: tools, output: output)
         return checks
     }
 }

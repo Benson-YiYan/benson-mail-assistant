@@ -31,7 +31,7 @@ sealed partial class MainWindow
     readonly ScrollViewer agentScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly TextBlock agentStatus = new() { TextWrapping = TextWrapping.Wrap };
     readonly TextBlock agentFileLabel = new() { TextWrapping = TextWrapping.Wrap };
-    string agentWebMode = "auto", agentWorkspaceMode = "auto", agentGenerationMode = "auto";
+    string agentWebMode = "auto", agentWorkspaceMode = "auto", agentGenerationMode = "auto", agentMemoryMode = "auto";
     readonly TextBlock agentModeSummary = new() { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
     readonly List<string> agentFiles = new();
     JsonElement agentCatalog;
@@ -267,7 +267,7 @@ sealed partial class MainWindow
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         agentConversationTitle.Text = AT("新对话", "New chat", "Nueva conversación");
         top.Children.Add(agentConversationTitle);
-        var management = Row(agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
+        var management = Row(TextButton("记忆与指令", "Memory & instructions", "Memoria e instrucciones", ShowAgentNotes), agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
             await ShowAgentPendingReplies(); await RefreshAgent();
         }), agentRulesButton = TextButton("来信规则", "Incoming mail rules", "Reglas de correo entrante", ShowAgentRules),
             agentWorkspaceButton = TextButton("工作区", "Workspace", "Espacio de trabajo", ShowAgentWorkspace));
@@ -315,6 +315,7 @@ sealed partial class MainWindow
             Mode(AT("联网搜索", "Web search", "Búsqueda web"), v => agentWebMode = v);
             Mode(AT("引用工作区", "Reference workspace", "Espacio de trabajo"), v => agentWorkspaceMode = v);
             Mode(AT("生成文件", "Generate files", "Generar archivos"), v => agentGenerationMode = v);
+            Mode(AT("更新记忆", "Update memory", "Actualizar memoria"), v => agentMemoryMode = v);
             add.Flyout = menu;
         }
         agentLanguageUpdates.Add(RefreshOptions);
@@ -343,7 +344,8 @@ sealed partial class MainWindow
     void AgentUpdateModes() {
         var parts = new[] { (agentWebMode, AT("联网搜索", "web search", "búsqueda web")),
             (agentWorkspaceMode, AT("引用工作区", "workspace", "espacio de trabajo")),
-            (agentGenerationMode, AT("生成文件", "file generation", "generación de archivos")) }
+            (agentGenerationMode, AT("生成文件", "file generation", "generación de archivos")),
+            (agentMemoryMode, AT("更新记忆", "update memory", "actualizar memoria")) }
             .Where(x => x.Item1 != "auto").Select(x => (x.Item1 == "require" ? AT("必须", "Require: ", "Obligatorio: ") : AT("禁止", "Forbid: ", "Prohibido: ")) + x.Item2).ToList();
         if (selectedAgentMailboxes.Count > 0) parts.Add(AT("邮箱", "Mailboxes", "Buzones") + $" {selectedAgentMailboxes.Count}");
         if (selectedAgentReports.Count > 0) parts.Add(AT("邮件", "Messages", "Correos") + $" {selectedAgentReports.Count}");
@@ -468,7 +470,7 @@ sealed partial class MainWindow
         var files = agentFiles.ToArray();
         var mailboxes = selectedAgentMailboxes.ToArray();
         var reports = selectedAgentReports.ToArray();
-        var (web, workspace, generation) = (agentWebMode, agentWorkspaceMode, agentGenerationMode);
+        var (web, workspace, generation, memory) = (agentWebMode, agentWorkspaceMode, agentGenerationMode, agentMemoryMode);
         if (id.Length == 0) {
             creatingAgentToSend = true;
             try {
@@ -493,7 +495,7 @@ sealed partial class MainWindow
             var limit = id == renderedAgentId ? agentVisibleMessages : ConversationPageSize;
             var send = AgentCall("send", ("id", id), ("text", question), ("files", files),
                 ("mailboxes", mailboxes), ("reports", reports), ("web_mode", web),
-                ("workspace_mode", workspace), ("generation_mode", generation), ("limit", limit));
+                ("workspace_mode", workspace), ("generation_mode", generation), ("memory_mode", memory), ("limit", limit));
             if (agentConversation.Items.Count == 0 && id == agentId) {
                 _ = AgentUi(RefreshAgent);
             }

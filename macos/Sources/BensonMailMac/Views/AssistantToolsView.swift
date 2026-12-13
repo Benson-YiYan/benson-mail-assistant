@@ -20,6 +20,8 @@ struct ReplyDraftView: View {
     @ToolState private var tone = "formal"
     @ToolState private var draft = ""
     @ToolState private var attachments: [String] = []
+    @ToolState private var importedAttachments: [String] = []
+    @ToolState private var emlLoaded = false
     @ToolState private var draftPath = ""
     @ToolState private var recipient = ""
     @ToolState private var subject = ""
@@ -53,6 +55,7 @@ struct ReplyDraftView: View {
                         if let result = await tools.perform("reply_draft", ["path": report.id, "tone": tone, "language": language.code, "instructions": instructions]) {
                             draft = result["draft"] as? String ?? result["text"] as? String ?? ""
                             draftPath = result["path"] as? String ?? ""
+                            importedAttachments = []; emlLoaded = false
                             recipient = result["recipient"] as? String ?? ""
                             subject = result["subject"] as? String ?? ""
                         }
@@ -62,10 +65,31 @@ struct ReplyDraftView: View {
                     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(draft, forType: .string)
                 }.disabled(draft.isEmpty)
             }
+            HStack {
+                Button(MA("导入 EML", "Import EML", "Importar EML"), systemImage: "square.and.arrow.down") {
+                    guard let source = pickEmailMessage() else { return }
+                    Task {
+                        if let result = await tools.perform("reply_import_eml", ["eml_path": source.path, "report_path": report.id, "draft_path": draftPath]) {
+                            draft = result["draft"] as? String ?? ""
+                            draftPath = result["draft_path"] as? String ?? result["path"] as? String ?? ""
+                            if recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let address = result["recipient"] as? String, !address.isEmpty { recipient = address }
+                            if let title = result["subject"] as? String, !title.isEmpty { subject = title }
+                            attachments = result["attachments"] as? [String] ?? []
+                            importedAttachments = result["imported_attachments"] as? [String] ?? []; emlLoaded = true
+                        }
+                    }
+                }.disabled(tools.busy || sent).accessibilityIdentifier("reply-import-eml")
+                Text(MA("作为邮件内容导入，不是添加 .eml 附件", "Import as message content, not as an .eml attachment", "Importa el contenido del mensaje, no un archivo .eml adjunto"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             TextField(T("回复要求（可选）"), text: $instructions).textFieldStyle(.roundedBorder).disabled(tools.busy)
             Text(T("按当前界面语言生成，可编辑；发送前会显示完整内容并再次确认。")).font(.caption).foregroundStyle(.secondary)
             TextField(T("收件邮箱"), text: $recipient).textFieldStyle(.roundedBorder).disabled(tools.busy || sent)
             TextField(T("主题"), text: $subject).textFieldStyle(.roundedBorder).disabled(tools.busy || sent)
+            if !importedAttachments.isEmpty {
+                Text(MA("EML 内置附件", "Attachments in EML", "Adjuntos del EML") + "：" + importedAttachments.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             MailAttachmentPicker(paths: $attachments).disabled(tools.busy || sent)
             TextEditor(text: $draft).font(.body).frame(minHeight: 125, idealHeight: 160).border(.quaternary)
                 .accessibilityIdentifier("reply-draft-editor").disabled(tools.busy || sent)
@@ -77,7 +101,7 @@ struct ReplyDraftView: View {
                             tools.notice = T("已保存")
                         }
                     }
-                }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tools.busy || sent)
+                }.disabled((draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !emlLoaded) || tools.busy || sent)
                 Picker(T("发送邮箱"), selection: $mailboxID) {
                     Text(T("请选择邮箱")).tag("")
                     ForEach(store.mailboxProfiles) { profile in
@@ -85,7 +109,7 @@ struct ReplyDraftView: View {
                     }
                 }.frame(minWidth: 230).disabled(tools.busy || store.mailboxProfiles.isEmpty)
                 Button(sent ? T("邮件已发送") : T("发送"), systemImage: sent ? "checkmark.circle.fill" : "paperplane.fill") { confirmSend = true }
-                    .disabled(sent || subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || recipient.isEmpty || mailboxID.isEmpty || tools.busy)
+                    .disabled(sent || subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !emlLoaded) || recipient.isEmpty || mailboxID.isEmpty || tools.busy)
                     .accessibilityIdentifier("reply-send")
             }
             if !sendStatus.isEmpty { Text(T(sendStatus)).font(.caption).foregroundStyle(sendStatus.hasPrefix("邮件已发送") ? Color.secondary : Color.orange).textSelection(.enabled) }
@@ -113,6 +137,7 @@ struct ReplyDraftView: View {
                 Text(T("收件邮箱") + "：" + recipient)
                 Text(T("主题") + "：" + subject)
             }.textSelection(.enabled)
+            if !importedAttachments.isEmpty { Text(importedAttachments.joined(separator: " · ")) }
             if !attachments.isEmpty { Text(attachments.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: " · ")) }
             Text(T("邮件正文")).font(.headline)
             ScrollView {

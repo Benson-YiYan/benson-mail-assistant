@@ -32,13 +32,31 @@ def validate(rules):
             raise ValueError('Choose a destination.')
         mode = row.get('reply_mode', 'ai')
         body = row.get('reply_body', '')
-        if mode not in ('ai', 'custom') or not isinstance(body, str) or len(body) > 16000:
+        if mode not in ('ai', 'custom', 'eml') or not isinstance(body, str) or len(body) > 16000:
             raise ValueError('Invalid automatic reply settings.')
         custom = rule['action'] == 'reply' and mode == 'custom'
         if custom and not body.strip():
             raise ValueError('Enter the custom reply body.')
-        rule.update(reply_mode='custom' if custom else 'ai', reply_body=body if custom else '')
+        eml = rule['action'] == 'reply' and mode == 'eml'
+        template = row.get('reply_eml_path', '') if eml else ''
+        if not isinstance(template, str) or len(template) > 4000 or eml and (not Path(template).is_absolute() or Path(template).suffix.lower() != '.eml'):
+            raise ValueError('Choose an EML file for the automatic reply.')
+        rule.update(reply_mode='eml' if eml else 'custom' if custom else 'ai', reply_body=body if custom else '', reply_eml_path=template)
         rule.update(enabled=row.get('enabled') is True, remind=row.get('remind') is True)
+        result.append(rule)
+    return result
+
+
+def snapshot_rules(root, rules):
+    if __package__:
+        from . import eml_tools
+    else:
+        import eml_tools
+    result = []
+    for rule in rules:
+        rule = dict(rule)
+        if rule.get('action') == 'reply' and rule.get('reply_mode') == 'eml':
+            rule['reply_eml_path'], message = eml_tools.snapshot(root, rule['reply_eml_path'])
         result.append(rule)
     return result
 
@@ -71,6 +89,7 @@ def dispatch(root, config, request, reports):
         return {'rules': json.loads(path.read_text(encoding='utf-8')) if path.exists() else []}
     rules = validate(request.get('rules'))
     if op == 'rules_save':
+        rules = snapshot_rules(root, rules)
         with chat._locked(path):
             chat._atomic(path, json.dumps(rules, ensure_ascii=False))
         return {'rules': rules}
@@ -157,7 +176,17 @@ def _apply_rule(root, message, raw, move, notify, controller, rule):
                 else:
                     entry['recipient'] = recipient
                     entry['subject'] = 'Re: ' + str(entry['subject']).replace('\r', ' ').replace('\n', ' ')
-                    if rule.get('reply_mode') == 'custom':
+                    if rule.get('reply_mode') == 'eml':
+                        if __package__:
+                            from . import eml_tools
+                        else:
+                            import eml_tools
+                        entry['eml_template'], template = eml_tools.snapshot(root, rule['reply_eml_path'])
+                        entry['body'] = eml_tools.body_preview(template)
+                        entry['imported_attachments'] = eml_tools.attachment_names(template)
+                        if str(template.get('Subject') or '').strip():
+                            entry['subject'] = str(template['Subject']).replace('\r', ' ').replace('\n', ' ')
+                    elif rule.get('reply_mode') == 'custom':
                         entry['body'] = rule['reply_body']
                     else:
                         if __package__:
@@ -199,7 +228,9 @@ def send(root, config, entry, controller):
     if profile is None:
         raise ValueError('The sending mailbox is no longer configured.')
     fields = {'recipient': entry['recipient'], 'subject': entry['subject'], 'draft': entry['body'], 'attachments': entry.get('attachments', [])}
-    agent.assistant_tools._validate_send_fields(**{'recipient': fields['recipient'], 'subject': fields['subject'], 'body': fields['draft']})
+    if entry.get('eml_template'):
+        fields.update(eml_template=entry['eml_template'], imported_attachments=entry.get('imported_attachments', []))
+    agent.assistant_tools._validate_send_fields(**{'recipient': fields['recipient'], 'subject': fields['subject'], 'body': fields['draft'], 'allow_empty_body': bool(entry.get('eml_template'))})
     draft = root / 'reply_drafts' / (entry['id'] + '.json')
     chat._atomic(draft, json.dumps({**fields, 'interactive_compose': True}, ensure_ascii=False))
     return agent.assistant_tools.reply_send(root, {**fields, 'confirmed': True, 'draft_path': str(draft),
@@ -216,7 +247,7 @@ def edited_draft(entry, request):
     edits = request['edits']
     if not isinstance(edits, dict) or set(edits) - {'attachments'} != {'recipient', 'subject', 'body'}:
         raise ValueError('Invalid draft fields.')
-    recipient = _validate_send_fields(edits['recipient'], edits['subject'], edits['body'])
+    recipient = _validate_send_fields(edits['recipient'], edits['subject'], edits['body'], allow_empty_body=bool(entry.get('eml_template')))
     if 'attachments' in edits:
         list(draft_attachments(edits['attachments']))
     return {**entry, **edits, 'recipient': recipient}

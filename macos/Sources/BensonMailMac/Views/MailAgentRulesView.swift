@@ -12,6 +12,7 @@ private struct AgentRule: Identifiable {
     var instructions = ""
     var replyMode = "ai"
     var replyBody = ""
+    var replyEmlPath = ""
     var remind = true
     var allMail = false
 
@@ -26,6 +27,7 @@ private struct AgentRule: Identifiable {
         instructions = values["instructions"] as? String ?? instructions
         replyMode = values["reply_mode"] as? String ?? replyMode
         replyBody = values["reply_body"] as? String ?? replyBody
+        replyEmlPath = values["reply_eml_path"] as? String ?? replyEmlPath
         remind = values["remind"] as? Bool ?? remind
         allMail = action == "reply" && value.isEmpty
     }
@@ -33,12 +35,15 @@ private struct AgentRule: Identifiable {
     var data: [String: Any] {
         ["enabled": enabled, "field": field, "comparison": comparison, "value": action == "reply" && allMail ? "" : value,
          "action": action, "destination": destination, "tone": tone, "instructions": instructions, "remind": remind,
-         "reply_mode": customReply ? "custom" : "ai", "reply_body": customReply ? replyBody : ""]
+         "reply_mode": action == "reply" ? replyMode : "ai", "reply_body": customReply ? replyBody : "",
+         "reply_eml_path": emlReply ? replyEmlPath : ""]
     }
     var customReply: Bool { action == "reply" && replyMode == "custom" }
+    var emlReply: Bool { action == "reply" && replyMode == "eml" }
     var valid: Bool {
         (action == "reply" && allMail || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             && (!customReply || (!replyBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && replyBody.unicodeScalars.count <= 16000))
+            && (!emlReply || !replyEmlPath.isEmpty)
             && (!["move", "save", "attachments"].contains(action) || !destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }
@@ -127,8 +132,21 @@ struct MailAgentRulesView: View {
                 Picker(MA("回复方式", "Reply mode", "Modo de respuesta"), selection: rule.replyMode) {
                     Text(MA("AI 生成", "Generate with AI", "Generar con IA")).tag("ai")
                     Text(MA("自定义回复", "Custom reply", "Respuesta personalizada")).tag("custom")
+                    Text(MA("导入 EML", "Import EML", "Importar EML")).tag("eml")
                 }
-                if rule.wrappedValue.customReply {
+                if rule.wrappedValue.emlReply {
+                    HStack {
+                        Button(MA("选择 EML 邮件", "Choose EML message", "Elegir mensaje EML")) {
+                            if let source = pickEmailMessage() { rule.replyEmlPath.wrappedValue = source.path }
+                        }
+                        Text(rule.wrappedValue.replyEmlPath.isEmpty
+                             ? MA("尚未选择邮件", "No message selected", "No se ha seleccionado un mensaje")
+                             : URL(fileURLWithPath: rule.wrappedValue.replyEmlPath).lastPathComponent)
+                            .font(.caption).lineLimit(2).textSelection(.enabled)
+                    }
+                    Text(MA("保存规则时导入邮件内容和附件，不调用 AI。收件人仍为来信的回复地址。", "Saving imports the message content and attachments without AI. Replies still go to the incoming message’s reply address.", "Al guardar se importan el contenido y los adjuntos sin IA. La respuesta se envía a la dirección de respuesta del correo entrante."))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if rule.wrappedValue.customReply {
                     TextField(MA("回复正文", "Reply body", "Cuerpo de la respuesta"),
                               text: rule.replyBody, axis: .vertical).lineLimit(3...8)
                 } else {

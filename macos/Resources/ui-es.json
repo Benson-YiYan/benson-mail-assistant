@@ -1238,7 +1238,20 @@
     "保留小秘书对话和工作区": "Conservar las conversaciones y el espacio de trabajo",
     "请先将工作区迁移到独立文件夹，再卸载。": "Mueve el espacio de trabajo a una carpeta independiente antes de desinstalar.",
     "确认删除小秘书对话和工作区？": "¿Eliminar las conversaciones y el espacio de trabajo?",
-    "\n将删除小秘书对话和由邮件小秘书管理的工作区项目。": "\nSe eliminarán las conversaciones y los elementos gestionados del espacio de trabajo."
+    "\n将删除小秘书对话和由邮件小秘书管理的工作区项目。": "\nSe eliminarán las conversaciones y los elementos gestionados del espacio de trabajo.",
+    "记忆与指令": "Memoria e instrucciones",
+    "更新记忆": "Actualizar memoria",
+    "导入 EML": "Importar EML",
+    "选择 EML 邮件": "Elegir mensaje EML",
+    "尚未选择邮件": "No se ha seleccionado un mensaje",
+    "保存规则时导入邮件内容和附件，不调用 AI。收件人仍为来信的回复地址。": "Al guardar se importan el contenido y los adjuntos sin IA. La respuesta se envía a la dirección de respuesta del correo entrante.",
+    "导出邮件": "Exportar correo",
+    "邮件已导出": "Correo exportado",
+    "EML 内置附件": "Adjuntos del EML",
+    "memory.md 保存长期记忆，agent.md 保存自定义指令。新对话会自动载入；修改后下一轮生效。": "memory.md guarda memoria; agent.md guarda instrucciones. Se cargan en nuevos chats y los cambios se aplican en el siguiente turno.",
+    "重新载入": "Recargar",
+    "作为邮件内容导入，不是添加 .eml 附件": "Importa el contenido del mensaje, no un archivo .eml adjunto",
+    "导入邮件": "Importar correo"
   },
   "templates": [
     {

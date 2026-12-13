@@ -12,7 +12,7 @@ namespace BensonMail;
 
 sealed partial class MainWindow
 {
-    ContentControl MailAttachmentPicker(List<string> paths, Action? changed = null, bool horizontalFiles = false)
+    ContentControl MailAttachmentPicker(List<string> paths, Action? changed = null, bool horizontalFiles = false, Action<Action>? registerRefresh = null)
     {
         var files = Stack();
         var add = new Button { Content = AT("添加附件", "Add attachments", "Añadir adjuntos") };
@@ -52,6 +52,7 @@ sealed partial class MainWindow
             changed?.Invoke();
         };
         RefreshFiles();
+        registerRefresh?.Invoke(RefreshFiles);
         var panel = Stack(add, fileList);
         if (horizontalFiles) panel.Spacing = 4;
         return new ContentControl { Content = panel, HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -70,10 +71,14 @@ sealed partial class MainWindow
         var recipient = new TextBox { Header = L.T("收件人"), Text = report.sender_email };
         var subject = new TextBox { Header = L.T("主题"), Text = report.title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? report.title : "Re: " + report.title };
         var attachments = new List<string>();
-        var attachmentEditor = MailAttachmentPicker(attachments);
+        var importedAttachments = new List<string>();
+        var importedAttachmentLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        Action refreshAttachments = () => { };
+        var attachmentEditor = MailAttachmentPicker(attachments, registerRefresh: refresh => refreshAttachments = refresh);
         string draftPath = "";
         var saveDraft = new Button { Content = L.T("保存本地草稿"), IsEnabled = false };
         var generate = new Button { Content = L.T("生成草稿") };
+        var importEml = new Button { Content = AT("导入 EML", "Import EML", "Importar EML") };
         var sent = false;
         var mailbox = new ComboBox { Header = L.T("发送邮箱"), HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var profile in mailboxProfiles) mailbox.Items.Add(new ComboBoxItem { Content = JsonText(profile, "account"), Tag = JsonText(profile, "id") });
@@ -86,17 +91,18 @@ sealed partial class MainWindow
         var reviewedMailbox = ""; var reviewedRecipient = ""; var reviewedSubject = ""; var reviewedBody = "";
         var sending = false;
         var generating = false;
+        var emlLoaded = false;
         void UpdateSend() {
-            saveDraft.IsEnabled = !sent && !sending && !generating && !string.IsNullOrWhiteSpace(draft.Text);
+            saveDraft.IsEnabled = !sent && !sending && !generating && (!string.IsNullOrWhiteSpace(draft.Text) || emlLoaded);
             send.IsEnabled = !sent && !sending && !generating && !string.IsNullOrWhiteSpace(subject.Text) &&
-            !string.IsNullOrWhiteSpace(draft.Text) && !string.IsNullOrWhiteSpace(recipient.Text) && mailbox.SelectedIndex >= 0;
+            (!string.IsNullOrWhiteSpace(draft.Text) || emlLoaded) && !string.IsNullOrWhiteSpace(recipient.Text) && mailbox.SelectedIndex >= 0;
         }
         void EndReview() {
             review.Visibility = cancelReview.Visibility = reviewContent.Visibility = Visibility.Collapsed;
-            tone.IsEnabled = language.IsEnabled = instructions.IsEnabled = generate.IsEnabled = !sent && !sending;
+            tone.IsEnabled = language.IsEnabled = instructions.IsEnabled = generate.IsEnabled = importEml.IsEnabled = !sent && !sending;
             recipient.IsEnabled = subject.IsEnabled = draft.IsEnabled = mailbox.IsEnabled = !sent && !sending;
             attachmentEditor.IsEnabled = !sent && !sending;
-            saveDraft.IsEnabled = !sent && !sending && !string.IsNullOrWhiteSpace(draft.Text);
+            saveDraft.IsEnabled = !sent && !sending && (!string.IsNullOrWhiteSpace(draft.Text) || emlLoaded);
             UpdateSend();
         }
         var copy = new Button { Content = L.T("复制草稿"), IsEnabled = false };
@@ -109,10 +115,44 @@ sealed partial class MainWindow
                 draft.Text = JsonText(result, "draft"); copy.IsEnabled = draft.Text.Length > 0;
                 recipient.Text = JsonText(result, "recipient"); subject.Text = JsonText(result, "subject");
                 draftPath = JsonText(result, "draft_path", JsonText(result, "path")); saveDraft.IsEnabled = draftPath.Length > 0;
+                emlLoaded = false;
+                importedAttachments.Clear(); importedAttachmentLabel.Visibility = Visibility.Collapsed;
                 status.Text = L.T("收件人：") + JsonText(result, "recipient") + "\n" + L.T("主题：") + JsonText(result, "subject") + "\n" +
                     L.T("草稿未发送。请核对收件人、日期、金额和承诺。");
             } catch (Exception error) { status.Text = L.T(error.Message); }
             finally { generating = false; generate.IsEnabled = !sent; saveDraft.IsEnabled = draftPath.Length > 0 && !sent; UpdateSend(); }
+        };
+        importEml.Click += async (_, _) => {
+            if (sent || sending || generating) return;
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add(".eml");
+            var file = await picker.PickSingleFileAsync();
+            if (file == null) return;
+            generating = true;
+            importEml.IsEnabled = generate.IsEnabled = false;
+            UpdateSend();
+            try {
+                var result = await Assistant("reply_import_eml", new { eml_path = file.Path, report_path = report.path, draft_path = draftPath });
+                draftPath = JsonText(result, "draft_path", JsonText(result, "path"));
+                emlLoaded = !string.IsNullOrWhiteSpace(JsonText(result, "eml_template"));
+                draft.Text = JsonText(result, "draft");
+                subject.Text = JsonText(result, "subject");
+                // Preserve any current reply address; only fill an empty field.
+                if (string.IsNullOrWhiteSpace(recipient.Text)) recipient.Text = JsonText(result, "recipient");
+                attachments.Clear();
+                foreach (var item in AgentItems(result, "attachments")) {
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is string path) attachments.Add(path);
+                }
+                refreshAttachments();
+                importedAttachments.Clear();
+                foreach (var item in AgentItems(result, "imported_attachments"))
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is string name) importedAttachments.Add(name);
+                importedAttachmentLabel.Text = AT("EML 内置附件：", "Attachments included in EML: ", "Adjuntos incluidos en EML: ") + string.Join(" · ", importedAttachments);
+                importedAttachmentLabel.Visibility = importedAttachments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                status.Text = AT("已导入邮件模板，请核对收件人、主题、正文和附件后发送。", "Email template imported. Check the recipient, subject, body and attachments before sending.", "Plantilla importada. Comprueba destinatario, asunto, cuerpo y adjuntos antes de enviar.");
+            } catch (Exception error) { status.Text = L.T(error.Message); }
+            finally { generating = false; importEml.IsEnabled = generate.IsEnabled = !sent; UpdateSend(); }
         };
         saveDraft.Click += async (_, _) => {
             saveDraft.IsEnabled = false;
@@ -135,11 +175,13 @@ sealed partial class MainWindow
             reviewContent.Children.Add(Note(L.T("发件邮箱") + "：" + selected.Content));
             reviewContent.Children.Add(Note(L.T("收件邮箱") + "：" + reviewedRecipient));
             reviewContent.Children.Add(Note(L.T("主题") + "：" + reviewedSubject));
+            if (importedAttachments.Count > 0) reviewContent.Children.Add(Note(AT("EML 内置附件：", "Attachments included in EML: ", "Adjuntos incluidos en EML: ") + string.Join(" · ", importedAttachments)));
             if (attachments.Count > 0) reviewContent.Children.Add(Note(string.Join(" · ", attachments.Select(Path.GetFileName))));
             attachmentEditor.IsEnabled = false;
             reviewContent.Children.Add(new TextBlock { Text = reviewedBody, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            if (emlLoaded && string.IsNullOrWhiteSpace(reviewedBody)) reviewContent.Children.Add(Note(AT("此模板没有可显示的文本正文，将发送 EML 中的图片、格式及附件内容。", "This template has no displayable text body; its EML image, formatting and attachment content will be sent.", "Esta plantilla no tiene texto visible; se enviarán su contenido EML, imágenes, formato y adjuntos.")));
             review.Visibility = cancelReview.Visibility = reviewContent.Visibility = Visibility.Visible;
-            tone.IsEnabled = language.IsEnabled = instructions.IsEnabled = generate.IsEnabled = false;
+            tone.IsEnabled = language.IsEnabled = instructions.IsEnabled = generate.IsEnabled = importEml.IsEnabled = false;
             recipient.IsEnabled = subject.IsEnabled = draft.IsEnabled = mailbox.IsEnabled = saveDraft.IsEnabled = send.IsEnabled = false;
         };
         review.Click += async (_, _) => {
@@ -159,7 +201,7 @@ sealed partial class MainWindow
             finally { sending = false; review.IsEnabled = cancelReview.IsEnabled = true; EndReview(); }
         };
         var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Title = L.T("回复"), CloseButtonText = L.T("关闭"),
-            Content = Scroll(Stack(tone, language, instructions, Row(generate, copy, saveDraft), recipient, subject, attachmentEditor, draft, mailbox, send, reviewContent, Row(review, cancelReview), status)) };
+            Content = Scroll(Stack(tone, language, instructions, Row(generate, importEml, copy, saveDraft), recipient, subject, importedAttachmentLabel, attachmentEditor, draft, mailbox, send, reviewContent, Row(review, cancelReview), status)) };
         dialog.Closing += (_, args) => { if (sending) args.Cancel = true; };
         dialog.Opened += async (_, _) => {
             var previousRecipient = recipient.Text; var previousSubject = subject.Text;

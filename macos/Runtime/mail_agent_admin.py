@@ -24,7 +24,7 @@ SETTINGS = {
     'ui_language': 'zh', 'ai_provider': 'api', 'output_dir': '', 'autostart': False,
     'usage_rates': {}, 'mailbox_monitoring': {},
 }
-RULE_FIELDS = ('enabled', 'field', 'comparison', 'value', 'action', 'destination', 'tone', 'instructions', 'reply_mode', 'reply_body', 'remind')
+RULE_FIELDS = ('enabled', 'field', 'comparison', 'value', 'action', 'destination', 'tone', 'instructions', 'reply_mode', 'reply_body', 'reply_eml_path', 'remind')
 
 
 def _login_path():
@@ -168,7 +168,7 @@ def apply(root, proposal, controller=None):
                 del current[index]
             else:
                 current[index] = proposal['after']
-            chat._atomic(path, json.dumps(rules.validate(current), ensure_ascii=False))
+            chat._atomic(path, json.dumps(rules.snapshot_rules(root, rules.validate(current)), ensure_ascii=False))
         return {'rule_number': index + 1}
     return _apply_setting(root, proposal, controller)
 

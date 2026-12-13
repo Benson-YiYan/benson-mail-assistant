@@ -88,9 +88,13 @@ struct MailAgentReviewView: View {
                 edits[id] = updated == saved ? nil : updated
             })
         }
-        let valid = current.values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let hasTemplate = !(draft["eml_template"] as? String ?? "").isEmpty
+        let valid = current.allSatisfy { key, value in (key == "body" && hasTemplate) || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return VStack(alignment: .leading, spacing: 10) {
             Text(MA("发件邮箱", "Sending mailbox", "Buzón remitente") + "  " + (draft["mailbox"] as? String ?? ""))
+            if let names = draft["imported_attachments"] as? [String], !names.isEmpty {
+                Text(MA("EML 内置附件", "Attachments in EML", "Adjuntos del EML") + "：" + names.joined(separator: " · "))
+            }
             TextField(MA("收件人", "Recipient", "Destinatario"), text: field("recipient"))
             TextField(MA("主题", "Subject", "Asunto"), text: field("subject"))
             MailAttachmentPicker(paths: files)

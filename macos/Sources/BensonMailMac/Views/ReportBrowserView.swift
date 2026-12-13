@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private typealias BrowserState<Value> = SwiftUI.State<Value>
 
@@ -41,9 +43,7 @@ struct ReportBrowserView: View {
                     }.disabled(visible.isEmpty || tools.busy)
 
                     Menu(MA("批量操作", "Batch actions", "Acciones en lote")) {
-                        Button(deleteLabel, role: .destructive) { performBatch(original: false) }
-                        Button(trashLabel, role: .destructive) { performBatch(original: true) }
-                            .disabled(batchSelection.contains { ReportTree.isMultiSummary($0) || !$0.originalMessageAvailable })
+                        reportBatchActions()
                     }
                     .disabled(batchSelection.isEmpty || tools.busy)
                     .accessibilityIdentifier("report-batch-menu")
@@ -122,16 +122,7 @@ struct ReportBrowserView: View {
                             }
                         }.padding(.vertical, 3).tag(report.id)
                             .contextMenu {
-                                Button(MA("多选", "Select multiple", "Selección múltiple")) {
-                                    batchMode = true
-                                    selectedReportIDs.insert(report.id)
-                                }.disabled(tools.busy)
-                                if !batchMode {
-                                    Divider()
-                                    Button(deleteLabel, role: .destructive) { performReportAction(report, original: false) }
-                                    Button(trashLabel, role: .destructive) { performReportAction(report, original: true) }
-                                        .disabled(ReportTree.isMultiSummary(report))
-                                }
+                                reportContextActions(report)
                             }
                     }
                 }.listStyle(.sidebar)
@@ -154,11 +145,75 @@ struct ReportBrowserView: View {
         } message: { Text(reportActionError) }
     }
 
+    // Shared production menu contents can also be mounted by offline startup tests.
+    @ViewBuilder func reportBatchActions() -> some View {
+        Button(MA("导出邮件", "Export email", "Exportar correo"), systemImage: "square.and.arrow.up") { exportBatch() }
+            .accessibilityIdentifier("report-batch-export-eml")
+        Divider()
+        Button(deleteLabel, role: .destructive) { performBatch(original: false) }
+        Button(trashLabel, role: .destructive) { performBatch(original: true) }
+            .disabled(batchSelection.contains { ReportTree.isMultiSummary($0) || !$0.originalMessageAvailable })
+    }
+
+    @ViewBuilder func reportContextActions(_ report: Report) -> some View {
+        Button(MA("多选", "Select multiple", "Selección múltiple")) {
+            batchMode = true
+            selectedReportIDs.insert(report.id)
+        }.disabled(tools.busy)
+        if !batchMode {
+            Divider()
+            Button(MA("导出邮件", "Export email", "Exportar correo"), systemImage: "square.and.arrow.up") { exportEmail(report) }
+                .accessibilityIdentifier("report-export-eml")
+                .disabled(ReportTree.isMultiSummary(report))
+            Button(deleteLabel, role: .destructive) { performReportAction(report, original: false) }
+            Button(trashLabel, role: .destructive) { performReportAction(report, original: true) }
+                .disabled(ReportTree.isMultiSummary(report))
+        }
+    }
+
     private func reportLabel(_ report: Report) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(report.title).lineLimit(1)
             if !report.sender.isEmpty { Text(report.sender).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             Text(report.receivedLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    private func exportEmail(_ report: Report) {
+        guard !tools.busy else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "eml") ?? .data]
+        panel.canCreateDirectories = true
+        let title = String(report.title.prefix(120)).replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+        panel.nameFieldStringValue = (title.isEmpty ? "email" : title) + ".eml"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        Task {
+            if await tools.perform("export_eml", ["path": report.id, "destination": destination.path]) != nil {
+                tools.notice = MA("邮件已导出", "Email exported", "Correo exportado") + " · " + destination.path
+                NSWorkspace.shared.activateFileViewerSelecting([destination])
+            } else { reportActionError = tools.error }
+        }
+    }
+
+    private func exportBatch() {
+        let selection = batchSelection
+        guard !tools.busy, !selection.isEmpty, let directory = agentPick(directory: true).first else { return }
+        Task {
+            guard let result = await tools.perform("batch_report_action", ["operation": "export_eml", "paths": selection.map(\.id), "directory": directory.path]) else {
+                reportActionError = tools.error
+                return
+            }
+            let completed = result["completed"] as? [String] ?? []
+            tools.notice = MA("已导出 \(completed.count) 封邮件", "Exported \(completed.count) emails", "Se exportaron \(completed.count) correos")
+            let failures = result["failures"] as? [[String: String]] ?? []
+            if !failures.isEmpty {
+                reportActionError = failures.map { failure in
+                    let title = selection.first { $0.id == failure["path"] }?.title ?? ""
+                    return title + " · " + (failure["error"] ?? "")
+                }.joined(separator: "\n")
+            }
+            if !completed.isEmpty { NSWorkspace.shared.open(directory) }
         }
     }
 
