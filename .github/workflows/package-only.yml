@@ -1,10 +1,16 @@
 name: Package applications only
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        default: all
+        options: [all, macos, windows]
 permissions:
   contents: read
 jobs:
   macos:
+    if: ${{ inputs.platform != 'windows' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -23,9 +29,10 @@ jobs:
           .package-venv/bin/python -m pip install --upgrade pip
           .package-venv/bin/python -m pip install -r requirements-build.txt
       - name: Validate translations and backend regression tests
+        timeout-minutes: 3
         run: |
           python3 ../script/test_language_catalogs.py
-          .package-venv/bin/python -m unittest discover -s tests -v
+          .package-venv/bin/python -u -c 'import faulthandler,unittest; faulthandler.dump_traceback_later(45,repeat=True); unittest.main(module=None,argv=["unittest","discover","-s","tests","-v"])'
       - name: Build application
         run: ./script/build_and_run.sh --build-only arm64
       - name: Packaged Mac UI regression test
@@ -45,6 +52,7 @@ jobs:
           path: macos/dist/BensonMail-Mac-*.dmg
           if-no-files-found: error
   windows:
+    if: ${{ inputs.platform != 'macos' }}
     runs-on: windows-2022
     timeout-minutes: 30
     env:
