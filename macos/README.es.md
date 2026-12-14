@@ -8,6 +8,9 @@ La versión actual admite Mac con Apple Silicon y macOS 14 o posterior. Descarga
 
 Actualiza según el instalador o las instrucciones del sistema. Las versiones incluyen notas y sumas SHA256; el nombre no acredita por sí solo el origen. Codex CLI y DeepSeek Harness se instalan aparte cuando se usan; el modo API no los necesita.
 
+La exportación EML individual/en lote, las plantillas de envío y memory.md / agent.md se explican en la [guía compartida](../README.es.md).
+
+
 ## Configuración y respuestas
 
 El asistente inicial configura correo e IA. Gmail mediante navegador usa Gmail API; las contraseñas de aplicación usan IMAP / SMTP. La autorización de Outlook incluye recepción IMAP y envío SMTP, sujetos a políticas de la organización. Una prueba de conexión no verifica todas las vías de envío. El asistente reutiliza Servicios de IA; las funciones de IA de Gmail requieren consentimiento por cuenta.

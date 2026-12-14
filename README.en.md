@@ -85,6 +85,16 @@ Automatic replies can use AI or fixed custom text; custom text does not call AI.
 - Credentials use macOS Keychain or Windows current-user protection. Mail, reports, attachments, drafts and conversations are primarily local. AI features send relevant inputs to your configured provider; public web retrieval contacts websites. Do not post secrets or private messages in issues.
 - Uninstallers offer “Keep assistant conversations and workspace,” alongside separate report / configuration retention choices. **This does not preserve every Ask about email conversation.** Export important content first. Deleting local reports does not delete server mail; moving originals to mailbox Trash changes server mail.
 
+## EML import/export and assistant notes
+
+Choose Export email from a report context menu to save .eml, or use the same Batch actions item for multiple reports and select a directory. Exports use complete original messages, not AI reports. New messages cache exact originals; older records may be fetched read-only, with unverifiable items reported as failures. Batch exports avoid name collisions.
+
+Import EML in Reply uses the file as a message template, retaining HTML, inline images and built-in attachments rather than attaching the .eml itself. Sender, recipient and subject use the reviewed values; original Cc/Bcc recipients are not automatically reused. Body edits update the template body. Incoming automatic replies also support EML templates, copied into an application-managed snapshot when rules are saved.
+
+The workspace contains memory.md for long-term memory and agent.md for custom instructions. Edit them using Memory & instructions to the left of Reply Review. Both load on the first and subsequent turns of new conversations and are sent to the selected AI; do not store credentials. agent.md is always included, without a per-turn switch. The + menu offers Forbid / Automatic / Require memory updates. Forbidden turns cannot change memory; required turns attempt a grounded update and report failure rather than claiming success.
+
+Workspace migration includes both files and stops if the destination already contains conflicting notes. Concurrent edits require reload; oversized or invalid text can be repaired in the editor. Each file allows at most 32000 characters. Keeping the assistant workspace during uninstall keeps these files.
+
 ## Guides, verification and development
 
 [Full guide](https://benson-yiyan.github.io/benson-mail-assistant/guide/en/) · [Windows setup](windows/README.en.md) · [Mac setup](macos/README.en.md) · [Windows development](windows/docs/DEVELOPMENT.md) · [Mac development](macos/docs/DEVELOPMENT.md)

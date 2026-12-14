@@ -8,6 +8,9 @@
 
 已有版本可按安装向导或系统提示更新。每次发布附带更新说明和 SHA256 校验文件；不要仅凭文件名判断来源。Codex CLI / DeepSeek Harness 需自行安装配置，API 模式不需要它们。
 
+EML 单封/批量导出、导入模板发信，以及 memory.md / agent.md 和记忆三态控制，见[共享功能说明](../README.md)。
+
+
 ## 配置与回复
 
 首次向导可配置邮箱和 AI。Gmail 浏览器登录使用 Gmail API，应用专用密码使用 IMAP / SMTP；Outlook 浏览器授权包含 IMAP 收信和 SMTP 发信权限，组织账号仍可能受管理员策略限制。邮箱连接测试不等于所有发送功能均已验证。小秘书复用“AI 服务”配置，Gmail AI 功能需要逐账号同意。

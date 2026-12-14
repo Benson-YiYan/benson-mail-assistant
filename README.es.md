@@ -85,6 +85,16 @@ Las respuestas automáticas pueden generarse con IA o usar texto personalizado f
 - Las credenciales usan el Llavero de macOS o la protección del usuario actual de Windows. Correos, informes, adjuntos, borradores y conversaciones se guardan principalmente en el equipo. La IA recibe los materiales necesarios y la lectura pública contacta con los sitios. No publiques secretos ni correo privado en incidencias.
 - El desinstalador ofrece conservar las conversaciones del asistente y el espacio de trabajo, además de opciones separadas para informes y configuración. **No significa conservar todos los chats de preguntas sobre correos.** Exporta lo importante. Borrar informes locales no borra originales del servidor; mover a Papelera sí modifica el correo remoto.
 
+## Importar/exportar EML y notas del asistente
+
+Exportar correo en el menú contextual guarda .eml; la selección múltiple ofrece lo mismo en Acciones en lote y permite elegir carpeta. Se exporta el original completo, no el informe de IA. Los mensajes nuevos guardan una copia exacta; los antiguos pueden recuperarse en modo lectura. Los elementos no verificables muestran error. La exportación en lote evita sobrescribir nombres.
+
+Importar EML en Responder utiliza el contenido como plantilla, conservando HTML, imágenes y adjuntos; no envía el .eml como simple adjunto. Remitente, destinatario y asunto usan los valores confirmados; no se reutilizan automáticamente Cc/Bcc originales. Editar el cuerpo actualiza la plantilla. Las respuestas automáticas también admiten EML y guardan una copia administrada al guardar la regla.
+
+El espacio de trabajo contiene memory.md para memoria y agent.md para instrucciones. Se editan con Memoria e instrucciones, a la izquierda de Revisión de respuestas. Ambos se cargan al comenzar y continuar conversaciones y se envían a la IA elegida; no incluyas credenciales. agent.md siempre se incluye y no tiene interruptor por turno. El menú + permite Prohibir / Automático / Exigir actualización de memoria. Prohibir impide cambios; Exigir intenta guardar información fundada e informa si falla.
+
+La migración incluye ambos archivos y se detiene si ya hay notas del mismo nombre. Los cambios simultáneos requieren recargar; el editor permite reparar texto excesivo o inválido. Cada archivo admite hasta 32000 caracteres. Conservar el espacio de trabajo al desinstalar conserva estas notas.
+
 ## Guías, verificación y desarrollo
 
 [Guía completa](https://benson-yiyan.github.io/benson-mail-assistant/guide/es/) · [Windows](windows/README.es.md) · [Mac](macos/README.es.md) · [Desarrollo Windows](windows/docs/DEVELOPMENT.md) · [Desarrollo Mac](macos/docs/DEVELOPMENT.md)

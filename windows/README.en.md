@@ -8,6 +8,9 @@ Requires Windows 10 / 11 x64. Download `BensonMail-Windows-x64-Setup-….exe`. C
 
 Update existing installations using the installer or system instructions. Releases include notes and SHA256 checksums; a filename alone does not establish authenticity. Install Codex CLI / DeepSeek Harness separately if needed; API mode does not require them.
 
+For single/batch EML export, message-template sending and memory.md / agent.md controls, see the [shared guide](../README.en.md).
+
+
 ## Setup and replies
 
 The first-run wizard configures mail and AI. Gmail browser sign-in uses the Gmail API; app passwords use IMAP / SMTP. Outlook browser authorization includes IMAP receiving and SMTP sending, subject to organizational policies. A mailbox connection test does not verify every sending path. The assistant shares AI Services settings; Gmail AI features require per-account consent.
