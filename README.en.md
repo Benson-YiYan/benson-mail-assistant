@@ -27,6 +27,8 @@ The application is free. API, Codex CLI and DeepSeek Harness costs and terms dep
 
 Codex models come from the local CLI’s `app-server model/list`: the selector displays names but saves model IDs, and reasoning choices follow the selected model’s advertised options. Choose “Use CLI default model” or refresh the catalog. A saved model missing from the current catalog is marked “Unverified” and is not silently replaced. Catalog failures are shown; listed models may still be restricted by account permissions. On Windows, select the native `codex.exe`; script-only wrappers are rejected and must be replaced. “Test AI connection” sends a brief actual request with the saved provider, model and applicable reasoning effort through the conversation request path, rather than checking sign-in alone. The test may consume usage credits.
 
+Errors appear in a separate dialog with copyable diagnostic details; the status area keeps the running state. Repeated monitoring failures are deduplicated until a successful recovery. Runtime logs retain background-check diagnostics; an absent server response is never assigned an invented HTTP status.
+
 Gmail AI features require explicit per-account consent before mail content is used for analysis, questions or generated replies. **Handwritten replies do not call AI.** A connection test does not verify the entire receive / AI / send workflow.
 
 ## Reports and Ask about email
@@ -109,5 +111,3 @@ Synthetic screenshots; appearance may differ from the current version:
 ![Mac reports](docs/images/macos.png)
 
 [Privacy](https://benson-yiyan.github.io/benson-mail-assistant/privacy.html) · [Terms](https://benson-yiyan.github.io/benson-mail-assistant/terms.html) · [Report an issue](https://github.com/Benson-YiYan/benson-mail-assistant/issues)
-
-Errors appear in a separate dialog with copyable diagnostic details; the status area keeps the running state. Repeated monitoring failures are deduplicated until a successful recovery. Runtime logs retain background-check diagnostics; an absent server response is never assigned an invented HTTP status.
