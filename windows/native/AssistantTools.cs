@@ -373,7 +373,10 @@ sealed partial class MainWindow
                             : "");
                     dialog.IsPrimaryButtonEnabled = false;
                 }
-            } catch (Exception error) { if (generation == previewGeneration) message.Text = L.T(error.Message); }
+            } catch (Exception error) {
+                if (generation == previewGeneration) message.Text = L.T(error.Message);
+                PresentError(error.Message);
+            }
             finally { loading = false; previewButton.IsEnabled = mailbox.SelectedIndex >= 0; }
         };
         var options = Stack(Note(L.T("日期按邮箱服务器的收件日期筛选。")), mailbox,

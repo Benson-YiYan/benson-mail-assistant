@@ -138,7 +138,12 @@ struct MarkdownReportView: View {
                 let rendered = try await Task.detached { try MarkdownDocument.render(text, mode: mode) }.value
                 guard !Task.isCancelled else { return }
                 html = rendered
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch {
+                if !Task.isCancelled {
+                    self.error = error.localizedDescription
+                    ErrorPresentation.shared.show(self.error, recurringFailure: true)
+                }
+            }
         }
     }
 }
@@ -232,7 +237,10 @@ struct ConversationTranscriptView: View {
                     renderedVisibleCount = historyLimit
                     html = rendered
                 } catch is CancellationError {} catch {
-                    if !Task.isCancelled { html = MarkdownDocument.html("<pre>" + Self.escape(revision) + "</pre>") }
+                    if !Task.isCancelled {
+                        html = MarkdownDocument.html("<pre>" + Self.escape(revision) + "</pre>")
+                        ErrorPresentation.shared.show(error.localizedDescription, recurringFailure: true)
+                    }
                 }
             }
     }
@@ -324,6 +332,7 @@ struct NativeMarkdownView: NSViewRepresentable {
                 """, arguments: ["body": body, "revealEarlier": revealEarlier], in: nil, contentWorld: .defaultClient)
                 } catch {
                     self.failure = error.localizedDescription
+                    ErrorPresentation.shared.show(error.localizedDescription, recurringFailure: true)
                 }
                 self.onRendered?(next)
                 self.applied = next
@@ -340,8 +349,14 @@ struct NativeMarkdownView: NSViewRepresentable {
             finished = true
             if loadCount > 0 { updateTranscript(webView) }
         }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failure = error.localizedDescription }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failure = error.localizedDescription }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            failure = error.localizedDescription
+            ErrorPresentation.shared.show(error.localizedDescription, recurringFailure: true)
+        }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            failure = error.localizedDescription
+            ErrorPresentation.shared.show(error.localizedDescription, recurringFailure: true)
+        }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             if navigationAction.navigationType == .linkActivated {
                 if let url = navigationAction.request.url, ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }

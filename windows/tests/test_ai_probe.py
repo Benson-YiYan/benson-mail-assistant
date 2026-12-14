@@ -46,3 +46,16 @@ class ActualAIProbeTests(unittest.TestCase):
             result = probe.test_connection(Path('/unused'), config)
         self.assertIn('(tool default)', result)
         self.assertEqual(config, original)
+
+    def test_cli_usage_records_selected_model_not_api_model(self):
+        import importlib
+        prefix = diagnostics.__package__ + '.' if diagnostics.__package__ else ''
+        harness = importlib.import_module(prefix + 'deepseek_harness_ai')
+        tools = importlib.import_module(prefix + 'assistant_tools')
+        config = {'ai_provider':'deepseek_harness','cli_model':'cli-model','api_model':'api-model'}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(harness, 'complete', return_value='OK'), \
+             patch.object(tools, 'record_usage') as record:
+            result = probe.chat._complete(Path(directory), config, [{'role':'user','content':'synthetic'}])
+        self.assertEqual(result, 'OK')
+        record.assert_called_once_with('deepseek_harness', 'cli-model', root=Path(directory))

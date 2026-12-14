@@ -248,6 +248,7 @@
     "启动失败，错误详情已保存至：": "Error al iniciar. Los detalles se guardaron en: ",
     "后台启动失败。": "No se pudo iniciar el servicio en segundo plano.",
     "邮件后台已退出，请重新打开程序。": "El proceso de correo se cerró. Vuelve a abrir la aplicación.",
+    "邮件后台不可用。": "El proceso de correo no está disponible.",
     "后台已停止": "Servicio en segundo plano detenido",
     "  ·  有附件": "  ·  Con archivos adjuntos",
     "正在加载设置…": "Cargando configuración…",

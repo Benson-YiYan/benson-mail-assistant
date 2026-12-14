@@ -387,7 +387,8 @@ def _complete(root, config, messages, on_delta=None):
                 from .assistant_tools import record_usage
             else:
                 from assistant_tools import record_usage
-            record_usage(provider, config.get('api_model', ''), root=root)
+            model = config.get('api_model', '') if provider == 'api' else config.get('cli_model', '')
+            record_usage(provider, model, root=root)
         except Exception:
             pass
     return answer.strip()

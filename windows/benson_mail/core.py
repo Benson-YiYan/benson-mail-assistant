@@ -308,7 +308,7 @@ class CodexAnalyzer:
                 output.seek(0); answer=clean_internal_source_tags(output.read().decode('utf-8',errors='replace'))
                 if not answer: raise MailCheckError('ai_analysis', 'AI_NO_REPORT')
                 from .assistant_tools import record_usage
-                try: record_usage('codex', '', root=self.workdir.parent)
+                try: record_usage('codex', self.config.get('cli_model', ''), root=self.workdir.parent)
                 except Exception: pass
                 return answer
             finally:
@@ -329,7 +329,7 @@ class APIAnalyzer:
                         [{'role':'user','content':analysis_prompt(self.config.get('ui_language'), self.config.get('summary_prompt'))+json.dumps(message,ensure_ascii=False)}],stop,**options)
         if self.config.get('ai_provider') == 'deepseek_harness':
             from .assistant_tools import record_usage
-            try: record_usage('deepseek_harness', self.config.get('api_model', ''))
+            try: record_usage('deepseek_harness', self.config.get('cli_model', ''))
             except Exception: pass
         return clean_internal_source_tags(answer)
 

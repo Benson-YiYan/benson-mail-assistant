@@ -283,9 +283,13 @@ import CryptoKit
                 else { try? FileManager.default.removeItem(at: store.loginURL) }
             }
             message = error.localizedDescription
+            if !store.isTest { ErrorPresentation.shared.show(message) }
             if pausedForSave {
                 do { try store.save() }
-                catch { message += "\n" + error.localizedDescription }
+                catch {
+                    message += "\n" + error.localizedDescription
+                    if !store.isTest { ErrorPresentation.shared.show(error.localizedDescription) }
+                }
             }
         }
     }

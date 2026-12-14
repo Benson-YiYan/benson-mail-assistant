@@ -29,10 +29,10 @@ class CodexModelProtocolTests(unittest.TestCase):
                 return process
             with patch.object(models.subprocess, 'Popen', side_effect=spawn), patch.object(models.subprocess, 'CREATE_NO_WINDOW', 0, create=True):
                 if models.__package__:
-                    result = models.list_models({'codex_command':['synthetic-codex']}, timeout=timeout)
+                    result = models.list_models({'codex_command':['synthetic-codex'],'ui_language':'en'}, timeout=timeout, allow_wrapper=True)
                 else:
                     with patch('runtime_paths.codex_executable', return_value='synthetic-codex'):
-                        result = models.list_models({}, timeout=timeout)
+                        result = models.list_models({'ui_language':'en'}, timeout=timeout, allow_wrapper=True)
             captured = [json.loads(line) for line in requests.read_text().splitlines()] if requests.exists() else []
             self.assertTrue(all(process.poll() is not None for process in processes))
             return result, captured
@@ -80,7 +80,7 @@ for line in sys.stdin:
         self.assertNotIn('user@example.com', str(raised.exception))
 
     def test_unresponsive_server_times_out_and_is_terminated(self):
-        with self.assertRaisesRegex(TimeoutError, 'model/list timed out'):
+        with self.assertRaisesRegex(TimeoutError, 'model list timed out'):
             self.run_server('import time; time.sleep(100)', timeout=.15)
 
     def test_server_exit_does_not_return_empty_success(self):
@@ -91,7 +91,15 @@ for line in sys.stdin:
         self.assert_wrapper_timeout('time.sleep(60)')
 
     def test_early_wrapper_exit_still_cleans_its_descendant(self):
+        if os.name == 'nt':
+            self.skipTest('Windows production requires the native codex.exe instead of a racing script wrapper')
         self.assert_wrapper_timeout('sys.exit(0)')
+
+    def test_windows_rejects_script_wrapper_before_spawning(self):
+        with patch.object(models.os, 'name', 'nt'), patch.object(models.subprocess, 'Popen') as popen:
+            with self.assertRaisesRegex(ValueError, 'native codex.exe'):
+                models.list_models({'codex_command':['python.exe', 'codex.py'],'ui_language':'en'})
+        popen.assert_not_called()
 
     def assert_wrapper_timeout(self, wrapper_tail):
         real_popen = subprocess.Popen
@@ -109,10 +117,10 @@ for line in sys.stdin:
             def invoke():
                 try:
                     if models.__package__:
-                        models.list_models({'codex_command':['synthetic-codex']}, timeout=.5)
+                        models.list_models({'codex_command':['synthetic-codex'],'ui_language':'en'}, timeout=.5, allow_wrapper=True)
                     else:
                         with patch('runtime_paths.codex_executable', return_value='synthetic-codex'):
-                            models.list_models({}, timeout=.5)
+                            models.list_models({}, timeout=.5, allow_wrapper=True)
                 except Exception as error: errors.append(error)
                 finally: completed.set()
             with patch.object(models.subprocess, 'Popen', side_effect=spawn):

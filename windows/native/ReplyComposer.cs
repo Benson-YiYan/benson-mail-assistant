@@ -119,7 +119,7 @@ sealed partial class MainWindow
                 importedAttachments.Clear(); importedAttachmentLabel.Visibility = Visibility.Collapsed;
                 status.Text = L.T("收件人：") + JsonText(result, "recipient") + "\n" + L.T("主题：") + JsonText(result, "subject") + "\n" +
                     L.T("草稿未发送。请核对收件人、日期、金额和承诺。");
-            } catch (Exception error) { status.Text = L.T(error.Message); }
+            } catch (Exception error) { status.Text = L.T(error.Message); PresentError(error.Message); }
             finally { generating = false; generate.IsEnabled = !sent; saveDraft.IsEnabled = draftPath.Length > 0 && !sent; UpdateSend(); }
         };
         importEml.Click += async (_, _) => {
@@ -151,13 +151,13 @@ sealed partial class MainWindow
                 importedAttachmentLabel.Text = AT("EML 内置附件：", "Attachments included in EML: ", "Adjuntos incluidos en EML: ") + string.Join(" · ", importedAttachments);
                 importedAttachmentLabel.Visibility = importedAttachments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 status.Text = AT("已导入邮件模板，请核对收件人、主题、正文和附件后发送。", "Email template imported. Check the recipient, subject, body and attachments before sending.", "Plantilla importada. Comprueba destinatario, asunto, cuerpo y adjuntos antes de enviar.");
-            } catch (Exception error) { status.Text = L.T(error.Message); }
+            } catch (Exception error) { status.Text = L.T(error.Message); PresentError(error.Message); }
             finally { generating = false; importEml.IsEnabled = generate.IsEnabled = !sent; UpdateSend(); }
         };
         saveDraft.Click += async (_, _) => {
             saveDraft.IsEnabled = false;
             try { var saved = await Assistant("draft_save", new { draft_path = draftPath, report_path = report.path, draft = draft.Text, recipient = recipient.Text, subject = subject.Text, attachments = attachments.ToArray() }); draftPath = JsonText(saved, "path", draftPath); status.Text = L.T("本地草稿已保存，尚未发送。"); }
-            catch (Exception error) { status.Text = L.T(error.Message); }
+            catch (Exception error) { status.Text = L.T(error.Message); PresentError(error.Message); }
             finally { saveDraft.IsEnabled = true; }
         };
         copy.Click += (_, _) => { var data = new DataPackage(); data.SetText(draft.Text); Clipboard.SetContent(data); status.Text = L.T("草稿已复制，尚未发送。"); };
@@ -197,7 +197,7 @@ sealed partial class MainWindow
                 send.Content = L.T("邮件已发送");
                 status.Text = result.TryGetProperty("draft_status_saved", out var persisted) && persisted.ValueKind == JsonValueKind.False
                     ? L.T("邮件已发送，但本机草稿状态保存失败；请检查已发送邮件。") : L.T("邮件已发送");
-            } catch (Exception error) { status.Text = L.T(error.Message); }
+            } catch (Exception error) { status.Text = L.T(error.Message); PresentError(error.Message); }
             finally { sending = false; review.IsEnabled = cancelReview.IsEnabled = true; EndReview(); }
         };
         var dialog = new ContentDialog { XamlRoot = layout.XamlRoot, Title = L.T("回复"), CloseButtonText = L.T("关闭"),
@@ -210,7 +210,7 @@ sealed partial class MainWindow
                 var address = JsonText(context, "recipient"); var title = JsonText(context, "subject");
                 if (recipient.Text == previousRecipient && address.Length > 0) recipient.Text = address;
                 if (subject.Text == previousSubject && title.Length > 0) subject.Text = title;
-            } catch (Exception error) { status.Text = L.T(error.Message); }
+            } catch (Exception error) { status.Text = L.T(error.Message); PresentError(error.Message); }
         };
         UpdateSend();
         await dialog.ShowAsync();

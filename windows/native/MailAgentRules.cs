@@ -161,7 +161,7 @@ sealed partial class MainWindow
                         AT("没有匹配的邮件", "No matching messages", "No hay correos que coincidan");
                     matchScroll.Visibility = Visibility.Visible;
                 }
-            } catch (Exception error) { Status(L.T(error.Message)); }
+            } catch (Exception error) { Status(L.T(error.Message)); PresentError(error.Message); }
             finally { busy = false; Refresh(); }
         }
 

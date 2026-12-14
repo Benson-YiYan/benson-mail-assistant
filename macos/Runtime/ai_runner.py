@@ -121,7 +121,7 @@ def analyze_api(message, folder):
                      {'role': 'user', 'content': json.dumps(content, ensure_ascii=False)}], language=config.get('ui_language', 'zh'), **options)
     if config.get('ai_provider') == 'deepseek_harness':
         from assistant_tools import record_usage
-        try: record_usage('deepseek_harness', '')
+        try: record_usage('deepseek_harness', config.get('cli_model', ''))
         except Exception: pass
     return answer
 

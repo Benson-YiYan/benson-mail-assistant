@@ -28,6 +28,7 @@ sealed partial class MainWindow
         _ = DrainErrorPopups();
     }
     void ClearRecurringErrors(string scope) => recurringErrorPopups.RemoveWhere(value => value.StartsWith(scope + "\n", StringComparison.Ordinal));
+    void ClearAllRecurringErrors() => recurringErrorPopups.Clear();
     async Task DrainErrorPopups()
     {
         if (showingErrorPopup || exitRequested) return;
@@ -50,7 +51,11 @@ sealed partial class MainWindow
                 try {
                     await popup.ShowAsync();
                     errorPopups.Dequeue(); activeErrorPopup = "";
-                } catch (Exception error) when (error is InvalidOperationException || error.HResult == unchecked((int)0x8000000E)) {
+                } catch (Exception error) when (
+                    error is InvalidOperationException ||
+                    error.HResult == unchecked((int)0x8000000E) ||
+                    error.HResult == unchecked((int)0x80000019) ||
+                    error.Message.Contains("single ContentDialog", StringComparison.OrdinalIgnoreCase)) {
                     // Another application dialog may be open. Preserve this failure and retry once it closes.
                     await Task.Delay(500);
                 }

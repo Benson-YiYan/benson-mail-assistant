@@ -78,9 +78,14 @@ final class SenderPolicyStore: ObservableObject {
     @Published private(set) var knownSenders: [String] = []
     @Published private(set) var loaded = false
     @Published private(set) var busy = false
-    @Published var error = ""
+    @Published var error = "" {
+        didSet {
+            if !offline, !error.isEmpty { ErrorPresentation.shared.show(T(error)) }
+        }
+    }
     @Published private(set) var notice = ""
     private let executor: Executor
+    private let offline: Bool
     var dirty: Bool { draft != saved }
     /// A staged page owns its rule. Refreshing records must never edit that rule.
     var externalDraft: (() -> SenderPolicyRule)?
@@ -92,6 +97,7 @@ final class SenderPolicyStore: ObservableObject {
     var policyDidSave: ((SenderPolicyRule, Bool) throws -> Void)?
 
     init(base: URL, offline: Bool = false, executor: Executor? = nil) {
+        self.offline = offline
         self.executor = executor ?? { request in
             if offline {
                 return try JSONEncoder().encode(OfflineSnapshot(policy: request.policy ?? SenderPolicyRule()))

@@ -389,7 +389,10 @@ private struct NewMailboxSheet: View {
                         }
                         try MailOAuthLogin.validateCredential(row.secret, connection: row.connection, previous: nil)
                         confirm(row)
-                    } catch { self.error = error.localizedDescription }
+                    } catch {
+                        self.error = error.localizedDescription
+                        ErrorPresentation.shared.show(self.error)
+                    }
                 }.buttonStyle(.borderedProminent)
             }
         }.padding(20).frame(width: 560, height: 600)
@@ -538,6 +541,7 @@ private struct StagedAccountFields: View {
             } catch {
                 oauthMessage = error.localizedDescription
                 oauthLoggingIn = false
+                ErrorPresentation.shared.show(oauthMessage)
             }
         }
     }

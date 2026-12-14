@@ -92,7 +92,12 @@ sealed partial class MainWindow
         if (senderPolicyBusy || exitRequested) return;
         senderPolicyBusy = true; senderPolicyBody.IsEnabled = false; senderPolicyStatus.Text = L.T("正在处理…");
         try { senderPolicyStatus.Text = ""; await action(); }
-        catch (Exception error) { if (!exitRequested) senderPolicyStatus.Text = L.T(error.Message); }
+        catch (Exception error) {
+            if (!exitRequested) {
+                senderPolicyStatus.Text = L.T(error.Message);
+                PresentError(error.Message);
+            }
+        }
         finally { senderPolicyBusy = false; if (!exitRequested) senderPolicyBody.IsEnabled = true; }
     }
 

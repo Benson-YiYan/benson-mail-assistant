@@ -273,6 +273,7 @@ sealed partial class MainWindow
                     RefreshServiceButtons();
                 } catch (Exception error) {
                     detail.Text = L.T(error.Message);
+                    PresentError(error.Message);
                 }
             }
             host.IsEnabled = true; navigation.IsEnabled = true;

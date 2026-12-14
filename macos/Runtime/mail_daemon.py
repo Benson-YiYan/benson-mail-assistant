@@ -313,7 +313,7 @@ def analyze(message):
                 atomic(temp, clean_internal_source_tags(temp.read_text(encoding='utf-8')))
                 if settings().get('ai_provider', 'codex') == 'codex':
                     from assistant_tools import record_usage
-                    try: record_usage('codex', '', root=BASE)
+                    try: record_usage('codex', current_settings.get('cli_model', ''), root=BASE)
                     except Exception: pass
                 temp.replace(answer)
     target = export_report(folder)

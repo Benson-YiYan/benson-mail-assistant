@@ -110,6 +110,7 @@ sealed partial class MainWindow
             } catch (Exception error) {
                 status.Text = L.T(error.Message);
                 status.Visibility = Visibility.Visible;
+                PresentError(error.Message);
             } finally { refresh.IsEnabled = true; }
         }
         refresh.Click += async (_, _) => await Refresh();

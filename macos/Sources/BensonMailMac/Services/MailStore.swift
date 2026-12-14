@@ -506,6 +506,7 @@ final class MailStore: ObservableObject {
     }
     func checkNow() {
         guard settings.enabled, !checkRequested else { return }
+        if !isTest { ErrorPresentation.shared.resetRecurring() }
         do {
             try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
             try Data().write(to: data.appendingPathComponent("check.request"), options: .atomic)

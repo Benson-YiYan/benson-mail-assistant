@@ -228,7 +228,7 @@ sealed class Bridge : IDisposable
         var id = Interlocked.Increment(ref sequence);
         var source = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate) {
-            if (terminalFailure != null) throw new IOException("Mail background process is unavailable. " + terminalFailure.Message, terminalFailure);
+            if (terminalFailure != null) throw new IOException(L.T("邮件后台不可用。") + " " + terminalFailure.Message, terminalFailure);
             pending.Add(id, source);
         }
         await writes.WaitAsync();
@@ -817,6 +817,7 @@ sealed partial class MainWindow : Window
         check.Click += async (_, _) => await Guard(async () =>
         {
             check.IsEnabled = false;
+            ClearAllRecurringErrors();
             try { await Call("check"); } catch { if (!exitRequested) check.IsEnabled = true; throw; }
         });
         languageChoice.Items.Add("简体中文"); languageChoice.Items.Add("English"); languageChoice.Items.Add("Español"); languageChoice.Items.Add("Chinglish（英格力士）");

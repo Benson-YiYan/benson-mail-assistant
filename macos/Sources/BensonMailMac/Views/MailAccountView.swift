@@ -116,7 +116,10 @@ struct BrowserMailboxLoginFields: View {
                     do {
                         try await signIn()
                         signInSucceeded = true
-                    } catch { message = error.localizedDescription }
+                    } catch {
+                        message = error.localizedDescription
+                        ErrorPresentation.shared.show(message)
+                    }
                 }
             }.buttonStyle(.borderedProminent)
                 .tint(.blue)
@@ -244,7 +247,10 @@ struct MailAccountView: View {
                     .accessibilityLabel(T("应用专用密码/授权码（不是登录密码）"))
                 Button(T("如何获取授权码？")) {
                     do { try MailAccountGuide.open() }
-                    catch { self.error = error.localizedDescription }
+                    catch {
+                        self.error = error.localizedDescription
+                        ErrorPresentation.shared.show(error.localizedDescription)
+                    }
                 }.accessibilityIdentifier("mail-account-guide")
                 if let url = MailAccountGuide.credentialPage(for: draft.mail_provider) {
                     Link(T("打开邮箱服务商网站"), destination: url)

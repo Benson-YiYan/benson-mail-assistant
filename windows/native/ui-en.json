@@ -248,6 +248,7 @@
     "启动失败，错误详情已保存至：": "Startup failed. Details were saved to: ",
     "后台启动失败。": "Could not start the background service.",
     "邮件后台已退出，请重新打开程序。": "The mail worker exited. Reopen the app.",
+    "邮件后台不可用。": "The mail worker is unavailable.",
     "后台已停止": "Background service stopped",
     "  ·  有附件": "  ·  With attachments",
     "正在加载设置…": "Loading settings…",

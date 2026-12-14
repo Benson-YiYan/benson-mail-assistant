@@ -134,7 +134,7 @@ sealed partial class MainWindow
             draftsButton.IsEnabled = journalButton.IsEnabled = entries.IsEnabled = editor.IsEnabled = refresh.IsEnabled = close.IsEnabled = false;
             status.Text = "";
             try { await operation(); }
-            catch (Exception error) { status.Text = L.T(error.Message); }
+            catch (Exception error) { status.Text = L.T(error.Message); PresentError(error.Message); }
             finally {
                 busy = false;
                 progress.IsActive = false;
