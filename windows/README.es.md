@@ -15,6 +15,10 @@ La exportación EML individual/en lote, las plantillas de envío y memory.md / a
 
 El asistente inicial configura correo e IA. Gmail mediante navegador usa Gmail API; las contraseñas de aplicación usan IMAP / SMTP. La autorización de Outlook incluye recepción IMAP y envío SMTP, sujetos a políticas de la organización. Una prueba de conexión no verifica todas las vías de envío. El asistente reutiliza Servicios de IA; las funciones de IA de Gmail requieren consentimiento por cuenta.
 
+Los modelos de Codex se obtienen mediante `app-server model/list` de la CLI local: el selector muestra nombres y guarda los ID; las opciones de razonamiento proceden del modelo elegido. Puedes usar el modelo predeterminado de la CLI o actualizar la lista. Un modelo guardado que no aparece en la lista se marca «Sin verificar» y no se cambia sin avisar. Los errores de consulta se muestran; los modelos disponibles en la lista aún pueden estar limitados por los permisos de la cuenta. En Windows, selecciona el `codex.exe` nativo; los lanzadores que solo son scripts se rechazan y deben sustituirse. «Probar conexión de IA» envía una solicitud breve y real con el proveedor, modelo y razonamiento guardados mediante la misma ruta que las conversaciones; no se limita a comprobar la sesión. La prueba puede consumir cuota.
+
+Los errores aparecen en un diálogo separado con detalles que se pueden copiar; el área de estado conserva el estado de ejecución. Los fallos repetidos de supervisión se deduplican hasta recuperarse correctamente. El registro conserva el diagnóstico de las comprobaciones en segundo plano; nunca se inventa un código HTTP cuando no hay respuesta del servidor.
+
 Responder en un informe completa destinatario y asunto, con prioridad para Reply-To. Escribe el cuerpo y guarda o confirma el envío sin generar con IA; se admiten adjuntos. Las reglas de respuesta automática usan IA o texto fijo personalizado. Desactivar el aviso previo permite enviar automáticamente. Las acciones del asistente tienen aprobaciones independientes.
 
 ## Funciones y datos

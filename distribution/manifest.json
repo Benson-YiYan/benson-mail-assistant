@@ -2,32 +2,32 @@
   "schema_version": 1,
   "platforms": {
     "windows-x64": {
-      "version": "202612140445",
-      "sha256": "900e2a74775cade806b3d38c2a114083f887d2cb880a897f0ef0ecc823c4df4f",
-      "size": 28948299,
+      "version": "202612141641",
+      "sha256": "deeb92912e2289ddb96383e2cfc5af35dac4181d140836c0959d570956c7a936",
+      "size": 28972678,
       "notes": {
-        "zh": "新增单封/批量导出 EML、回复和自动回复导入 EML 模板；小秘书支持长期记忆、自定义指令编辑及每轮记忆更新控制。",
-        "en": "Adds EML export and reply templates, plus assistant memory, custom instructions and per-turn memory-update controls.",
-        "es": "Añade exportación EML y plantillas de respuesta, memoria del asistente, instrucciones personalizadas y control de memoria por turno."
+        "zh": "Codex 模型与思考等级改为选择框；“测试 AI 连接”发送真实请求；报错改为可复制详情的弹窗并保留错误码；完善状态更新与后台故障诊断。",
+        "en": "Adds Codex model and reasoning selectors, a real AI connection request, detailed copyable error dialogs with diagnostic codes, and more reliable status and background diagnostics.",
+        "es": "Añade selectores de modelo y razonamiento de Codex, una solicitud real de prueba de IA, diálogos de error con detalles y códigos copiables, y diagnósticos más fiables."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214/BensonMail-Windows-x64-Setup-202612140445.exe"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214.1/BensonMail-Windows-x64-Setup-202612141641.exe"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214/BensonMail-Windows-x64-Setup-202612140445.exe"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214.1/BensonMail-Windows-x64-Setup-202612141641.exe"
     },
     "macos-arm64": {
-      "version": "202612140502",
-      "sha256": "ae5a897b9e769aa3569f70197fe6bbb2e73e53d274d837d2bbfb54fbcfd1e912",
-      "size": 35167254,
+      "version": "202612141645",
+      "sha256": "b2e554dca32a35d64097c27b9d9176448b02d144056dcb14fa4348362edbb4c6",
+      "size": 35316087,
       "notes": {
-        "zh": "新增单封/批量导出 EML、回复和自动回复导入 EML 模板；小秘书支持长期记忆、自定义指令编辑及每轮记忆更新控制。",
-        "en": "Adds EML export and reply templates, plus assistant memory, custom instructions and per-turn memory-update controls.",
-        "es": "Añade exportación EML y plantillas de respuesta, memoria del asistente, instrucciones personalizadas y control de memoria por turno."
+        "zh": "Codex 模型与思考等级改为选择框；“测试 AI 连接”发送真实请求；报错改为可复制详情的弹窗并保留错误码；完善状态更新与后台故障诊断。",
+        "en": "Adds Codex model and reasoning selectors, a real AI connection request, detailed copyable error dialogs with diagnostic codes, and more reliable status and background diagnostics.",
+        "es": "Añade selectores de modelo y razonamiento de Codex, una solicitud real de prueba de IA, diálogos de error con detalles y códigos copiables, y diagnósticos más fiables."
       },
       "mirrors": [
-        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214/BensonMail-Mac-AppleSilicon-202612140502.dmg"
+        "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214.1/BensonMail-Mac-AppleSilicon-202612141645.dmg"
       ],
-      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214/BensonMail-Mac-AppleSilicon-202612140502.dmg"
+      "url": "https://github.com/Benson-YiYan/benson-mail-assistant/releases/download/v20261214.1/BensonMail-Mac-AppleSilicon-202612141645.dmg"
     },
     "macos-x86_64": {
       "version": "202611271357",
