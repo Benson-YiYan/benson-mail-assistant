@@ -71,10 +71,10 @@ sealed partial class MainWindow
                 foreach (var buttonChild in Buttons(child)) yield return buttonChild;
         }
         var agentButtons = Buttons(mailAgentPage).ToArray();
-        var notesButton = agentButtons.FirstOrDefault(button => button.Content as string == AT("记忆与指令", "Memory & instructions", "Memoria e instrucciones"));
-        check(notesButton != null && notesButton.Parent is StackPanel header &&
-            header.Children.IndexOf(notesButton) < header.Children.IndexOf(agentReviewButton),
-            "Memory and instructions editor button is mounted before Reply Review");
+        var notesLabel = AT("记忆与指令", "Memory & instructions", "Memoria e instrucciones");
+        check(Buttons(aiPage).Any(button => button.Content as string == notesLabel) &&
+            !agentButtons.Any(button => button.Content as string == notesLabel),
+            "Memory editor is in AI settings, not the conversation toolbar");
         check(agentButtons.Select(button => button.Flyout).OfType<MenuFlyout>()
             .SelectMany(menu => menu.Items.OfType<MenuFlyoutSubItem>()).Any(item =>
                 item.Text == AT("更新记忆", "Update memory", "Actualizar memoria") && item.Items.Count == 3),

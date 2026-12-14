@@ -429,6 +429,13 @@ class Controller:
                 service.set_interval(seconds)
             self.persist()
             return f'已设置每{seconds}秒检查；无新邮件不调用 AI。'
+        if name == 'codex_models':
+            from .codex_models import list_models
+            config = {**self.config, **data}
+            if config.get("codex_path"):
+                config["codex_command"] = platform.resolve_cli(config["codex_path"])
+                config.pop("codex_path", None)
+            return list_models(config)
         if name == 'codex_detect':
             command = platform.resolve_cli(data['path']) if data.get('path') else platform.discover_codex()
             if not command or not platform.verify_codex(command):
@@ -532,22 +539,9 @@ class Controller:
                 return {'status': '邮箱连接正常。设置尚未保存。', 'updated_secret': rotated[-1]}
             return '邮箱连接正常。设置尚未保存。'
         if name == 'test_ai':
-            if self.config.get('ai_provider') == 'deepseek_harness':
-                from .deepseek_harness_ai import complete as harness_complete
-                harness_complete(messages=[{'role': 'user', 'content': 'Reply OK.'}], cli_path=self.config.get('harness_path', ''))
-            elif self.config.get('ai_provider') == 'api':
-                complete(self.config['api_base'], self.config['api_model'], self.api_key(),
-                         [{'role': 'user', 'content': 'Reply OK.'}])
-            else:
-                import subprocess
-                command = self.config.get('codex_command', [])
-                if not platform.verify_codex(command):
-                    raise ValueError('请先选择 Codex 命令行程序。')
-                result = subprocess.run(command + ['login', 'status'], capture_output=True,
-                                        timeout=20, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-                if result.returncode:
-                    raise ValueError('请先打开 Codex 并登录。')
-            return 'AI 连接正常。'
+            from .ai_probe import test_connection
+            return test_connection(self.root, self.config)
+
         if name == 'start':
             if self.active():
                 if self.service.cancel.is_set():
@@ -790,7 +784,8 @@ def run(launcher=None, fixture=None):
             from .assistant_tools import record_diagnostic
             try: record_diagnostic(controller.root, command, error)
             except Exception: pass
-            detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else f'{type(error).__name__}：操作失败，请检查设置与文件权限。'
+            from .cli_diagnostics import describe_error
+            detail = describe_error(error, command)
             response = {'id': request.get('id'), 'ok': False, 'error': detail}
             if command == 'download_language':
                 from .language_packs import LanguagePackError
@@ -813,8 +808,8 @@ def run(launcher=None, fixture=None):
                 command = request['command']
                 data = request.get('data', {})
                 op = data.get('op') if command == 'assistant_features' and data.get('action') == 'mail_agent' else None
-                if command == 'chat_send' or op == 'send':
-                    key = ('agent', str(data.get('id'))) if op else ('report', str(Path(data.get('path') or '').resolve()))
+                if command in ('chat_send', 'codex_models', 'test_ai') or op == 'send':
+                    key = ('probe', command) if command in ('codex_models', 'test_ai') else ('agent', str(data.get('id'))) if op else ('report', str(Path(data.get('path') or '').resolve()))
                     with generation_lock:
                         if key in running or len(running) >= 4:
                             raise ValueError('Another answer is already running for this conversation, or the generation limit has been reached.')

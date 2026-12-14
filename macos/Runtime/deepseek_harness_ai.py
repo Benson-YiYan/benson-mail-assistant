@@ -10,6 +10,11 @@ import tempfile
 import time
 
 
+if __package__:
+    from .cli_diagnostics import harness_failure
+else:
+    from cli_diagnostics import harness_failure
+
 @localized
 def discover(path=''):
     candidates = [Path(path).expanduser()] if path.strip() else []
@@ -85,8 +90,13 @@ def complete(base='', model='', key='', messages=(), stop=None, *, cli_path='', 
                 from cli_stream import run_jsonl
             answer = ''
             delivered = ''
+            diagnostics = []
             def receive(event):
                 nonlocal answer, delivered
+                if event.get('type') == 'error':
+                    value = event.get('error') or event
+                    message = value.get('message') if isinstance(value, dict) else value
+                    if isinstance(message, str): diagnostics.append(message[:65536])
                 # Harness --json publishes committed text blocks, not tentative token deltas.
                 # Ignore thinking/tool/status payloads and truncated projections.
                 if event.get('type') == 'text' and not event.get('truncated'):
@@ -101,16 +111,16 @@ def complete(base='', model='', key='', messages=(), stop=None, *, cli_path='', 
                         if text.startswith(delivered) and len(text) > len(delivered):
                             on_delta(text[len(delivered):])
                             delivered = text
-            code = run_jsonl(argv, prompt, root, receive, timeout=180, stop=stop)
+            code = run_jsonl(argv, prompt, root, receive, timeout=180, stop=stop, on_diagnostic=diagnostics.append)
             if code or not answer.strip():
-                raise RuntimeError('[AI_HARNESS_FAILED] ' + _t('已安装的 DeepSeek Harness 执行失败（退出码 ') + str(code) + _t('）。请在 Harness 中检查登录、模型与网络，并确认版本支持 headless --json。'))
+                raise harness_failure(code, '\n'.join(diagnostics), model=model, missing_output=not answer.strip())
             return answer
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         # Do not retain reasoning or diagnostic output. The terminal JSON event contains the answer.
-        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as source:
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as errors:
             source.write(prompt.encode("utf-8")); source.seek(0)
             process = subprocess.Popen(argv, stdin=source, stdout=out,
-                stderr=subprocess.DEVNULL, cwd=root, creationflags=flags, start_new_session=(os.name != 'nt'))
+                stderr=errors, cwd=root, creationflags=flags, start_new_session=(os.name != 'nt'))
             try:
                 deadline = time.monotonic() + 180
                 while process.poll() is None:
@@ -129,7 +139,8 @@ def complete(base='', model='', key='', messages=(), stop=None, *, cli_path='', 
                     if event.get('type') == 'final':
                         answer = event.get('text', '')
                 if process.returncode or not isinstance(answer, str) or not answer.strip():
-                    raise RuntimeError(_t('已安装的 DeepSeek Harness 执行失败（退出码 ') + str(process.returncode) + _t('）。请在 Harness 中检查登录、模型与网络，并确认版本支持 headless --json。'))
+                    errors.seek(0,2);errors.seek(max(0,errors.tell()-65536))
+                    raise harness_failure(process.returncode, errors.read(65536).decode('utf-8',errors='replace'),model=model,missing_output=not isinstance(answer,str) or not answer.strip())
                 return answer
             finally:
                 if process.poll() is None:

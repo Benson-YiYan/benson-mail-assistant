@@ -114,8 +114,8 @@ def analyze_api(message, folder):
     transport = complete
     if config.get('ai_provider') == 'deepseek_harness':
         from deepseek_harness_ai import complete as transport
-    options = {'cli_path': config.get('harness_path', '')} if config.get('ai_provider') == 'deepseek_harness' else {}
-    answer = transport(config.get('api_base', ''), config.get('api_model', ''), key,
+    options = {'cli_path': config.get('harness_path', ''), 'reasoning_effort': config.get('cli_reasoning_effort', '')} if config.get('ai_provider') == 'deepseek_harness' else {}
+    answer = transport(config.get('api_base', ''), config.get('cli_model', '') if config.get('ai_provider') == 'deepseek_harness' else config.get('api_model', ''), key,
                     [{'role': 'system', 'content': analysis_prompt(config.get('ui_language'), config.get('summary_prompt'))},
                      {'role': 'user', 'content': json.dumps(content, ensure_ascii=False)}], language=config.get('ui_language', 'zh'), **options)
     if config.get('ai_provider') == 'deepseek_harness':
@@ -124,17 +124,19 @@ def analyze_api(message, folder):
         except Exception: pass
     return answer
 
+def test_connection(root=None):
+    """Probe the saved provider through the same model/effort/streaming path as chat."""
+    from mail_chat import _config
+    from ai_probe import test_connection as probe
+    home = Path(root) if root is not None else BASE
+    return probe(home, _config(home))
+
+
 if __name__ == '__main__':
     try:
-        config, key = api_config()
-        transport = complete
-        if config.get('ai_provider') == 'deepseek_harness':
-            from deepseek_harness_ai import complete as transport
-        options = {'cli_path': config.get('harness_path', '')} if config.get('ai_provider') == 'deepseek_harness' else {}
-        transport(config.get('api_base', ''), config.get('api_model', ''), key,
-                 [{'role': 'user', 'content': 'Reply OK.'}], language=config.get('ui_language', 'zh'), **options)
-        print(_t('AI 连接正常。', config.get('ui_language', 'zh')))
+        print(test_connection())
     except Exception as error:
-        # Never print server response bodies, keys or request contents.
-        print(str(error) if isinstance(error, (RuntimeError, ValueError)) else _t('AI 连接测试失败，请检查配置。', locals().get('config', {}).get('ui_language', 'zh')))
+        # Only the provider adapter's sanitized diagnostic reaches the interface.
+        from cli_diagnostics import describe_error
+        print(describe_error(error, 'test_api'))
         sys.exit(1)

@@ -15,6 +15,8 @@ For single/batch EML export, message-template sending and memory.md / agent.md c
 
 The first-run wizard configures mail and AI. Gmail browser sign-in uses the Gmail API; app passwords use IMAP / SMTP. Outlook browser authorization includes IMAP receiving and SMTP sending, subject to organizational policies. A mailbox connection test does not verify every sending path. The assistant shares AI Services settings; Gmail AI features require per-account consent.
 
+Codex models come from the local CLI’s `app-server model/list`: the selector displays names but saves model IDs, and reasoning choices follow the selected model’s advertised options. Choose “Use CLI default model” or refresh the catalog. A saved model missing from the current catalog is marked “Unverified” and is not silently replaced. Catalog failures are shown; listed models may still be restricted by account permissions. “Test AI connection” sends a brief actual request with the saved provider, model and applicable reasoning effort through the conversation request path, rather than checking sign-in alone. The test may consume usage credits.
+
 Opening a report's Reply prefills recipient and subject, preferring Reply-To. Write a body and save or confirm sending without AI generation; attachments are supported. Incoming automatic replies can use AI or fixed custom text. Disabling notification-before-reply permits automatic sending. Assistant actions follow their separate approval settings.
 
 ## Features and data

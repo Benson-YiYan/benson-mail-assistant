@@ -17,7 +17,6 @@ struct MailAgentView: View {
     @StateObject private var reviewTools: AssistantTools
     @StateObject private var navigationTools: AssistantTools
     @StateObject private var generationTools: AssistantTools
-    @StateObject private var notesTools: AssistantTools
     @AgentState private var conversations: [[String: Any]] = []
     @AgentState private var messageCount = 0
     @AgentState private var messages: [[String: Any]] = []
@@ -47,7 +46,6 @@ struct MailAgentView: View {
     @AgentState private var workspaceMode = "auto"
     @AgentState private var generationMode = "auto"
     @AgentState private var memoryMode = "auto"
-    @AgentState private var showNotes = false
     @AgentState private var streamingID: String?
     @AgentState private var streamingFiles: [String] = []
     @AgentState private var streamingHistory: [[String: Any]] = []
@@ -72,7 +70,6 @@ struct MailAgentView: View {
         _reviewTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
         _navigationTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
         _generationTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
-        _notesTools = StateObject(wrappedValue: AssistantTools(base: base, offline: offline))
     }
 
     var body: some View {
@@ -150,7 +147,6 @@ struct MailAgentView: View {
                             .truncationMode(.middle)
                             .help(conversationTitle)
                         Spacer(minLength: 8)
-                        Button(MA("记忆与指令", "Memory & instructions", "Memoria e instrucciones"), systemImage: "book") { showNotes = true }.accessibilityIdentifier("agent-notes-open")
                         Button(MA("回复审核", "Review replies", "Revisar respuestas"), systemImage: "tray") { showReviews = true }
                             .overlay(alignment: .topTrailing) { countBadge(replyReviewCount) }
                             .help(MA("回复审核", "Review replies", "Revisar respuestas"))
@@ -186,7 +182,6 @@ struct MailAgentView: View {
         }
         .onChange(of: reviewRequest) { _, _ in showReviews = true }
         .sheet(isPresented: $showReviews, onDismiss: { Task { await listChats(); if !conversation.isEmpty { load(conversation) } } }) { MailAgentReviewView(tools: reviewTools) }
-        .sheet(isPresented: $showNotes) { AgentNotesEditor(tools: notesTools) }
         .sheet(isPresented: $workspace) { MailAgentWorkspace(tools: tools, report: report) }
         .sheet(isPresented: $showRules) { MailAgentRulesView(tools: tools) }
         .sheet(item: $pendingAction) { confirmation($0) }

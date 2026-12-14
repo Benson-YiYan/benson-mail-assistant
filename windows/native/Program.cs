@@ -158,6 +158,7 @@ public sealed partial class MailApp : Application
 sealed class Bridge : IDisposable
 {
     readonly Process process;
+    readonly Task<string> stderrFacts;
     readonly Dictionary<long, TaskCompletionSource<JsonElement>> pending = new();
     readonly object gate = new();
     readonly SemaphoreSlim writes = new(1);
@@ -180,9 +181,8 @@ sealed class Bridge : IDisposable
         start.ArgumentList.Add(Environment.ProcessPath!);
         if (fixture != null) { start.ArgumentList.Add("--fixture"); start.ArgumentList.Add(fixture); }
         process = Process.Start(start) ?? throw new InvalidOperationException(L.T("后台启动失败。"));
+        stderrFacts = WorkerDiagnostics.CaptureStderr(process.StandardError);
         _ = Task.Run(Read);
-        // Drain stderr without logging sensitive payloads.
-        _ = process.StandardError.ReadToEndAsync();
     }
     async Task Read()
     {
@@ -202,8 +202,11 @@ sealed class Bridge : IDisposable
             }
             throw new IOException(L.T("邮件后台已退出，请重新打开程序。") + " " + WorkerDiagnostics.Exit(process));
         }
-        catch (Exception e)
+        catch (Exception error)
         {
+            string stderr = "";
+            try { stderr = await stderrFacts.WaitAsync(TimeSpan.FromSeconds(1)); } catch { }
+            var e = new IOException(error.Message + " [stage=worker_protocol] " + WorkerDiagnostics.NativeCode(error) + stderr, error);
             lock (gate)
             {
                 terminalFailure = e;
@@ -211,8 +214,8 @@ sealed class Bridge : IDisposable
                 pending.Clear();
             }
             if (shuttingDown) return;
-            using var error = JsonDocument.Parse(JsonSerializer.Serialize(new { status = L.T("后台已停止"), detail = e.Message }));
-            Event?.Invoke(error.RootElement.Clone());
+            using var failureEvent = JsonDocument.Parse(JsonSerializer.Serialize(new { status = L.T("后台已停止"), detail = e.Message }));
+            Event?.Invoke(failureEvent.RootElement.Clone());
         }
     }
     public async Task<JsonElement> Call(string command, object? data = null)
@@ -221,7 +224,7 @@ sealed class Bridge : IDisposable
         var id = Interlocked.Increment(ref sequence);
         var source = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate) {
-            if (terminalFailure != null) throw new IOException("Mail background process is unavailable.", terminalFailure);
+            if (terminalFailure != null) throw new IOException("Mail background process is unavailable. " + terminalFailure.Message, terminalFailure);
             pending.Add(id, source);
         }
         await writes.WaitAsync();
@@ -763,7 +766,8 @@ sealed partial class MainWindow : Window
         var harnessSettings = Stack(harnessPath, Row(
             Action(L.T("检测 Harness"), async () => { var found = await Call("harness_detect", new { path = harnessPath.Text }); harnessPath.Text = found.GetString() ?? ""; }),
             Action(L.T("浏览 Harness……"), PickHarness)));
-        var cliSettings = Stack(cliModel, cliReasoning,
+        var codexModelFields = Stack(codexModelChoice, codexEffortChoice, Action(AT("刷新模型列表", "Refresh models", "Actualizar modelos"), RefreshCodexModels), codexModelsStatus);
+        var cliSettings = Stack(codexModelFields, cliModel, cliReasoning,
             Note(AT("留空使用工具默认设置。", "Leave blank to use the tool defaults.", "Deja estos campos en blanco para usar la configuración predeterminada.")));
         void SelectAiFields()
         {
@@ -771,7 +775,11 @@ sealed partial class MainWindow : Window
             codexSettings.Visibility = provider.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             harnessSettings.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
             cliSettings.Visibility = provider.SelectedIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
+            codexModelFields.Visibility = provider.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            cliModel.Visibility = cliReasoning.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            if (provider.SelectedIndex == 1) _ = Guard(RefreshCodexModels);
         }
+        codexPath.LostFocus += (_, _) => { if (provider.SelectedIndex == 1) _ = Guard(RefreshCodexModels); };
         provider.SelectionChanged += (_, _) => SelectAiFields();
         SelectAiFields();
         aiPage.Children.Add(SettingsPage(Stack(
@@ -784,7 +792,7 @@ sealed partial class MainWindow : Window
             summaryPromptDescription = Note(L.Bootstrap("留空使用内置默认提示词；自定义内容会作为补充要求，并与六项报告格式一起发送给 AI。",
                 "Leave blank to use the built-in prompt. Custom text is added as extra instructions and sent with the six-section report format.",
                 "Déjalo en blanco para usar las instrucciones predeterminadas. El texto personalizado se agrega como requisito adicional junto con el formato de seis secciones.")))),
-            Card(Stack(Heading(AgentLabel), agentAutoWeb, AgentApprovalList())),
+            Card(Stack(Heading(AgentLabel), TextButton("记忆与指令", "Memory & instructions", "Memoria e instrucciones", ShowAgentNotes), agentAutoWeb, AgentApprovalList())),
             Card(Stack(Heading(L.T("对邮件提问")), chatEnterToSendSetting))), SettingsSaveBar("ai", aiSaveButton)));
         var generalSave = Action(L.T("保存设置"), () => SaveSettingsPage("general")); generalSave.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         generalPage.Children.Add(SettingsPage(Stack(

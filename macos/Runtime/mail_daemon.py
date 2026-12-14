@@ -298,10 +298,15 @@ def analyze(message):
                         executable = codex_executable()
                     except (FileNotFoundError, RuntimeError) as error:
                         raise MailCheckError('ai_analysis', 'AI_CLI_MISSING') from error
+                    from mail_chat import codex_options
+                    from cli_diagnostics import codex_failure
                     with (folder / 'analysis.log').open('w', encoding='utf-8') as out:
-                        result = subprocess.run([executable, 'exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '--color', 'never', '-C', str(folder), '-o', str(temp), prompt], stdout=out, stderr=subprocess.STDOUT, timeout=900)
+                        result = subprocess.run([executable, 'exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '--color', 'never', *codex_options(current_settings), '-C', str(folder), '-o', str(temp), prompt], stdout=out, stderr=subprocess.STDOUT, timeout=900)
                     if result.returncode != 0:
-                        raise MailCheckError('ai_analysis', 'AI_CLI_EXIT', exit_code=result.returncode)
+                        with (folder / 'analysis.log').open('rb') as diagnostic:
+                            diagnostic.seek(0, 2); diagnostic.seek(max(0, diagnostic.tell() - 65536))
+                            detail = diagnostic.read(65536).decode('utf-8', errors='replace')
+                        raise codex_failure(result.returncode, detail, model=current_settings.get('cli_model', ''), language=current_settings.get('ui_language', 'zh'))
                 if not temp.exists() or not temp.read_text(encoding='utf-8').strip():
                     raise MailCheckError('ai_analysis', 'AI_NO_REPORT')
             with check_stage('queue'):

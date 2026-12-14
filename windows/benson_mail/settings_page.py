@@ -190,7 +190,7 @@ def _validate(controller, page, data):
         effort = data.get('cli_reasoning_effort', config.get('cli_reasoning_effort', ''))
         if not isinstance(cli_model, str) or len(cli_model) > 160 or any(ord(c) < 32 for c in cli_model):
             raise ValueError('Invalid CLI model name.')
-        if effort not in ('', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
+        if effort not in ('', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'):
             raise ValueError('Invalid CLI reasoning effort.')
         auto_web = data.get('mail_agent_auto_web', config.get('mail_agent_auto_web', True))
         if not isinstance(auto_web, bool):

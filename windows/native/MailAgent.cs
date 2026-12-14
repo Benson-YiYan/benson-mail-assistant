@@ -267,7 +267,7 @@ sealed partial class MainWindow
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         agentConversationTitle.Text = AT("新对话", "New chat", "Nueva conversación");
         top.Children.Add(agentConversationTitle);
-        var management = Row(TextButton("记忆与指令", "Memory & instructions", "Memoria e instrucciones", ShowAgentNotes), agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
+        var management = Row(agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
             await ShowAgentPendingReplies(); await RefreshAgent();
         }), agentRulesButton = TextButton("来信规则", "Incoming mail rules", "Reglas de correo entrante", ShowAgentRules),
             agentWorkspaceButton = TextButton("工作区", "Workspace", "Espacio de trabajo", ShowAgentWorkspace));

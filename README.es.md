@@ -25,6 +25,8 @@ La aplicación es gratuita. Los costes y condiciones de la API, Codex CLI y Deep
 2. **IA:** configura una API compatible con Chat Completions, Codex CLI o DeepSeek Harness, con modelo y nivel de razonamiento cuando corresponda. El asistente reutiliza esa configuración. El asistente inicial permite configurar correo e IA.
 3. **Informes y supervisión:** elige carpeta e inicia la supervisión; el intervalo predeterminado es de 60 segundos. La primera revisión de un buzón establece el punto de partida sin analizar todo el correo antiguo. Usa el análisis histórico para mensajes anteriores. Al reanudar se continúa desde el progreso guardado, si los mensajes siguen en el ámbito de lectura.
 
+Los modelos de Codex se obtienen mediante `app-server model/list` de la CLI local: el selector muestra nombres y guarda los ID; las opciones de razonamiento proceden del modelo elegido. Puedes usar el modelo predeterminado de la CLI o actualizar la lista. Un modelo guardado que no aparece en la lista se marca «Sin verificar» y no se cambia sin avisar. Los errores de consulta se muestran; los modelos disponibles en la lista aún pueden estar limitados por los permisos de la cuenta. «Probar conexión de IA» envía una solicitud breve y real con el proveedor, modelo y razonamiento guardados mediante la misma ruta que las conversaciones; no se limita a comprobar la sesión. La prueba puede consumir cuota.
+
 Las funciones de IA con Gmail requieren consentimiento explícito por cuenta. **Las respuestas manuales no llaman a la IA.** Una prueba de conexión no verifica todo el proceso de recepción, IA y envío.
 
 ## Informes y preguntas sobre correos
@@ -91,7 +93,7 @@ Exportar correo en el menú contextual guarda .eml; la selección múltiple ofre
 
 Importar EML en Responder utiliza el contenido como plantilla, conservando HTML, imágenes y adjuntos; no envía el .eml como simple adjunto. Remitente, destinatario y asunto usan los valores confirmados; no se reutilizan automáticamente Cc/Bcc originales. Editar el cuerpo actualiza la plantilla. Las respuestas automáticas también admiten EML y guardan una copia administrada al guardar la regla.
 
-El espacio de trabajo contiene memory.md para memoria y agent.md para instrucciones. Se editan con Memoria e instrucciones, a la izquierda de Revisión de respuestas. Ambos se cargan al comenzar y continuar conversaciones y se envían a la IA elegida; no incluyas credenciales. agent.md siempre se incluye y no tiene interruptor por turno. El menú + permite Prohibir / Automático / Exigir actualización de memoria. Prohibir impide cambios; Exigir intenta guardar información fundada e informa si falla.
+El espacio de trabajo contiene memory.md para memoria y agent.md para instrucciones. Se editan en Servicios de IA → Asistente → Memoria e instrucciones. Ambos se cargan al comenzar y continuar conversaciones y se envían a la IA elegida; no incluyas credenciales. agent.md siempre se incluye y no tiene interruptor por turno. El menú + permite Prohibir / Automático / Exigir actualización de memoria. Prohibir impide cambios; Exigir intenta guardar información fundada e informa si falla.
 
 La migración incluye ambos archivos y se detiene si ya hay notas del mismo nombre. Los cambios simultáneos requieren recargar; el editor permite reparar texto excesivo o inválido. Cada archivo admite hasta 32000 caracteres. Conservar el espacio de trabajo al desinstalar conserva estas notas.
 

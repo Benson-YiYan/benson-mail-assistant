@@ -60,9 +60,9 @@ REASONS = {
     'INVALID_DATA': ('此阶段读取到的数据无效或损坏。', 'The data read at this stage was invalid or damaged.', 'Los datos leídos en esta fase no eran válidos o estaban dañados.'),
 }
 
-TYPES = frozenset('Error error abort TimeoutError ConnectionError ConnectionResetError ConnectionRefusedError BrokenPipeError SSLError SSLCertVerificationError gaierror MailConnectionError GmailAPIError GmailNetworkError HTTPError URLError AIDiagnosticError AIConfigurationError ContextLengthError OAuthDiagnosticError ValueError RuntimeError TypeError OSError PermissionError FileNotFoundError FileExistsError JSONDecodeError CancelledError TimeoutExpired UnicodeDecodeError AttributeError KeyError LookupError StopIteration MailCheckError'.split())
-CODES = frozenset('MAIL_PROXY MAIL_LOCAL_FILE_MISSING MAIL_LOCAL_PERMISSION MAIL_TLS_CERTIFICATE MAIL_TLS MAIL_DNS MAIL_TIMEOUT MAIL_CONNECTION_REFUSED MAIL_AUTH_REJECTED MAIL_OPERATION MAIL_READER_RESPONSE_INVALID GMAIL_PROXY GMAIL_OAUTH GMAIL_LABEL GMAIL_MESSAGES_LIST GMAIL_MESSAGES_GET AI_NETWORK AI_LOCAL_FILE_MISSING AI_LOCAL_PERMISSION AI_TLS_CERTIFICATE AI_DNS AI_TIMEOUT AI_CONNECTION_REFUSED AI_RESPONSE_LIMIT AI_REQUEST_LIMIT AI_RESPONSE_JSON_INVALID AI_OUTPUT_TRUNCATED AI_RESPONSE_EMPTY AI_CONTEXT_LENGTH AI_STREAM_PROVIDER AI_STREAM_INVALID AI_STREAM_LIMIT AI_STREAM_INCOMPLETE AI_HARNESS_FAILED AI_CANCELLED'.split())
-SAFE_DETAILS = {'MailConnectionError', 'AIDiagnosticError', 'AIConfigurationError', 'ContextLengthError', 'OAuthDiagnosticError', 'GmailAPIError', 'GmailNetworkError'}
+TYPES = frozenset('CLIError Error error abort TimeoutError ConnectionError ConnectionResetError ConnectionRefusedError BrokenPipeError SSLError SSLCertVerificationError gaierror MailConnectionError GmailAPIError GmailNetworkError HTTPError URLError AIDiagnosticError AIConfigurationError ContextLengthError OAuthDiagnosticError ValueError RuntimeError TypeError OSError PermissionError FileNotFoundError FileExistsError JSONDecodeError CancelledError TimeoutExpired UnicodeDecodeError AttributeError KeyError LookupError StopIteration MailCheckError'.split())
+CODES = frozenset('CODEX_MODEL_LIST_FAILED CODEX_MODEL_UNSUPPORTED CODEX_AUTH_FAILED CODEX_RATE_LIMIT CODEX_ARGUMENT_INVALID CODEX_TLS CODEX_NETWORK CODEX_OUTPUT_MISSING CODEX_EXIT_NONZERO CODEX_START_FAILED HARNESS_MODEL_UNSUPPORTED HARNESS_AUTH_FAILED HARNESS_RATE_LIMIT HARNESS_ARGUMENT_INVALID HARNESS_TLS HARNESS_NETWORK HARNESS_OUTPUT_MISSING HARNESS_EXIT_NONZERO HARNESS_START_FAILED MAIL_PROXY MAIL_LOCAL_FILE_MISSING MAIL_LOCAL_PERMISSION MAIL_TLS_CERTIFICATE MAIL_TLS MAIL_DNS MAIL_TIMEOUT MAIL_CONNECTION_REFUSED MAIL_AUTH_REJECTED MAIL_OPERATION MAIL_READER_RESPONSE_INVALID GMAIL_PROXY GMAIL_OAUTH GMAIL_LABEL GMAIL_MESSAGES_LIST GMAIL_MESSAGES_GET AI_NETWORK AI_LOCAL_FILE_MISSING AI_LOCAL_PERMISSION AI_TLS_CERTIFICATE AI_DNS AI_TIMEOUT AI_CONNECTION_REFUSED AI_RESPONSE_LIMIT AI_REQUEST_LIMIT AI_RESPONSE_JSON_INVALID AI_OUTPUT_TRUNCATED AI_RESPONSE_EMPTY AI_CONTEXT_LENGTH AI_STREAM_PROVIDER AI_STREAM_INVALID AI_STREAM_LIMIT AI_STREAM_INCOMPLETE AI_HARNESS_FAILED AI_CANCELLED'.split())
+SAFE_DETAILS = {'CLIError', 'MailConnectionError', 'AIDiagnosticError', 'AIConfigurationError', 'ContextLengthError', 'OAuthDiagnosticError', 'GmailAPIError', 'GmailNetworkError'}
 
 
 class MailCheckError(RuntimeError):
@@ -142,7 +142,7 @@ def _reason_from_item(item, details, source):
         return 'HTTP_ERROR'
     if type(item).__name__ == 'AIConfigurationError':
         return 'AI_INVALID_CONFIGURATION'
-    if type(item).__name__ in ('AIDiagnosticError', 'ContextLengthError'):
+    if type(item).__name__ in ('AIDiagnosticError', 'ContextLengthError', 'CLIError'):
         return 'AI_SERVICE_ERROR'
     if source == 'MAIL_AUTH_REJECTED' or type(item).__name__ in ('MailConnectionError', 'GmailNetworkError', 'OAuthDiagnosticError'):
         return 'MAIL_CONNECTION_FAILED'
@@ -197,12 +197,16 @@ def check_facts(error, fallback='check'):
                 match = re.search(pattern, text)
                 if match:
                     details.setdefault(field, int(match[1]))
-            for source in re.findall(r'\[((?:MAIL|GMAIL|AI)_[A-Z0-9_]+)(?:[;\]])', text):
+            for source in re.findall(r'\[((?:MAIL|GMAIL|AI|CODEX|HARNESS)_[A-Z0-9_]+)(?:[;\]])', text):
                 if source in CODES or re.fullmatch(r'AI_HTTP_[1-5]\d{2}', source):
                     details.setdefault('source_code', source)
                     break
         for field, value in details.items():
             facts.setdefault(field, value)
+        source = getattr(item, 'code', None)
+        if source in CODES:
+            details['source_code'] = source
+            facts.setdefault('source_code', source)
         classified = _reason_from_item(item, details, details.get('source_code'))
         # A more specific underlying error outranks an outer wrapper's fallback.
         if classified != 'UNCLASSIFIED' and (reason is None or reason in ('MAIL_CONNECTION_FAILED', 'AI_SERVICE_ERROR', 'OS_ERROR', 'INVALID_DATA')):

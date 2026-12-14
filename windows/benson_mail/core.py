@@ -301,7 +301,9 @@ class CodexAnalyzer:
                         reason = 'CANCELLED' if stop.is_set() else 'TIMEOUT'
                         raise MailCheckError('ai_analysis', reason)
                 if self.process.returncode:
-                    raise MailCheckError('ai_analysis', 'AI_CLI_EXIT', exit_code=self.process.returncode)
+                    from .cli_diagnostics import codex_failure
+                    errors.seek(0, 2); errors.seek(max(0, errors.tell() - 65536))
+                    raise codex_failure(self.process.returncode, errors.read(65536).decode('utf-8', errors='replace'), model=self.config.get('cli_model', ''), language=self.config.get('ui_language', 'zh'))
                 output.seek(0); answer=clean_internal_source_tags(output.read().decode('utf-8',errors='replace'))
                 if not answer: raise MailCheckError('ai_analysis', 'AI_NO_REPORT')
                 from .assistant_tools import record_usage

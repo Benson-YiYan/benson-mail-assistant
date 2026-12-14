@@ -10,13 +10,14 @@ MAX_EVENT_BYTES = 4 * 1024 * 1024
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 
 
-def run_jsonl(args, prompt, directory, on_event, *, timeout=600, stop=None):
+def run_jsonl(args, prompt, directory, on_event, *, timeout=600, stop=None, on_diagnostic=None):
     directory = Path(directory)
     source_path, events_path = directory / 'prompt.input', directory / 'events.output'
+    error_path = directory / 'diagnostics.output'
     source_path.write_bytes(prompt.encode('utf-8'))
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    with source_path.open('rb') as source, events_path.open('wb') as output:
-        process = subprocess.Popen(args, stdin=source, stdout=output, stderr=subprocess.DEVNULL,
+    with source_path.open('rb') as source, events_path.open('wb') as output, error_path.open('wb') as errors:
+        process = subprocess.Popen(args, stdin=source, stdout=output, stderr=errors if on_diagnostic is not None else subprocess.DEVNULL,
             cwd=directory, creationflags=flags, start_new_session=(os.name != 'nt'))
         try:
             deadline = time.monotonic() + timeout
@@ -48,6 +49,10 @@ def run_jsonl(args, prompt, directory, on_event, *, timeout=600, stop=None):
                         # The exited child has closed stdout. The previous read drained all bytes.
                         if pending:
                             _deliver(pending, on_event)
+                        if on_diagnostic is not None:
+                            with error_path.open('rb') as diagnostic:
+                                diagnostic.seek(max(0, error_path.stat().st_size - 65536))
+                                on_diagnostic(diagnostic.read(65536).decode('utf-8', errors='replace'))
                         return process.returncode
                     time.sleep(.05)
         finally:
@@ -69,10 +74,14 @@ def _deliver(line, callback):
         callback(event)
 
 
-def codex_events(on_delta):
+def codex_events(on_delta, on_error=None):
     """Forward assistant message snapshots only; reasoning/tool events stay private."""
     previous = {}
     def receive(event):
+        if on_error is not None and event.get('type') in ('error', 'turn.failed'):
+            value = event.get('error') or event
+            message = value.get('message') if isinstance(value, dict) else value
+            if isinstance(message, str): on_error(message[:65536])
         if event.get('type') not in ('item.started', 'item.updated', 'item.completed'):
             return
         item = event.get('item')

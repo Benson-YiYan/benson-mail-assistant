@@ -25,6 +25,8 @@ The application is free. API, Codex CLI and DeepSeek Harness costs and terms dep
 2. **AI:** configure a Chat Completions-compatible API, Codex CLI or DeepSeek Harness, including model and applicable reasoning level. The assistant uses the same AI service settings. The first-run wizard supports mailbox and AI setup.
 3. **Reports and monitoring:** choose a report folder and start monitoring; the default interval is 60 seconds. A newly added mailbox establishes its starting point without analyzing all old mail. Use historical-mail analysis for earlier messages. Monitoring resumes from saved progress, provided the mail remains in scope.
 
+Codex models come from the local CLI’s `app-server model/list`: the selector displays names but saves model IDs, and reasoning choices follow the selected model’s advertised options. Choose “Use CLI default model” or refresh the catalog. A saved model missing from the current catalog is marked “Unverified” and is not silently replaced. Catalog failures are shown; listed models may still be restricted by account permissions. “Test AI connection” sends a brief actual request with the saved provider, model and applicable reasoning effort through the conversation request path, rather than checking sign-in alone. The test may consume usage credits.
+
 Gmail AI features require explicit per-account consent before mail content is used for analysis, questions or generated replies. **Handwritten replies do not call AI.** A connection test does not verify the entire receive / AI / send workflow.
 
 ## Reports and Ask about email
@@ -91,7 +93,7 @@ Choose Export email from a report context menu to save .eml, or use the same Bat
 
 Import EML in Reply uses the file as a message template, retaining HTML, inline images and built-in attachments rather than attaching the .eml itself. Sender, recipient and subject use the reviewed values; original Cc/Bcc recipients are not automatically reused. Body edits update the template body. Incoming automatic replies also support EML templates, copied into an application-managed snapshot when rules are saved.
 
-The workspace contains memory.md for long-term memory and agent.md for custom instructions. Edit them using Memory & instructions to the left of Reply Review. Both load on the first and subsequent turns of new conversations and are sent to the selected AI; do not store credentials. agent.md is always included, without a per-turn switch. The + menu offers Forbid / Automatic / Require memory updates. Forbidden turns cannot change memory; required turns attempt a grounded update and report failure rather than claiming success.
+The workspace contains memory.md for long-term memory and agent.md for custom instructions. Edit them in AI Services → Assistant → Memory & instructions. Both load on the first and subsequent turns of new conversations and are sent to the selected AI; do not store credentials. agent.md is always included, without a per-turn switch. The + menu offers Forbid / Automatic / Require memory updates. Forbidden turns cannot change memory; required turns attempt a grounded update and report failure rather than claiming success.
 
 Workspace migration includes both files and stops if the destination already contains conflicting notes. Concurrent edits require reload; oversized or invalid text can be repaired in the editor. Each file allows at most 32000 characters. Keeping the assistant workspace during uninstall keeps these files.
 

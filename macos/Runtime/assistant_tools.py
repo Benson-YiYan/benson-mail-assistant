@@ -752,25 +752,35 @@ def _reply_send_locked(root, request, controller, path, chat):
     existing_draft['send_started_at'] = datetime.now(timezone.utc).isoformat()
     chat._atomic(path, json.dumps(existing_draft, ensure_ascii=False))
     submitting = False
+    send_stage = 'connect'
     try:
         if gmail_api:
             if WINDOWS:
                 from .gmail_api import send_message
             else:
                 from gmail_api import send_message
+            send_stage = 'submission'
             submitting = True
             send_message(secret, connection.get('account', ''), recipient, request['subject'], request['draft'], proxy=proxy, context=context, **({'message': message} if existing_draft.get('eml_template') else {'attachments': attachments} if attachments else {}))
         elif security == 'ssl':
+            send_stage = 'tls_connect'
             with SMTP_SSL(server, port, timeout=30, context=context) as client:
+                send_stage = 'authentication'
                 _smtp_auth(client, connection, secret, oauth2)
+                send_stage = 'submission'
                 submitting = True
                 client.send_message(message, from_addr=connection.get('account'), to_addrs=[recipient])
         else:
             with SMTP(server, port, timeout=30) as client:
+                send_stage = 'greeting'
                 client.ehlo()
+                send_stage = 'starttls'
                 client.starttls(context=context)
+                send_stage = 'tls_greeting'
                 client.ehlo()
+                send_stage = 'authentication'
                 _smtp_auth(client, connection, secret, oauth2)
+                send_stage = 'submission'
                 submitting = True
                 client.send_message(message, from_addr=connection.get('account'), to_addrs=[recipient])
     except Exception as error:
@@ -799,16 +809,35 @@ def _reply_send_locked(root, request, controller, path, chat):
             existing_draft['send_state'] = 'not_sent'
             existing_draft.pop('send_started_at', None)
         chat._atomic(path, json.dumps(existing_draft, ensure_ascii=False))
-        facts = [type(error).__name__, 'stage=' + ('submission' if submitting else 'connection_or_auth'),
+        facts = [type(error).__name__, 'stage=' + send_stage,
                  'server=' + str(server or 'gmail.googleapis.com'), 'port=' + str(port or 443)]
-        for label, attribute in (('SMTP', 'smtp_code'), ('OS', 'errno'), ('TLS', 'verify_code')):
-            code = getattr(error, attribute, None)
-            if code is not None:
-                facts.append(label + '=' + str(code))
+        machine = {}
+        for field, attributes in (('http_status', ('http_status', 'status_code', 'status')),
+                                  ('smtp_code', ('smtp_code',)), ('errno', ('errno',)),
+                                  ('winerror', ('winerror',)), ('verify_code', ('verify_code',)),
+                                  ('returncode', ('returncode', 'exit_code'))):
+            for attribute in attributes:
+                code = getattr(error, attribute, None)
+                if type(code) is int and (field != 'http_status' or 100 <= code <= 599):
+                    machine[field] = code
+                    break
+        recipients = getattr(error, 'recipients', {})
+        recipient_codes = sorted({value[0] for value in (recipients.values() if isinstance(recipients, dict) else ())
+                                  if isinstance(value, (tuple, list)) and value and type(value[0]) is int})
+        if recipient_codes:
+            machine.setdefault('smtp_code', recipient_codes[0])
+            facts.append('SMTP=' + ','.join(map(str, recipient_codes)))
+        for label, attribute in (('HTTP', 'http_status'), ('SMTP', 'smtp_code'), ('OS', 'errno'),
+                                 ('WIN', 'winerror'), ('TLS', 'verify_code'), ('EXIT', 'returncode')):
+            if attribute in machine and not (attribute == 'smtp_code' and recipient_codes):
+                facts.append(label + '=' + str(machine[attribute]))
         diagnostic = detail + ' [' + '; '.join(facts) + ']'
         existing_draft['send_error'] = diagnostic
         chat._atomic(path, json.dumps(existing_draft, ensure_ascii=False))
-        raise RuntimeError(diagnostic) from None
+        failure = RuntimeError(diagnostic)
+        failure.stage = send_stage
+        for attribute, value in machine.items(): setattr(failure, attribute, value)
+        raise failure from None
     sent_at = datetime.now(timezone.utc).isoformat()
     value = json.loads(path.read_text(encoding='utf-8'))
     value.update({'draft': request['draft'], 'recipient': recipient,
@@ -821,8 +850,8 @@ def _reply_send_locked(root, request, controller, path, chat):
             'sent_at': sent_at, 'draft_status_saved': persisted}
 
 
-_DIAGNOSTIC_STAGES = {'mail_check', 'reply_draft', 'reply_send', 'usage_summary', 'usage_rates', 'diagnostics_export', 'history_preview', 'history_start', 'report_sources', 'multi_summary', 'chat_send', 'report_retry', 'test_mail', 'test_api', 'operation'}
-_DIAGNOSTIC_TYPES = {'Error', 'error', 'TimeoutError', 'ConnectionError', 'ConnectionResetError', 'ConnectionRefusedError', 'BrokenPipeError', 'SSLError', 'SSLCertVerificationError', 'gaierror', 'MailConnectionError', 'HTTPError', 'URLError', 'ValueError', 'RuntimeError', 'TypeError', 'OSError', 'PermissionError', 'FileNotFoundError', 'FileExistsError', 'JSONDecodeError', 'CancelledError', 'TimeoutExpired', 'UnicodeDecodeError', 'AttributeError'}
+_DIAGNOSTIC_STAGES = {'model_list', 'connect', 'tls_connect', 'greeting', 'starttls', 'tls_greeting', 'authentication', 'submission', 'codex_request', 'codex_start', 'harness_request', 'mail_check', 'reply_draft', 'reply_send', 'usage_summary', 'usage_rates', 'diagnostics_export', 'history_preview', 'history_start', 'report_sources', 'multi_summary', 'chat_send', 'report_retry', 'test_mail', 'test_api', 'operation'}
+_DIAGNOSTIC_TYPES = {'Error', 'error', 'TimeoutError', 'ConnectionError', 'ConnectionResetError', 'ConnectionRefusedError', 'BrokenPipeError', 'SSLError', 'SSLCertVerificationError', 'gaierror', 'MailConnectionError', 'HTTPError', 'URLError', 'ValueError', 'RuntimeError', 'TypeError', 'OSError', 'PermissionError', 'FileNotFoundError', 'FileExistsError', 'JSONDecodeError', 'CancelledError', 'TimeoutExpired', 'UnicodeDecodeError', 'AttributeError', 'CLIError'}
 _DIAGNOSTIC_CATEGORIES = {'timeout', 'authentication', 'tls', 'dns', 'rate_limit', 'other'}
 
 
@@ -834,6 +863,11 @@ def _safe_diagnostic(value):
     result = {'stage': enum('stage', _DIAGNOSTIC_STAGES, 'operation'), 'type': enum('type', _DIAGNOSTIC_TYPES, 'Error'), 'category': enum('category', _DIAGNOSTIC_CATEGORIES, 'other')}
     code = value.get('http_code')
     result['http_code'] = code if type(code) is int and 100 <= code <= 599 else None
+    for field in ('exit_code', 'os_code', 'windows_code', 'smtp_code', 'tls_code'):
+        item = value.get(field)
+        if type(item) is int: result[field] = item
+    item = value.get('error_code')
+    if isinstance(item, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,80}', item): result['error_code'] = item
     stamp = value.get('at')
     if isinstance(stamp, str) and len(stamp) <= 64:
         try: result['at'] = datetime.fromisoformat(stamp).isoformat()
@@ -863,10 +897,30 @@ def diagnostic_http_status(error):
 def record_diagnostic(root, stage, error):
     # Error text can contain email/paths/secrets. Store a finite classification only.
     stages = _DIAGNOSTIC_STAGES
+    stage = {'test_ai': 'test_api'}.get(stage, stage)
     category = type(error).__name__
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,80}', category): category = 'Error'
     code = diagnostic_http_status(error)
     value = {'at': datetime.now(timezone.utc).isoformat(), 'stage': stage if stage in stages else 'operation', 'type': category, 'http_code': code if type(code) is int and 100 <= code <= 599 else None}
+    seen = set()
+    item = error
+    while item is not None and id(item) not in seen:
+        seen.add(id(item))
+        for field, attributes in (('exit_code', ('returncode', 'exit_code')), ('os_code', ('errno',)),
+                                   ('windows_code', ('winerror',)), ('smtp_code', ('smtp_code',)),
+                                   ('tls_code', ('verify_code',))):
+            for attribute in attributes:
+                number = getattr(item, attribute, None)
+                if type(number) is int:
+                    value.setdefault(field, number)
+                    break
+        recipients = getattr(item, 'recipients', {})
+        recipient_codes = sorted({entry[0] for entry in (recipients.values() if isinstance(recipients, dict) else ())
+                                  if isinstance(entry, (tuple, list)) and entry and type(entry[0]) is int})
+        if recipient_codes: value.setdefault('smtp_code', recipient_codes[0])
+        source = getattr(item, 'code', None) or getattr(item, 'error_code', None)
+        if isinstance(source, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,80}', source): value.setdefault('error_code', source)
+        item = item.__cause__ or (None if item.__suppress_context__ else item.__context__)
     text = str(error).lower()
     # Recognize standard transport categories without keeping the source string.
     value['category'] = next((label for label, hints in (

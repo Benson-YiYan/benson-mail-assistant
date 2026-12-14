@@ -9,6 +9,9 @@ struct AISettingsView: View {
     var workspace = false
     @AIState private var provider = "api"
     @AIState private var harnessPath = ""
+    @AIState private var codexPath = ""
+    @AIState private var cliModel = ""
+    @AIState private var cliReasoning = ""
     @AIState private var base = ""
     @AIState private var model = ""
     @AIState private var key = ""
@@ -16,7 +19,10 @@ struct AISettingsView: View {
     @AIState private var testing = false
     private var fields: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker(T("分析方式"), selection: $provider) {
+            Picker(T("分析方式"), selection: Binding(get: { provider }, set: { next in
+                provider = next
+                cliReasoning = ""
+            })) {
                 Text(T("API（无需安装 Codex）")).tag("api")
                 Text(T("Codex（使用已登录的应用）")).tag("codex")
                 Text(T("DeepSeek Harness（使用已安装的应用）")).tag("deepseek_harness")
@@ -30,6 +36,17 @@ struct AISettingsView: View {
                     .accessibilityLabel("AI API Key")
                 Text(T("支持 OpenAI 兼容的 Chat Completions 接口，自动补全 /chat/completions。API Key 保存在系统钥匙串。"))
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            if provider == "codex" {
+                HStack {
+                    TextField(T("Codex 启动器"), text: $codexPath)
+                    Button(T("浏览 Codex……")) {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.treatsFilePackagesAsDirectories = false
+                        if panel.runModal() == .OK, let url = panel.url { codexPath = url.path }
+                    }
+                }
             }
             if provider == "deepseek_harness" {
                 HStack {
@@ -50,6 +67,16 @@ struct AISettingsView: View {
                 Text(T("使用本机已安装的 Harness 及其登录、模型配置；请先在 Harness 中完成配置。不会捆绑或下载运行时。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if provider == "codex" {
+                CodexModelPicker(path: codexPath, model: $cliModel, effort: $cliReasoning)
+            } else if provider == "deepseek_harness" {
+                TextField(MA("模型名（留空使用工具默认设置）", "Model name (leave blank to use tool defaults)", "Modelo (deja en blanco para usar el predeterminado)"), text: $cliModel)
+                Picker(MA("思考等级", "Reasoning effort", "Nivel de razonamiento"), selection: $cliReasoning) {
+                    Text(MA("工具默认", "Tool default", "Predeterminado")).tag("")
+                    Text(MA("高", "High", "Alto")).tag("high")
+                    Text(MA("极高", "Extra high", "Muy alto")).tag("max")
+                }
+            }
             Text(T("新报告使用所选界面语言，六项分析要求保持一致。无新邮件不调用 AI；手动测试连接会发送一条简短测试消息，可能消耗少量 Token。"))
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -58,7 +85,7 @@ struct AISettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button(T("保存 AI 设置")) { save() }.buttonStyle(.borderedProminent)
-                if provider != "codex" {
+                Group {
                     Button(testing ? T("正在测试…") : T("测试 AI 连接")) {
                         guard save() else { return }
                         testing = true
@@ -75,23 +102,27 @@ struct AISettingsView: View {
                 StagedSettingsPage(store: store, draft: store.settingsDraft, page: .ai)
             } else { VStack(alignment: .leading, spacing: 12) { fields; actions } }
         }.textFieldStyle(.roundedBorder)
-        .onAppear {
-            harnessPath = store.settings.harness_path
-            provider = store.settings.ai_provider
-            base = store.settings.api_base
-            model = store.settings.api_model
-        }
+        .onAppear { loadSettings() }
         .onChange(of: store.needsAccountSetup) { old, new in
-            if workspace && old && !new {
-                harnessPath = store.settings.harness_path; provider = store.settings.ai_provider
-                base = store.settings.api_base; model = store.settings.api_model
-                key = ""; message = ""
-            }
+            if workspace && old && !new { loadSettings(); key = ""; message = "" }
         }
+    }
+    private func loadSettings() {
+        harnessPath = store.settings.harness_path
+        codexPath = store.settings.codex_path
+        provider = store.settings.ai_provider
+        base = store.settings.api_base
+        model = store.settings.api_model
+        cliModel = store.settings.cli_model
+        let available = provider == "codex" ? [store.settings.cli_reasoning_effort] : ["", "high", "max"]
+        cliReasoning = available.contains(store.settings.cli_reasoning_effort) ? store.settings.cli_reasoning_effort : ""
     }
     @discardableResult private func save() -> Bool {
         do {
-            try store.saveAI(provider: provider, base: base, model: model, key: key, harnessPath: harnessPath)
+            try store.saveAI(provider: provider, base: base, model: model, key: key, harnessPath: harnessPath,
+                             codexPath: provider == "codex" ? codexPath : nil,
+                             cliModel: provider == "api" ? nil : cliModel,
+                             cliReasoningEffort: provider == "api" ? nil : cliReasoning)
             key = ""; message = "已保存，下封邮件使用此配置。"
             return true
         } catch { message = error.localizedDescription; return false }

@@ -229,10 +229,20 @@ final class MailStore: ObservableObject {
         try JSONEncoder().encode(settings).write(to: settingsURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: settingsURL.path)
     }
-    func saveAI(provider: String, base: String, model: String, key: String, harnessPath: String = "") throws {
+    func saveAI(provider: String, base: String, model: String, key: String, harnessPath: String = "",
+                codexPath: String? = nil, cliModel: String? = nil, cliReasoningEffort: String? = nil) throws {
         guard ["api", "codex", "deepseek_harness"].contains(provider) else { throw MailCredentials.Failure("请选择分析方式。") }
         let address = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let modelName = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let cliModel, cliModel.count > 160 || cliModel.unicodeScalars.contains(where: { $0.value < 32 }) {
+            throw MailCredentials.Failure(MA("CLI 模型名无效。", "Invalid CLI model name.", "Nombre de modelo CLI no válido."))
+        }
+        if let cliReasoningEffort {
+            let available = provider == "codex" ? ["", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] : ["", "high", "max"]
+            guard available.contains(cliReasoningEffort) else {
+                throw MailCredentials.Failure(MA("思考等级无效。", "Invalid reasoning effort.", "Nivel de razonamiento no válido."))
+            }
+        }
         if provider == "api" {
             let destination = try MailCredentials.apiEndpoint(address)
             guard !modelName.isEmpty else { throw MailCredentials.Failure("请填写模型名。") }
@@ -247,6 +257,9 @@ final class MailStore: ObservableObject {
         }
         let old = settings
         settings.harness_path = harnessPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let codexPath { settings.codex_path = codexPath.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let cliModel { settings.cli_model = cliModel.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let cliReasoningEffort { settings.cli_reasoning_effort = cliReasoningEffort }
         settings.ai_provider = provider; settings.api_base = address; settings.api_model = modelName
         do { try save() } catch { settings = old; throw error }
     }
@@ -261,16 +274,18 @@ final class MailStore: ObservableObject {
         Task {
             let result = await Task.detached {
                 let process = Process()
+                let errors = WorkerStderrCapture()
+                defer { _ = errors.finish() }
                 process.executableURL = executable
                 process.arguments = ["--home", home, "--test-api"]
                 let output = Pipe()
-                process.standardOutput = output; process.standardError = FileHandle.nullDevice
+                process.standardOutput = output; process.standardError = errors.pipe
                 do {
                     try process.run()
                     let bytes = output.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()
                     let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    if process.terminationStatus != 0 { return (text.isEmpty ? T("AI 连接测试失败。") : text) + " " + WorkerDiagnostics.processExit(process) }
+                    if process.terminationStatus != 0 { return (text.isEmpty ? T("AI 连接测试失败。") : text) + " " + WorkerDiagnostics.processExit(process) + errors.finish() }
                     return text
                 } catch { return T("无法启动连接测试，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error) }
             }.value
@@ -310,15 +325,17 @@ final class MailStore: ObservableObject {
         let home = base.path
         return await Task.detached { () -> String in
             let process = Process()
+            let errors = WorkerStderrCapture()
+            defer { _ = errors.finish() }
             process.executableURL = executable
             process.arguments = ["--home", home, "--test-mail"] + (identity.map { [$0] } ?? [])
-            let output = Pipe(); process.standardOutput = output; process.standardError = FileHandle.nullDevice
+            let output = Pipe(); process.standardOutput = output; process.standardError = errors.pipe
             do {
                 try process.run()
                 let bytes = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if process.terminationStatus != 0 { return (text.isEmpty ? T("无法读取测试结果。") : text) + " " + WorkerDiagnostics.processExit(process) }
+                if process.terminationStatus != 0 { return (text.isEmpty ? T("无法读取测试结果。") : text) + " " + WorkerDiagnostics.processExit(process) + errors.finish() }
                 return text.isEmpty ? T("无法读取测试结果。") : text
             } catch { return T("无法启动邮箱连接测试，请重新安装完整应用。") + "\n" + WorkerDiagnostics.nativeError(error) }
         }.value

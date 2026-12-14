@@ -55,14 +55,17 @@ import SwiftUI
                 try data.write(to: file, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
                 let process = Process(), output = Pipe()
+                let errors = WorkerStderrCapture()
+                defer { _ = errors.finish() }
                 process.executableURL = executable
                 process.arguments = ["--home", home.path, "--assistant-tools", file.path]
-                process.standardOutput = output; process.standardError = FileHandle.nullDevice
-                try process.run()
+                process.standardOutput = output; process.standardError = errors.pipe
+                do { try process.run() } catch { throw ReportConversationStore.Failure(message: WorkerDiagnostics.nativeError(error)) }
                 let result = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
+                let stderrFacts = errors.finish()
                 guard result.count <= 32 * 1024 * 1024 else { throw ReportConversationStore.Failure(message: T("后台返回的数据过大，请重试。")) }
-                return (result, process.terminationStatus == 0 ? nil : WorkerDiagnostics.processExit(process))
+                return (result, process.terminationStatus == 0 ? nil : WorkerDiagnostics.processExit(process) + stderrFacts)
             }.value
             guard let result = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else {
                 throw ReportConversationStore.Failure(message: T("无法读取后台返回的结果，请更新软件后重试。") + (exit.map { " " + $0 } ?? " [WORKER_INVALID_RESPONSE]"))

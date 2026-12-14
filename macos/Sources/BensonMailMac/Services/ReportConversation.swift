@@ -206,17 +206,19 @@ final class ReportConversationStore: ObservableObject {
         let executable = ServiceInstaller.worker
         return try await Task.detached(priority: .userInitiated) {
             let process = Process(), output = Pipe()
+            let errors = WorkerStderrCapture()
             process.executableURL = executable
             process.arguments = ["--home", base.path] + arguments
-            process.standardOutput = output; process.standardError = FileHandle.nullDevice
+            process.standardOutput = output; process.standardError = errors.pipe
             do { try process.run() }
-            catch { throw Failure(message: T("无法启动邮件操作，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error)) }
+            catch { _ = errors.finish(); throw Failure(message: T("无法启动邮件操作，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error)) }
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
+            let stderrFacts = errors.finish()
             if process.terminationStatus != 0 {
                 let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] ?? [:]
                 let message = WorkerDiagnostics.message(object, fallback: T("邮件操作失败，请检查 AI 设置后重试。"))
-                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process))
+                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process) + stderrFacts)
             }
             return bytes
         }.value

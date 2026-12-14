@@ -76,7 +76,7 @@ def validated_setting(key, value, before):
         return value
     if key == 'ui_language' and value in ('zh', 'en', 'es', 'chinglish'):
         return value
-    if key == 'cli_reasoning_effort' and value in ('', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
+    if key == 'cli_reasoning_effort' and value in ('', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'):
         return value
     if key in ('api_model', 'cli_model') and isinstance(value, str) and len(value) <= 160 and not any(ord(c) < 32 for c in value) and (key == 'cli_model' or value.strip()):
         return value.strip()

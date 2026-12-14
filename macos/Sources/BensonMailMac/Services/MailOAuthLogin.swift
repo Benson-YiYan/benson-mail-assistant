@@ -50,7 +50,9 @@ enum MailOAuthLogin {
             let input = Pipe(), output = Pipe()
             process.standardInput = input
             process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+            let errors = WorkerStderrCapture()
+            defer { _ = errors.finish() }
+            process.standardError = errors.pipe
             do {
                 try process.run()
                 try input.fileHandleForWriting.write(contentsOf: privateInput)
@@ -58,7 +60,7 @@ enum MailOAuthLogin {
                 let bytes = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 guard let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else {
-                    throw MailCredentials.Failure(T("OAuth 登录工具返回了无法识别的结果。") + " " + WorkerDiagnostics.processExit(process))
+                    throw MailCredentials.Failure(T("OAuth 登录工具返回了无法识别的结果。") + " " + WorkerDiagnostics.processExit(process) + errors.finish())
                 }
                 if process.terminationStatus != 0 || object["ok"] as? Bool == false || object["error"] is String {
                     let message = WorkerDiagnostics.message(object, fallback: T("OAuth 登录失败。"))
