@@ -33,7 +33,7 @@ import Foundation
         presenting = true; current = pending.removeFirst()
         let message = current
         let alert = NSAlert()
-        alert.alertStyle = .warning
+        alert.alertStyle = .critical
         alert.messageText = MA("操作遇到问题", "An error occurred", "Se produjo un error")
         alert.informativeText = MA("以下是完整错误详情，可复制后用于排查。", "Complete error details are shown below and can be copied for troubleshooting.", "Los detalles completos del error se muestran abajo y se pueden copiar para investigar.")
         alert.addButton(withTitle: T("知道了"))

@@ -99,6 +99,9 @@ final class MailNotifications: NSObject, UNUserNotificationCenterDelegate {
                 record(permission: authorization, extra: ["lastPosted": notice.id, "lastError": ""])
             } catch {
                 record(permission: authorization, extra: ["lastError": error.localizedDescription])
+                ErrorPresentation.shared.show(
+                    MA("系统通知发送失败：", "Could not deliver a system notification: ", "No se pudo entregar una notificación del sistema: ")
+                    + WorkerDiagnostics.nativeError(error), recurringFailure: true)
             }
         }
     }

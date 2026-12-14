@@ -102,7 +102,12 @@ struct ContentView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.blue)
-        .onAppear { MailNotifications.shared.showMainWindow = { openWindow(id: "main") } }
+        .onAppear {
+            MailNotifications.shared.showMainWindow = { openWindow(id: "main") }
+            if let error = store.status.error, !error.isEmpty {
+                ErrorPresentation.shared.show(T(error), recurringFailure: true)
+            }
+        }
         .frame(minWidth: 1000, minHeight: 680)
         .disabled(updater.installing)
         .sheet(isPresented: $store.needsAccountSetup) { SetupView(store: store).interactiveDismissDisabled() }
