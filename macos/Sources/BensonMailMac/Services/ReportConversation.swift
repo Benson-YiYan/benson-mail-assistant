@@ -58,6 +58,7 @@ final class ReportConversationStore: ObservableObject {
     typealias Executor = ([String]) async throws -> Data
     @Published private(set) var sessions: [String: ReportConversationState] = [:]
     private let base: URL
+    private let presentsErrors: Bool
     private let executor: Executor
     private struct ChatRequest: Encodable {
         let path: String
@@ -72,6 +73,7 @@ final class ReportConversationStore: ObservableObject {
     }
     init(base: URL, offline: Bool = false, executor: Executor? = nil) {
         self.base = base
+        presentsErrors = !offline && executor == nil
         self.executor = executor ?? { arguments in
             if offline {
                 if arguments.first == "--chat-history" { return Data("{\"messages\":[],\"compressed\":false}".utf8) }
@@ -125,7 +127,7 @@ final class ReportConversationStore: ObservableObject {
             }
             return true
         } catch {
-            update(path) { $0.error = error.localizedDescription }
+            update(path) { $0.error = error.localizedDescription }; if presentsErrors { ErrorPresentation.shared.show(error.localizedDescription) }
             return false
         }
     }
@@ -169,7 +171,9 @@ final class ReportConversationStore: ObservableObject {
                 if $0.draft == original.draft { $0.draft = "" }
                 if $0.files == original.files { $0.files = [] }
             }
-        } catch { update(path) {
+        } catch {
+            if presentsErrors { ErrorPresentation.shared.show(error.localizedDescription) }
+            update(path) {
             $0.error = error.localizedDescription
             if !$0.partialAnswer.isEmpty {
                 $0.messages += [ReportChatMessage(role: "user", content: question, files: original.files), ReportChatMessage(role: "assistant", content: $0.partialAnswer)]
@@ -191,7 +195,7 @@ final class ReportConversationStore: ObservableObject {
                 throw Failure(message: "后台返回的报告内容无效，请重试。")
             }
             updated(path, URL(fileURLWithPath: result.path), result.text)
-        } catch { update(path) { $0.error = error.localizedDescription } }
+        } catch { update(path) { $0.error = error.localizedDescription }; if presentsErrors { ErrorPresentation.shared.show(error.localizedDescription) } }
     }
     private static func decode<Value: Decodable>(_ type: Value.Type, from data: Data) throws -> Value {
         guard data.count <= 40 * 1024 * 1024 else { throw Failure(message: "后台返回的数据过大，请重试。") }
@@ -206,17 +210,19 @@ final class ReportConversationStore: ObservableObject {
         let executable = ServiceInstaller.worker
         return try await Task.detached(priority: .userInitiated) {
             let process = Process(), output = Pipe()
+            let errors = WorkerStderrCapture()
             process.executableURL = executable
             process.arguments = ["--home", base.path] + arguments
-            process.standardOutput = output; process.standardError = FileHandle.nullDevice
+            process.standardOutput = output; process.standardError = errors.pipe
             do { try process.run() }
-            catch { throw Failure(message: T("无法启动邮件操作，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error)) }
+            catch { _ = errors.finish(); throw Failure(message: T("无法启动邮件操作，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error)) }
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
+            let stderrFacts = errors.finish()
             if process.terminationStatus != 0 {
                 let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] ?? [:]
                 let message = WorkerDiagnostics.message(object, fallback: T("邮件操作失败，请检查 AI 设置后重试。"))
-                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process))
+                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process) + stderrFacts)
             }
             return bytes
         }.value

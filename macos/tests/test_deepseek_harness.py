@@ -26,7 +26,7 @@ class HarnessTests(unittest.TestCase):
         import sys
         with patch('deepseek_harness_ai.command', return_value=[sys.executable, '-c',
                 'import sys;sys.stderr.write("synthetic-secret");sys.exit(7)']):
-            with self.assertRaisesRegex(RuntimeError, '退出码 7') as error:
+            with self.assertRaisesRegex(RuntimeError, 'HARNESS_EXIT_NONZERO.*EXIT=7') as error:
                 complete(messages=[{'role': 'user', 'content': 'synthetic-email'}])
             self.assertNotIn('synthetic-secret', str(error.exception))
             self.assertNotIn('synthetic-email', str(error.exception))

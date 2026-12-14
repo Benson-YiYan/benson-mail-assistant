@@ -64,7 +64,7 @@ PYINSTALLER_CONFIG_DIR="$BUILD_ROOT/build/cache-$TARGET_ARCH" "${PYTHON_RUN[@]}"
   --name MailWorker --paths Runtime --hidden-import mail_daemon \
   --hidden-import mail_watch --hidden-import mail_export --hidden-import ai_runner \
   --hidden-import markdown_render --collect-all markdown_it --collect-all mdurl \
-  --hidden-import assistant_tools --hidden-import agent_memory --hidden-import eml_tools --hidden-import upstream_billing --hidden-import attachment_reader --hidden-import notification_policy --hidden-import language_packs --hidden-import mail_chat --hidden-import mail_policy --hidden-import update_install --hidden-import outlook_token --hidden-import oauth_client --hidden-import worker_selftest --hidden-import harness_smoke \
+  --hidden-import codex_models --hidden-import ai_probe --hidden-import cli_diagnostics --hidden-import assistant_tools --hidden-import agent_memory --hidden-import eml_tools --hidden-import upstream_billing --hidden-import attachment_reader --hidden-import notification_policy --hidden-import language_packs --hidden-import mail_chat --hidden-import mail_policy --hidden-import update_install --hidden-import outlook_token --hidden-import oauth_client --hidden-import worker_selftest --hidden-import harness_smoke \
   --collect-all pypdf --collect-all certifi --collect-all truststore \
   --collect-all tzdata \
   Runtime/worker_main.py

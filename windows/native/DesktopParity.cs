@@ -64,7 +64,7 @@ sealed partial class MainWindow
                     .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value)) {
                     var item = new MenuFlyoutItem { Text = name }; item.Click += (_, _) => sender.Text = name; menu.Items.Add(item);
                 }
-            } catch (Exception error) { detail.Text = error.Message; }
+            } catch (Exception error) { PresentError(error.Message); }
         };
         return button;
     }

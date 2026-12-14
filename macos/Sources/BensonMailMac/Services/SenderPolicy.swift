@@ -219,16 +219,17 @@ final class SenderPolicyStore: ObservableObject {
             try JSONEncoder().encode(request).write(to: file, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
             let process = Process(), output = Pipe()
+            let errors = WorkerStderrCapture(); defer { _ = errors.finish() }
             process.executableURL = executable
             process.arguments = ["--home", base.path, "--mail-policy", file.path]
-            process.standardOutput = output; process.standardError = FileHandle.nullDevice
-            try process.run()
+            process.standardOutput = output; process.standardError = errors.pipe
+            do { try process.run() } catch { throw Failure(message: WorkerDiagnostics.nativeError(error)) }
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             guard process.terminationStatus == 0 else {
                 let value = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] ?? [:]
                 let message = WorkerDiagnostics.message(value, fallback: T("邮件规则操作失败，请重试。"))
-                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process))
+                throw Failure(message: message + " " + WorkerDiagnostics.processExit(process) + errors.finish())
             }
             return bytes
         }.value

@@ -37,6 +37,16 @@ def main():
     import truststore
     os.environ.setdefault('SSL_CERT_FILE', certifi.where())
     truststore.inject_into_ssl()
+    if operation == '--codex-models':
+        from codex_models import list_models
+        config = json.loads(sys.stdin.read() or '{}')
+        try:
+            print(json.dumps(list_models(config)))
+        except Exception as error:
+            from cli_diagnostics import describe_error
+            print(json.dumps({'error': describe_error(error, 'model_list')}))
+            raise SystemExit(1)
+        return
     if operation == '--test-tls':
         import ssl
         # Exercise the packaged SSL runtime without credentials or network traffic.
@@ -78,7 +88,8 @@ def main():
                 from assistant_tools import record_diagnostic
                 record_diagnostic(home, locals().get('request', {}).get('action') or locals().get('request', {}).get('op') or operation.lstrip('-'), error)
             except Exception: pass
-            detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__ + ': operation failed'
+            from cli_diagnostics import describe_error
+            detail = describe_error(error, locals().get('operation', 'operation'))
             print(json.dumps({'ok': False, 'error': detail}, ensure_ascii=False))
             raise SystemExit(1)
         return
@@ -107,7 +118,8 @@ def main():
                 from assistant_tools import record_diagnostic
                 record_diagnostic(home, locals().get('request', {}).get('action') or locals().get('request', {}).get('op') or operation.lstrip('-'), error)
             except Exception: pass
-            detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__ + ': operation failed'
+            from cli_diagnostics import describe_error
+            detail = describe_error(error, locals().get('operation', 'operation'))
             print(json.dumps({'ok': False, 'error': detail}, ensure_ascii=False))
             raise SystemExit(1)
         return
@@ -142,8 +154,24 @@ def main():
                 from assistant_tools import record_diagnostic
                 record_diagnostic(home, locals().get('request', {}).get('action') or locals().get('request', {}).get('op') or operation.lstrip('-'), error)
             except Exception: pass
-            detail = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__ + ': operation failed'
+            from cli_diagnostics import describe_error
+            detail = describe_error(error, locals().get('operation', 'operation'))
             print(json.dumps({'ok': False, 'error': detail}, ensure_ascii=False))
+            raise SystemExit(1)
+        return
+    if operation == '--test-api':
+        from ai_probe import test_connection
+        try:
+            config = json.loads((home / 'settings.json').read_text(encoding='utf-8'))
+            print(test_connection(home, config))
+        except Exception as error:
+            try:
+                from assistant_tools import record_diagnostic
+                record_diagnostic(home, 'test_api', error)
+            except Exception:
+                pass
+            from cli_diagnostics import describe_error
+            print(describe_error(error, 'test_api'))
             raise SystemExit(1)
         return
     if operation in ('--language-status', '--download-language'):
@@ -223,10 +251,10 @@ def main():
             )
             print(json.dumps(credential, ensure_ascii=False, separators=(',', ':')))
         except Exception as error:
+            from cli_diagnostics import describe_error
             print(json.dumps({
                 'ok': False,
-                'error': str(error) if isinstance(error, (ValueError, RuntimeError))
-                else 'OAuth sign-in failed.',
+                'error': describe_error(error, 'oauth_sign_in'),
             }, ensure_ascii=False))
             raise SystemExit(1)
         return
@@ -269,4 +297,9 @@ def _trim_daemon_logs(home, limit=500):
             pass
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as error:
+        from cli_diagnostics import describe_error
+        print(json.dumps({'ok': False, 'error': describe_error(error, 'worker')}, ensure_ascii=False))
+        raise SystemExit(1)

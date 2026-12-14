@@ -72,6 +72,12 @@ enum ReportConversationSelfTest {
         }
     }
     static func run(base: URL) async throws -> [String] {
+        let stderrFixture = "ModuleNotFoundError: private_module secret@example.invalid sk-secret\nHTTP 503 errno=13\n"
+        try require(ErrorPresentation.fingerprint("2026-12-14T12:34:56+08:00 [HTTP=401]") == "[HTTP=401]", "popup dedup must ignore timestamps and preserve diagnostic codes")
+        let stderrFacts = WorkerStderrCapture.facts(stderrFixture).joined(separator: ";")
+        try require(stderrFacts.contains("type=ModuleNotFoundError") && stderrFacts.contains("HTTP=503") && stderrFacts.contains("errno=13"), "worker stderr lost typed machine facts")
+        try require(!stderrFacts.contains("private_module") && !stderrFacts.contains("secret"), "worker stderr exposed raw private text")
+
         let imeEditor = NSTextView()
         imeEditor.setMarkedText("wo'you'shen'me", selectedRange: NSRange(location: 14, length: 0),
                                 replacementRange: NSRange(location: 0, length: 0))

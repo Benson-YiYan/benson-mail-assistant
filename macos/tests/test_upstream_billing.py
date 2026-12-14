@@ -119,6 +119,8 @@ class UpstreamBillingTests(unittest.TestCase):
             error = urllib.error.HTTPError('https://secret.invalid/' + self.key, code, self.key, {}, io.BytesIO(self.key.encode()))
             result, _, _ = self.request(error=error)
             self.assertEqual(result['error_code'], expected)
+            self.assertIn('HTTP='+str(code), result['diagnostic'])
+            self.assertIn('stage=balance', result['diagnostic'])
             self.assertTrue(error.closed)
         handler = self.ai.NoRedirect()
         self.assertIsNone(handler.redirect_request(None,None,302,'Found',{},'https://evil.invalid'))
@@ -128,6 +130,12 @@ class UpstreamBillingTests(unittest.TestCase):
                 (ssl.SSLError(self.key),'tls'),(ConnectionRefusedError(self.key),'network')]:
             result, _, _ = self.request(error=urllib.error.URLError(error))
             self.assertEqual(result['error_code'], expected)
+            self.assertIn('cause='+type(error).__name__,result['diagnostic'])
+
+    def test_nested_network_error_retains_os_status(self):
+        result, _, _ = self.request(error=urllib.error.URLError(OSError(13,self.key)))
+        self.assertIn('OS=13',result['diagnostic'])
+        self.assertNotIn(self.key,result['diagnostic'])
 
     def test_missing_or_invalid_key_never_connects(self):
         with patch.object(billing.urllib.request, 'build_opener') as network:

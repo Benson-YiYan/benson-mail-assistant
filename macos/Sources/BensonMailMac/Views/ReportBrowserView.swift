@@ -139,10 +139,9 @@ struct ReportBrowserView: View {
         .onChange(of: path) { _, _ in selectedReportIDs.removeAll() }
         .onChange(of: treeEnabled) { _, _ in selectedReportIDs.removeAll() }
         .sheet(isPresented: $showMultiSummary) { MultiSummaryView(store: store) }
-        .alert(MA("报告操作失败", "Report action failed", "Falló la acción del informe"),
-               isPresented: Binding(get: { !reportActionError.isEmpty }, set: { if !$0 { reportActionError = "" } })) {
-            Button(T("关闭"), role: .cancel) { reportActionError = "" }
-        } message: { Text(reportActionError) }
+        .onChange(of: reportActionError) { _, message in
+            if !message.isEmpty, !store.isTest { ErrorPresentation.shared.show(message); reportActionError = "" }
+        }
     }
 
     // Shared production menu contents can also be mounted by offline startup tests.

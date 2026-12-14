@@ -25,3 +25,49 @@ enum WorkerDiagnostics {
         }
     }
 }
+
+/// Drain continuously, retaining only finite error categories and numeric codes.
+/// Raw stderr can include mail text and credentials and must never reach the UI.
+final class WorkerStderrCapture: @unchecked Sendable {
+    let pipe = Pipe()
+    private let lock = NSLock()
+    private let completed = DispatchGroup()
+    private var tokens = Set<String>()
+    private var received = false
+    init() {
+        completed.enter()
+        DispatchQueue.global(qos: .utility).async { [self] in
+            var tail = ""
+            while let data = try? pipe.fileHandleForReading.read(upToCount: 4096), !data.isEmpty {
+                let text = tail + String(decoding: data, as: UTF8.self)
+                let facts = Self.facts(text)
+                lock.lock(); received = true
+                for fact in facts where tokens.count < 24 { tokens.insert(fact) }
+                lock.unlock()
+                tail = String(text.suffix(128))
+            }
+            completed.leave()
+        }
+    }
+    static func facts(_ text: String) -> [String] {
+        var result: [String] = []
+        let kinds = ["ModuleNotFoundError", "ImportError", "PermissionError", "FileNotFoundError", "TimeoutError", "MemoryError", "OSError", "RuntimeError", "ValueError", "TypeError", "JSONDecodeError"]
+        for kind in kinds where text.contains(kind + ":") { result.append("type=" + kind) }
+        if text.contains("[PYI-") || text.contains("Failed to load Python") { result.append("WORKER_BOOTLOADER_FAILED") }
+        for pattern in [#"\bHTTP(?:=|\s+)([1-5]\d{2})\b"#, #"\b(?:errno|OS|Win32|winerror|EXIT|SMTP|TLS)=(-?\d{1,10})\b"#] {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let source = text as NSString
+            for match in regex.matches(in: text, range: NSRange(location: 0, length: source.length)).prefix(24) {
+                result.append(source.substring(with: match.range).replacingOccurrences(of: " ", with: "="))
+            }
+        }
+        return result
+    }
+    func finish() -> String {
+        try? pipe.fileHandleForWriting.close()
+        _ = completed.wait(timeout: .now() + 1)
+        lock.lock(); defer { lock.unlock() }
+        guard received else { return "" }
+        return " [WORKER_STDERR" + (tokens.isEmpty ? "" : "; " + tokens.sorted().joined(separator: "; ")) + "]"
+    }
+}

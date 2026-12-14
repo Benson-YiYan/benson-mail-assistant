@@ -125,6 +125,7 @@ struct MailUpdate: Equatable {
                 if let network = error as? URLError { detail = "网络错误代码：" + String(network.errorCode) + " · " + network.localizedDescription }
                 else { detail = WorkerDiagnostics.nativeError(error) }
             }
+            if self === Self.shared { ErrorPresentation.shared.show(MA("检查更新失败：", "Update check failed: ", "Error al buscar actualizaciones: ") + WorkerDiagnostics.nativeError(error), recurringFailure: !manual) }
         }
     }
     func download() {
@@ -172,7 +173,7 @@ struct MailUpdate: Equatable {
                 // Retain only package-scoped resume data for an explicit retry/relaunch.
                 workspace = nil; downloaded = nil
                 if (error as? URLError)?.code == .cancelled { status = "下载已取消。" }
-                else { status = "下载失败，可重试。"; detail = WorkerDiagnostics.nativeError(error) }
+                else { status = "下载失败，可重试。"; detail = WorkerDiagnostics.nativeError(error); if self === Self.shared { ErrorPresentation.shared.show(T(status) + "\n" + detail) } }
             }
             downloading = false; transfer = nil
             if downloaded != nil { confirmInstall() }
@@ -258,6 +259,7 @@ struct MailUpdate: Equatable {
                 }
                 if paused { try? store.restoreAfterUpdate(wasEnabled); store.startWorker() }
                 installing = false; status = "更新安装失败，原应用已保留。"; detail = WorkerDiagnostics.nativeError(error)
+                if self === Self.shared { ErrorPresentation.shared.show(T(status) + "\n" + detail) }
             }
         }
     }

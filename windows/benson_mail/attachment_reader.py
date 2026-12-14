@@ -54,7 +54,7 @@ def _ocr(path):
     args = [executable, str(path), 'stdout']
     if selected: args += ['-l', '+'.join(selected)]
     result = subprocess.run(args, capture_output=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    if result.returncode: return '[OCR failed: image text is unavailable.]'
+    if result.returncode: return '[OCR failed: image text is unavailable.] [stage=attachment_ocr; EXIT=' + str(result.returncode) + ']'
     text = result.stdout.decode('utf-8', errors='replace').strip()
     return '[OCR text; recognition may contain errors]\n' + text[:MAX_TEXT] if text else '[OCR found no readable text.]'
 
@@ -95,8 +95,12 @@ def enhanced_text(name, data):
                 if size >= MAX_TEXT:
                     parts.append('[Extraction truncated after 100000 characters; later content was not provided.]'); break
         return '\n\n'.join(parts)
-    except Exception:
-        return '[Attachment extraction failed: unreadable, encrypted, damaged or processing timed out. Contents were not inferred from the filename.]'
+    except Exception as error:
+        if __package__:
+            from .cli_diagnostics import describe_error
+        else:
+            from cli_diagnostics import describe_error
+        return '[Attachment extraction failed; contents were not inferred from the filename.] ' + describe_error(error, 'attachment_read', include_detail=False)
 
 _WINDOWS_OCR_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'

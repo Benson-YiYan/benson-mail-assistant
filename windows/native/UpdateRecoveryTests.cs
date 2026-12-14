@@ -11,6 +11,10 @@ sealed partial class MainWindow
 {
     async Task UpdateRecoverySelfTest(Action<bool, string> check)
     {
+        var stderrFacts = string.Join(";", WorkerDiagnostics.StderrFacts("ModuleNotFoundError: private_module secret@example.invalid sk-secret\nHTTP 503 errno=13\n"));
+        check(stderrFacts.Contains("type=ModuleNotFoundError") && stderrFacts.Contains("HTTP=503") && stderrFacts.Contains("errno=13"), "Worker stderr retains typed machine facts");
+        check(!stderrFacts.Contains("private_module") && !stderrFacts.Contains("secret"), "Worker stderr does not expose private source text");
+
         check(updateFallbackButton.Visibility == Visibility.Collapsed,
             "GitHub update recovery starts hidden");
         SetUpdateCheckStatus("Synthetic offline check failed", failed: true);

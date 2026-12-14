@@ -47,6 +47,19 @@ def _result(status, provider, balances=None, error_code=None):
     return result
 
 
+def _failure(provider, category, error=None, stage='balance'):
+    result = _result('error', provider, error_code=category)
+    if error is not None:
+        if __package__:
+            from .cli_diagnostics import describe_error
+        else:
+            from cli_diagnostics import describe_error
+        result['diagnostic'] = describe_error(error, stage, include_detail=False)
+    else:
+        result['diagnostic'] = '[stage=' + stage + '; code=' + category + ']'
+    return result
+
+
 def _number(value, nonnegative=False):
     if isinstance(value, bool) or not isinstance(value, (str, int, float)) or len(str(value)) > 128:
         raise ValueError('Invalid balance')
@@ -101,9 +114,9 @@ def query_balance(config, key):
     if not url:
         return _result(provider, None)
     if not isinstance(key, str) or not key.strip():
-        return _result('error', provider, error_code='missing_key')
+        return _failure(provider, 'missing_key')
     if '\r' in key or '\n' in key or len(key) > 16384:
-        return _result('error', provider, error_code='invalid_key')
+        return _failure(provider, 'invalid_key')
     ai_api, _ = _modules()
     request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + key.strip(),
         'Accept': 'application/json', 'User-Agent': 'BensonMail/1.1'}, method='GET')
@@ -114,7 +127,7 @@ def query_balance(config, key):
         with urllib.request.build_opener(*handlers).open(request, timeout=25) as response:
             raw = response.read(MAX_RESPONSE + 1)
         if len(raw) > MAX_RESPONSE:
-            return _result('error', provider, error_code='response_too_large')
+            return _failure(provider, 'response_too_large')
         value = json.loads(raw)
         balances = _parse(provider, value)
     except urllib.error.HTTPError as error:
@@ -123,13 +136,13 @@ def query_balance(config, key):
         category = {401: 'authentication', 403: 'permission', 429: 'rate_limit'}.get(code)
         if category is None:
             category = 'redirect' if 300 <= code < 400 else 'server' if 500 <= code < 600 else 'http'
-        return _result('error', provider, error_code=category)
+        return _failure(provider, category, error)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
-        return _result('error', provider, error_code=_network_code(error))
-    except (ValueError, UnicodeError, KeyError, TypeError, OverflowError):
-        return _result('error', provider, error_code='invalid_response')
-    except Exception:
-        return _result('error', provider, error_code='internal')
+        return _failure(provider, _network_code(error), error)
+    except (ValueError, UnicodeError, KeyError, TypeError, OverflowError) as error:
+        return _failure(provider, 'invalid_response', error)
+    except Exception as error:
+        return _failure(provider, 'internal', error)
     return _result('ok', provider, balances)
 
 
@@ -142,6 +155,6 @@ def balance(root):
         if not url:
             return _result(provider, None)
         key = ai_api.saved_api_key(root, config)
-    except Exception:
-        return _result('error', None, error_code='credentials')
+    except Exception as error:
+        return _failure(None, 'credentials', error, 'balance_credentials')
     return query_balance(config, key)

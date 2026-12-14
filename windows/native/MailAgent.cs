@@ -129,7 +129,7 @@ sealed partial class MainWindow
     async Task AgentUi(Func<Task> action)
     {
         try { await action(); }
-        catch (Exception error) { agentStatus.Text = L.T(error.Message); }
+        catch (Exception error) { PresentError(error.Message); }
     }
 
     MenuFlyout AgentConversationMenu(Func<string> conversationId)
@@ -267,7 +267,7 @@ sealed partial class MainWindow
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         agentConversationTitle.Text = AT("新对话", "New chat", "Nueva conversación");
         top.Children.Add(agentConversationTitle);
-        var management = Row(TextButton("记忆与指令", "Memory & instructions", "Memoria e instrucciones", ShowAgentNotes), agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
+        var management = Row(agentReviewButton = AgentButton(AT("回复审核", "Reply review", "Revisión de respuestas"), async () => {
             await ShowAgentPendingReplies(); await RefreshAgent();
         }), agentRulesButton = TextButton("来信规则", "Incoming mail rules", "Reglas de correo entrante", ShowAgentRules),
             agentWorkspaceButton = TextButton("工作区", "Workspace", "Espacio de trabajo", ShowAgentWorkspace));
@@ -456,6 +456,7 @@ sealed partial class MainWindow
         } catch (Exception error) {
             if (exitRequested || id != agentId || generation != agentLoadGeneration) return;
             agentChatErrors[id] = L.T(error.Message);
+            PresentError(error.Message);
             UpdateAgentPendingStatus();
         }
     }
@@ -518,6 +519,7 @@ sealed partial class MainWindow
         }
         catch (Exception error) {
             agentChatErrors[id] = L.T(error.Message);
+            PresentError(error.Message);
             if (id == agentId && agentQuestion.Text.Length == 0 && agentFiles.Count == 0) {
                 agentQuestion.Text = question;
                 agentFiles.AddRange(files); AgentUpdateFiles();

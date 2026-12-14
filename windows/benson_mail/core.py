@@ -179,8 +179,9 @@ def attachment_text(name, data):
             texts=[page.extract_text() or '' for page in PdfReader(io.BytesIO(data)).pages]
             return limited('\n'.join(texts)) or _t('【未读取：扫描版 PDF 没有文字层】')
         return _t('【未读取：不支持此附件格式；图片、宏和嵌入对象未执行或识别】')
-    except Exception:
-        return _t('【未读取：附件损坏、加密或解析失败】')
+    except Exception as error:
+        from .cli_diagnostics import describe_error
+        return _t('【未读取：附件损坏、加密或解析失败】') + ' ' + describe_error(error, 'attachment_read', include_detail=False)
 
 @localized
 def extract_message(raw, received):
@@ -301,7 +302,9 @@ class CodexAnalyzer:
                         reason = 'CANCELLED' if stop.is_set() else 'TIMEOUT'
                         raise MailCheckError('ai_analysis', reason)
                 if self.process.returncode:
-                    raise MailCheckError('ai_analysis', 'AI_CLI_EXIT', exit_code=self.process.returncode)
+                    from .cli_diagnostics import codex_failure
+                    errors.seek(0, 2); errors.seek(max(0, errors.tell() - 65536))
+                    raise codex_failure(self.process.returncode, errors.read(65536).decode('utf-8', errors='replace'), model=self.config.get('cli_model', ''), language=self.config.get('ui_language', 'zh'))
                 output.seek(0); answer=clean_internal_source_tags(output.read().decode('utf-8',errors='replace'))
                 if not answer: raise MailCheckError('ai_analysis', 'AI_NO_REPORT')
                 from .assistant_tools import record_usage

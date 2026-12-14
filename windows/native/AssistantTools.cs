@@ -210,6 +210,8 @@ sealed partial class MainWindow
         using (var balance = JsonDocument.Parse("{\"status\":\"error\",\"error_code\":\"permission\"}"))
             check(UsageBalanceText(balance.RootElement) == L.T("当前 API Key 没有查询余额的权限；AI 调用仍可能正常。"),
                 "Balance permission failures explain that inference may still work without recommending a management key");
+        using (var balance = JsonDocument.Parse("{\"status\":\"error\",\"error_code\":\"permission\",\"diagnostic\":\"[stage=balance; HTTP=403]\"}"))
+            check(UsageBalanceText(balance.RootElement).Contains("HTTP=403"), "Balance errors retain numeric HTTP diagnostics");
         using (var balance = JsonDocument.Parse("{\"status\":\"error\",\"error_code\":\"authentication\"}"))
             check(UsageBalanceText(balance.RootElement) == L.T("余额查询的 API Key 认证失败，请检查已保存的密钥。"),
                 "Balance authentication failures have a precise localized explanation");
@@ -435,7 +437,7 @@ sealed partial class MainWindow
             case "not_api": return L.T("当前使用 Codex 或 Harness，无法查询 API 账户余额。");
             case "ok": break;
             default:
-                return JsonText(data, "error_code") switch {
+                var friendly = JsonText(data, "error_code") switch {
                     "permission" => L.T("当前 API Key 没有查询余额的权限；AI 调用仍可能正常。"),
                     "authentication" or "invalid_key" => L.T("余额查询的 API Key 认证失败，请检查已保存的密钥。"),
                     "missing_key" => L.T("尚未保存 API Key，请先在 AI 服务页保存密钥。"),
@@ -447,6 +449,8 @@ sealed partial class MainWindow
                     "invalid_response" or "response_too_large" => L.T("服务商返回了无法识别的余额响应。"),
                     _ => L.T("账户余额查询失败，请检查已保存的 AI 设置、网络或服务商状态。")
                 };
+                var diagnostic = JsonText(data, "diagnostic");
+                return friendly + (diagnostic.Length == 0 ? "" : "\n" + diagnostic);
         }
         var text = JsonText(data, "provider");
         if (data.TryGetProperty("balances", out var balances)) foreach (var balance in balances.EnumerateArray()) {
@@ -476,7 +480,7 @@ sealed partial class MainWindow
         balanceButton.Click += async (_, _) => {
             balanceButton.IsEnabled = false; balanceResult.Text = L.T("正在查询账户余额…");
             try { balanceResult.Text = UsageBalanceText(await Assistant("usage_balance")); }
-            catch { balanceResult.Text = L.T("账户余额查询失败，请检查已保存的 AI 设置、网络或服务商状态。"); }
+            catch (Exception error) { balanceResult.Text = L.T(error.Message); PresentError(error.Message); }
             finally { balanceButton.IsEnabled = true; }
         };
 

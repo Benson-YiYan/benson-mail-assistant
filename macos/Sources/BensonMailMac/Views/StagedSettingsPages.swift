@@ -8,6 +8,7 @@ struct StagedSettingsPage: View {
     @StagedState private var showRuntimeLog = false
     @StagedState private var runtimeLogText = ""
     @StagedState private var showUsage = false
+    @StagedState private var showAgentNotes = false
     @StagedState private var showHistory = false
     @StagedState private var newMailbox: SettingsDraft?
     @StagedState private var removingMailboxID: String?
@@ -195,6 +196,11 @@ struct StagedSettingsPage: View {
             }
         }
     }
+    var notesSettingsButton: some View {
+        Button(MA("记忆与指令", "Memory & instructions", "Memoria e instrucciones"), systemImage: "book") { showAgentNotes = true }
+            .accessibilityIdentifier("agent-notes-settings-open")
+            .sheet(isPresented: $showAgentNotes) { AgentNotesEditor(tools: store.assistantTools) }
+    }
     private var ai: some View {
         VStack(spacing: 18) {
         WorkspaceCard("选择您喜欢的 AI") {
@@ -234,16 +240,16 @@ struct StagedSettingsPage: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if draft.value.ai_provider == "codex" || draft.value.ai_provider == "deepseek_harness" {
-                TextField(MA("模型名（留空使用工具默认设置）", "Model name (leave blank to use tool defaults)", "Modelo (deja en blanco para usar el predeterminado)"), text: $draft.value.cli_model)
-                Picker(MA("思考等级", "Reasoning effort", "Nivel de razonamiento"), selection: $draft.value.cli_reasoning_effort) {
-                    Text(MA("工具默认", "Tool default", "Predeterminado")).tag("")
-                    if draft.value.ai_provider == "codex" {
-                        Text(MA("低", "Low", "Bajo")).tag("low")
-                        Text(MA("中", "Medium", "Medio")).tag("medium")
+                if draft.value.ai_provider == "codex" {
+                    CodexModelPicker(path: draft.value.codex_path, offline: store.isTest, model: $draft.value.cli_model, effort: $draft.value.cli_reasoning_effort)
+                } else {
+                    TextField(MA("模型名（留空使用工具默认设置）", "Model name (leave blank to use tool defaults)", "Modelo (deja en blanco para usar el predeterminado)"), text: $draft.value.cli_model)
+                    Picker(MA("思考等级", "Reasoning effort", "Nivel de razonamiento"), selection: $draft.value.cli_reasoning_effort) {
+                        Text(MA("工具默认", "Tool default", "Predeterminado")).tag("")
+                        Text(MA("高", "High", "Alto")).tag("high")
+                        Text(MA("极高", "Extra high", "Muy alto")).tag("max")
                     }
-                    Text(MA("高", "High", "Alto")).tag("high")
-                    Text(MA("极高", "Extra high", "Muy alto")).tag(draft.value.ai_provider == "codex" ? "xhigh" : "max")
-                }.onChange(of: draft.value.ai_provider) { _, _ in draft.value.cli_reasoning_effort = "" }
+                }
             }
             Text(T("新报告使用所选界面语言，六项分析要求保持一致。无新邮件不调用 AI；手动测试连接会发送一条简短测试消息，可能消耗少量 Token。"))
                 .font(.caption).foregroundStyle(.secondary)
@@ -284,6 +290,7 @@ struct StagedSettingsPage: View {
             }
         }
         WorkspaceCard(MA("小秘书", "MailAgent", "Agente de correo")) {
+            notesSettingsButton
             Toggle(MA("自动联网搜索、读取网页", "Automatically search and read web pages", "Buscar y leer páginas web automáticamente"), isOn: $draft.value.mail_agent_auto_web)
             Text(MA("需审批的操作", "Actions requiring approval", "Acciones que requieren aprobación")).font(.headline)
             ScrollView {

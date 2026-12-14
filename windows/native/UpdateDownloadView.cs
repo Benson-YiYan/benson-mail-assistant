@@ -44,6 +44,7 @@ sealed class UpdateDownloadView : IDisposable
     CancellationTokenSource? cancellation;
     internal event Action? Changed;
     internal Task? ActiveTask { get; private set; }
+    internal event Action<string>? Failed;
     internal bool Busy => ActiveTask is { IsCompleted: false };
     internal VerifiedUpdate? Verified { get; private set; }
     internal UpdateDownloadView(UpdateRelease release, UpdateDownload download, Func<VerifiedUpdate, CancellationToken, Task> install)
@@ -97,7 +98,7 @@ sealed class UpdateDownloadView : IDisposable
             DownloadButton.Visibility = Visibility.Collapsed;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { Status.Text = L.T("下载已取消。可以重试。"); }
-        catch (Exception error) { Status.Text = L.T("下载更新失败：") + UpdateTransport.ErrorDetails(error, L.Code, true); }
+        catch (Exception error) { Status.Text = L.T("下载更新失败：") + UpdateTransport.ErrorDetails(error, L.Code, true); Failed?.Invoke(Status.Text); }
         finally {
             reportProgress = false;
             CancelButton.Visibility = Visibility.Collapsed;
@@ -122,6 +123,7 @@ sealed class UpdateDownloadView : IDisposable
         catch (OperationCanceledException) { Status.Text = L.T("已取消安装等待，可以继续使用邮件小秘书。"); }
         catch (Exception error) {
             Status.Text = L.T("无法安装更新：") + (error is InvalidOperationException ? L.T(error.Message) : UpdateTransport.ErrorDetails(error, L.Code, true));
+            Failed?.Invoke(Status.Text);
             if (error is InvalidDataException) {
                 InstallButton.Visibility = Visibility.Collapsed; Verified = null;
                 DownloadButton.Visibility = Visibility.Visible;

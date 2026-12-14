@@ -65,7 +65,8 @@ def main():
             print(json.dumps(credential, ensure_ascii=False, separators=(',', ':')))
             return 0
         except Exception as error:
-            message = str(error) if isinstance(error, (ValueError, RuntimeError)) else 'OAuth sign-in failed.'
+            from benson_mail.cli_diagnostics import describe_error
+            message = describe_error(error, 'oauth_sign_in')
             print(json.dumps({
                 'ok': False,
                 'error': message,
@@ -103,4 +104,9 @@ def main():
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception as error:
+        from benson_mail.cli_diagnostics import describe_error
+        print(json.dumps({'ok': False, 'error': describe_error(error, 'worker')}, ensure_ascii=False))
+        raise SystemExit(1)

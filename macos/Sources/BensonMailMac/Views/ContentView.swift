@@ -7,7 +7,6 @@ struct ContentView: View {
     @ObservedObject private var language = AppLanguage.shared
     @ObservedObject private var updater = AppUpdater.shared
     @ObservedObject var store: MailStore
-    @ToolState private var showStatusError = false
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         HSplitView {
@@ -79,40 +78,12 @@ struct ContentView: View {
                     UpdateActions(showStatus: true)
                 }.padding(12).background(.blue.opacity(0.08))
             }
-            if let error = store.status.error, store.settings.enabled {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(T("连接或分析遇到问题，服务会自动重试。"))
-                                .font(.caption)
-                            Text(T(error).components(separatedBy: .newlines).first ?? "")
-                                .font(.system(.caption2, design: .monospaced))
-                                .lineLimit(1)
-                                .help(T(error))
-                        }
-                        Spacer(minLength: 8)
-                        Button(T("查看具体错误"), systemImage: showStatusError ? "chevron.up" : "chevron.down") {
-                            showStatusError.toggle()
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    if showStatusError {
-                        ScrollView {
-                            Text(T(error))
-                                .font(.system(.caption, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 120)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 20)
-                .padding(.bottom, 10)
+            if store.status.error != nil, store.settings.enabled {
+                HStack {
+                    Label(T("连接或分析遇到问题，服务会自动重试。"), systemImage: "exclamationmark.triangle.fill").font(.caption)
+                    Spacer()
+                    Button(T("查看具体错误")) { store.showStatusError() }
+                }.padding(.horizontal, 20).padding(.bottom, 10)
             }
 
                 Divider()
@@ -135,9 +106,7 @@ struct ContentView: View {
         .frame(minWidth: 1000, minHeight: 680)
         .disabled(updater.installing)
         .sheet(isPresented: $store.needsAccountSetup) { SetupView(store: store).interactiveDismissDisabled() }
-        .alert(T("邮件小秘书"), isPresented: Binding(get: { store.problem != nil }, set: { if !$0 { store.problem = nil } })) {
-            Button(T("知道了")) { store.problem = nil }
-        } message: { Text(T(store.problem ?? "")) }
+
     }
     private var reportsPage: some View {
         VStack(spacing: 0) {

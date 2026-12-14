@@ -29,7 +29,9 @@ import CoreFoundation
         case "ok": return T("账户余额查询成功。")
         case "unsupported": return T("此服务暂不支持账户余额查询。")
         case "not_api": return T("当前 AI 方式不支持账户余额查询，请使用受支持的 API 服务。")
-        default: return balanceError(record["error_code"] as? String)
+        default:
+            let diagnostic = record["diagnostic"] as? String ?? ""
+            return balanceError(record["error_code"] as? String) + (diagnostic.isEmpty ? "" : "\n" + diagnostic)
         }
     }
     private static func balanceError(_ code: String?) -> String {

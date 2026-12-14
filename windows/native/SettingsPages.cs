@@ -11,6 +11,72 @@ namespace BensonMail;
 
 sealed partial class MainWindow
 {
+    readonly ComboBox codexModelChoice = new() { Header = AT("模型", "Model", "Modelo"), HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly ComboBox codexEffortChoice = new() { Header = L.T("思考等级"), HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly TextBlock codexModelsStatus = new() { TextWrapping = TextWrapping.Wrap };
+    readonly Dictionary<string, string[]> codexModelEfforts = new();
+    bool loadingCodexModels, updatingCodexChoices;
+    void RefreshCodexChoiceLabels()
+    {
+        codexModelChoice.Header = AT("模型", "Model", "Modelo");
+        codexEffortChoice.Header = AT("思考等级", "Reasoning effort", "Nivel de razonamiento");
+        foreach (var item in codexModelChoice.Items.OfType<ComboBoxItem>()) {
+            var id = item.Tag as string ?? "";
+            if (id.Length == 0) item.Content = AT("使用 CLI 默认模型", "Use CLI default model", "Usar modelo predeterminado de CLI");
+            else if (!codexModelEfforts.ContainsKey(id)) item.Content = id + " (" + AT("未验证", "Unverified", "Sin verificar") + ")";
+        }
+        foreach (var item in codexEffortChoice.Items.OfType<ComboBoxItem>()) {
+            var id = item.Tag as string ?? "";
+            if (id.Length == 0) item.Content = AT("工具默认", "Tool default", "Predeterminado");
+            else if (!codexModelEfforts.TryGetValue(cliModel.Text, out var efforts) || !efforts.Contains(id)) item.Content = id + " (" + AT("未验证", "Unverified", "Sin verificar") + ")";
+        }
+        if (loadingCodexModels) codexModelsStatus.Text = AT("正在获取…", "Loading…", "Cargando…");
+    }
+    async Task RefreshCodexModels()
+    {
+        if (loadingCodexModels || exitRequested) return;
+        loadingCodexModels = true;
+        var requestedPath = codexPath.Text;
+        codexModelsStatus.Text = AT("正在获取…", "Loading…", "Cargando…");
+        try {
+            var result = await bridge.Call("codex_models", new { codex_path = requestedPath });
+            if (codexPath.Text != requestedPath) return;
+            updatingCodexChoices = true;
+            codexModelChoice.Items.Clear(); codexModelEfforts.Clear();
+            codexModelChoice.Items.Add(new ComboBoxItem { Content = AT("使用 CLI 默认模型", "Use CLI default model", "Usar modelo predeterminado de CLI"), Tag = "" });
+            foreach (var item in result.GetProperty("models").EnumerateArray()) {
+                var id = item.GetProperty("id").GetString() ?? "";
+                codexModelChoice.Items.Add(new ComboBoxItem { Content = item.GetProperty("name").GetString(), Tag = id });
+                codexModelEfforts[id] = item.GetProperty("efforts").EnumerateArray().Select(e => e.GetString() ?? "").ToArray();
+            }
+            SyncCodexChoices(); codexModelsStatus.Text = "";
+        } catch (Exception error) { codexModelsStatus.Text = error.Message; PresentError(error.Message); }
+        finally { updatingCodexChoices = false; loadingCodexModels = false; if (codexPath.Text != requestedPath && provider.SelectedIndex == 1) _ = Guard(RefreshCodexModels); }
+    }
+    void SyncCodexChoices()
+    {
+        updatingCodexChoices = true;
+        var selected = codexModelChoice.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == cliModel.Text);
+        if (selected == null) {
+            selected = new ComboBoxItem { Content = cliModel.Text + " (" + AT("未验证", "Unverified", "Sin verificar") + ")", Tag = cliModel.Text };
+            codexModelChoice.Items.Add(selected);
+        }
+        codexModelChoice.SelectedItem = selected;
+        SyncCodexEfforts(); updatingCodexChoices = false;
+    }
+    void SyncCodexEfforts()
+    {
+        codexEffortChoice.Items.Clear();
+        codexEffortChoice.Items.Add(new ComboBoxItem { Content = AT("工具默认", "Tool default", "Predeterminado"), Tag = "" });
+        if (codexModelEfforts.TryGetValue(cliModel.Text, out var efforts))
+            foreach (var effort in efforts) codexEffortChoice.Items.Add(new ComboBoxItem { Content = effort, Tag = effort });
+        var selected = codexEffortChoice.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == cliReasoning.Text);
+        if (selected == null) {
+            selected = new ComboBoxItem { Content = cliReasoning.Text + " (" + AT("未验证", "Unverified", "Sin verificar") + ")", Tag = cliReasoning.Text };
+            codexEffortChoice.Items.Add(selected);
+        }
+        codexEffortChoice.SelectedItem = selected;
+    }
     readonly Grid generalPage = new();
     readonly Dictionary<string, string> pageBaselines = new();
     readonly Dictionary<string, TextBlock> pageDirtyLabels = new();
@@ -113,6 +179,14 @@ sealed partial class MainWindow
     }
     void BindSettingsDrafts()
     {
+        codexModelChoice.SelectionChanged += (_, _) => {
+            if (updatingCodexChoices || codexModelChoice.SelectedItem is not ComboBoxItem item) return;
+            cliModel.Text = (string)item.Tag; cliReasoning.Text = "";
+            updatingCodexChoices = true; SyncCodexEfforts(); updatingCodexChoices = false;
+        };
+        codexEffortChoice.SelectionChanged += (_, _) => {
+            if (!updatingCodexChoices && codexEffortChoice.SelectedItem is ComboBoxItem item) cliReasoning.Text = (string)item.Tag;
+        };
         foreach (var entry in new[] { ("mail", mailPage), ("ai", aiPage), ("general", generalPage) }) {
             var child = entry.Item2.Children[0]; entry.Item2.Children.Clear();
             var host = new ContentControl { Content = child, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, IsTabStop = false };
@@ -143,7 +217,7 @@ sealed partial class MainWindow
                 apiBase.Text = JsonText(config, "api_base"); model.Text = JsonText(config, "api_model"); harnessPath.Text = JsonText(config, "harness_path");
                 summaryPrompt.Text = JsonText(config, "summary_prompt");
                 codexPath.Text = ""; apiKey.Password = "";
-                cliModel.Text = JsonText(config, "cli_model"); cliReasoning.Text = JsonText(config, "cli_reasoning_effort");
+                cliModel.Text = JsonText(config, "cli_model"); cliReasoning.Text = JsonText(config, "cli_reasoning_effort"); SyncCodexChoices();
                 var hasApprovals = config.TryGetProperty("mail_agent_approvals", out var approvals) && approvals.ValueKind == JsonValueKind.Object;
                 foreach (var pair in agentApprovalChecks) pair.Value.IsChecked = !hasApprovals || !approvals.TryGetProperty(pair.Key, out var check) || check.ValueKind != JsonValueKind.False;
                 agentAutoWeb.IsOn = !config.TryGetProperty("mail_agent_auto_web", out var autoWeb) || autoWeb.ValueKind != JsonValueKind.False;

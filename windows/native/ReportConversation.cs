@@ -172,6 +172,7 @@ sealed partial class MainWindow
         } catch (Exception error) {
             if (!CurrentConversation(path, generation) || loadGeneration != conversationLoadGeneration) return;
             conversationErrors[path] = error.Message;
+            PresentError(error.Message);
             UpdateConversationControls();
         }
     }
@@ -385,7 +386,7 @@ sealed partial class MainWindow
             if (conversationHistory.ValueKind == JsonValueKind.Array &&
                 conversationHistory.GetArrayLength() < Math.Min(reportVisibleMessages, reportMessageCount))
                 await LoadConversation(path, previewGeneration);
-        } catch (Exception error) { conversationErrors[path] = error.Message; }
+        } catch (Exception error) { conversationErrors[path] = error.Message; PresentError(error.Message); }
         finally {
             var hadPending = pendingConversations.Remove(path); conversationBusy.Remove(path);
             if (CurrentConversation(path, previewGeneration)) {
@@ -526,7 +527,7 @@ sealed partial class MainWindow
                 preview.Show(result.GetProperty("text").GetString() ?? "", true);
                 preview.Visibility = chatPanel.Visibility = Visibility.Visible;
             }
-        } catch (Exception error) { conversationErrors[path] = error.Message; }
+        } catch (Exception error) { conversationErrors[path] = error.Message; PresentError(error.Message); }
         finally { conversationBusy.Remove(path); if (CurrentConversation(path, generation)) UpdateConversationControls(); }
     }
 }

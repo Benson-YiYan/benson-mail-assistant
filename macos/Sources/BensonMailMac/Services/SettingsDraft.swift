@@ -86,16 +86,21 @@ import CryptoKit
         let home = store.base.path
         let result = await Task.detached { () -> (Int32, String) in
             let process = Process(); process.executableURL = worker
+            let errors = WorkerStderrCapture(); defer { _ = errors.finish() }
             process.arguments = ["--home", home, "--find-codex"]
-            let output = Pipe(); process.standardOutput = output; process.standardError = FileHandle.nullDevice
+            let output = Pipe(); process.standardOutput = output; process.standardError = errors.pipe
             do {
                 try process.run()
                 let bytes = output.fileHandleForReading.readDataToEndOfFile(); process.waitUntilExit()
-                return (process.terminationStatus, String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
-            } catch { return (1, "") }
+                if process.terminationStatus != 0 {
+                    let value = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] ?? [:]
+                    return (process.terminationStatus, WorkerDiagnostics.message(value, fallback: T("未找到 Codex，请浏览选择命令行程序。")) + " " + WorkerDiagnostics.processExit(process) + errors.finish())
+                }
+                return (0, String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            } catch { return (1, WorkerDiagnostics.nativeError(error)) }
         }.value
         if result.0 == 0 && !result.1.isEmpty { value.codex_path = result.1; message = "已找到 Codex。请保存本页设置。" }
-        else { message = "未找到 Codex，请浏览选择命令行程序。" }
+        else { message = result.1.isEmpty ? T("未找到 Codex，请浏览选择命令行程序。") : result.1 }
     }
     func chooseFolder() {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true

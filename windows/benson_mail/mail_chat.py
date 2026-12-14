@@ -318,7 +318,7 @@ def codex_options(config):
     model = config.get('cli_model', '').strip()
     effort = config.get('cli_reasoning_effort', '')
     options = ['--model', model] if model else []
-    if effort in ('minimal', 'low', 'medium', 'high', 'xhigh'):
+    if effort in ('minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'):
         options.extend(['-c', 'model_reasoning_effort="' + effort + '"'])
     return options
 
@@ -348,6 +348,11 @@ def _complete(root, config, messages, on_delta=None):
             command = [codex_executable(config.get('codex_path', ''))]
         if not isinstance(command, list) or not command:
             raise ValueError('Codex command is not configured. Install and sign in to Codex first.')
+        if IS_WINDOWS_PACKAGE:
+            from .cli_diagnostics import codex_failure, CLIError
+        else:
+            from cli_diagnostics import codex_failure, CLIError
+        diagnostics = []
         options = codex_options(config)
         with tempfile.TemporaryDirectory(prefix='BensonMail-Chat-') as temporary:
             output = Path(temporary) / 'answer.txt'
@@ -360,14 +365,18 @@ def _complete(root, config, messages, on_delta=None):
                         from cli_stream import run_jsonl, codex_events
                     args.insert(len(command) + 1, '--json')
                     code = run_jsonl(args, json.dumps({'conversation': messages}, ensure_ascii=False),
-                        temporary, codex_events(on_delta))
+                        temporary, codex_events(on_delta, diagnostics.append), on_diagnostic=diagnostics.append)
                     result = subprocess.CompletedProcess(args, code)
                 else:
-                    result = subprocess.run(args, input=json.dumps({'conversation': messages}, ensure_ascii=False), text=True, encoding='utf-8', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=temporary, timeout=600, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                    result = subprocess.run(args, input=json.dumps({'conversation': messages}, ensure_ascii=False), text=True, encoding='utf-8', stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=temporary, timeout=600, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             except subprocess.TimeoutExpired:
                 raise RuntimeError('Codex timed out; the report and conversation have not been overwritten.') from None
+            except OSError as error:
+                raise CLIError('CODEX_START_FAILED', 'Codex could not start.', os_code=error.errno, model=config.get('cli_model', ''), stage='codex_start') from None
+            if getattr(result, 'stderr', None): diagnostics.append(result.stderr[-65536:])
             if result.returncode or not output.exists():
-                raise RuntimeError('Codex analysis failed. Check sign-in, model and network settings.')
+                raise codex_failure(result.returncode, '\n'.join(diagnostics), model=config.get('cli_model', ''),
+                                    language=_language(config), missing_output=not output.exists()) from None
             answer = output.read_text(encoding='utf-8').strip()
     else:
         raise ValueError('Unsupported AI provider')

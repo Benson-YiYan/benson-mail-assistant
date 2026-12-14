@@ -182,7 +182,8 @@ enum AssistantToolsSelfTest {
                 ("batch-export", AnyView(VStack(alignment: .leading, spacing: 12) { browser.reportBatchActions() }.padding()), NSSize(width: 520, height: 300), "report-batch-export-eml", nil),
                 ("reply-import", AnyView(ReplyDraftView(store: store, report: report)), NSSize(width: 940, height: 780), "reply-import-eml", nil),
                 ("notes-editor", AnyView(AgentNotesEditor(tools: tools)), NSSize(width: 760, height: 620), nil, "memory.md"),
-                ("agent-notes", AnyView(agent), NSSize(width: 1140, height: 760), "agent-notes-open", nil)
+                ("agent-options", AnyView(agent), NSSize(width: 1140, height: 760), "agent-options-menu", nil),
+                ("ai-notes", AnyView(StagedSettingsPage(store: store, draft: store.settingsDraft, page: .ai).notesSettingsButton), NSSize(width: 520, height: 160), "agent-notes-settings-open", nil)
             ]
             for (name, view, size, id, label) in fixtures {
                 let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
@@ -201,7 +202,7 @@ enum AssistantToolsSelfTest {
                     window.orderOut(nil)
                     throw AppSelfTest.Failure("custom instructions tab missing in notes editor")
                 }
-                if name == "agent-notes", find(host, id: "agent-options-menu") == nil {
+                if name == "agent-options", find(host, id: "agent-options-menu") == nil {
                     window.orderOut(nil)
                     throw AppSelfTest.Failure("production assistant conversation-options menu missing")
                 }
@@ -226,12 +227,14 @@ enum AssistantToolsSelfTest {
                 window.orderOut(nil)
             }
         }
-        checks.append("Production report context and batch export menu contents, reply EML import, assistant notes/options entry points and memory.md/agent.md editor mount in Chinese, English and Spanish; synthetic tool executor only")
+        checks.append("Production report context and batch export menu contents, reply EML import, AI settings notes and assistant options entry points and memory.md/agent.md editor mount in Chinese, English and Spanish; synthetic tool executor only")
         checks.append("The production assistant mode picker constructs Automatic/Require/Forbid for memory updates without opening file pickers or accessing mail/AI")
         return checks
     }
 
     static func run(store: MailStore, output: URL) async throws -> [String] {
+        let balanceDiagnostic = UsagePresentation.balanceStatus(["status": "error", "error_code": "permission", "diagnostic": "[stage=balance; HTTP=403]"])
+        guard balanceDiagnostic.contains("HTTP=403") else { throw AppSelfTest.Failure("balance presentation discarded the HTTP diagnostic") }
         guard store.isTest, var report = store.reports.first else { throw AppSelfTest.Failure("isolated report fixture required") }
         report.body = """
             <html><body><style>.hidden{display:none}</style>

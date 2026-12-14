@@ -158,6 +158,7 @@ public sealed partial class MailApp : Application
 sealed class Bridge : IDisposable
 {
     readonly Process process;
+    readonly Task<string> stderrFacts;
     readonly Dictionary<long, TaskCompletionSource<JsonElement>> pending = new();
     readonly object gate = new();
     readonly SemaphoreSlim writes = new(1);
@@ -180,9 +181,8 @@ sealed class Bridge : IDisposable
         start.ArgumentList.Add(Environment.ProcessPath!);
         if (fixture != null) { start.ArgumentList.Add("--fixture"); start.ArgumentList.Add(fixture); }
         process = Process.Start(start) ?? throw new InvalidOperationException(L.T("后台启动失败。"));
+        stderrFacts = WorkerDiagnostics.CaptureStderr(process.StandardError);
         _ = Task.Run(Read);
-        // Drain stderr without logging sensitive payloads.
-        _ = process.StandardError.ReadToEndAsync();
     }
     async Task Read()
     {
@@ -193,7 +193,11 @@ sealed class Bridge : IDisposable
                 using var doc = JsonDocument.Parse(line);
                 var root = doc.RootElement;
                 if (root.TryGetProperty("event", out var ev)) { Event?.Invoke(ev.Clone()); continue; }
-                if (!root.TryGetProperty("id", out var id) || !id.TryGetInt64(out var key)) continue;
+                if (!root.TryGetProperty("id", out var id) || !id.TryGetInt64(out var key)) {
+                    if (root.TryGetProperty("ok", out var fatal) && fatal.ValueKind == JsonValueKind.False)
+                        throw new InvalidOperationException(WorkerDiagnostics.Message(root, L.T("操作失败，请重试。")));
+                    continue;
+                }
                 TaskCompletionSource<JsonElement>? source;
                 lock (gate) { pending.Remove(key, out source); }
                 if (root.GetProperty("ok").GetBoolean())
@@ -202,8 +206,11 @@ sealed class Bridge : IDisposable
             }
             throw new IOException(L.T("邮件后台已退出，请重新打开程序。") + " " + WorkerDiagnostics.Exit(process));
         }
-        catch (Exception e)
+        catch (Exception error)
         {
+            string stderr = "";
+            try { stderr = await stderrFacts.WaitAsync(TimeSpan.FromSeconds(1)); } catch { }
+            var e = new IOException(error.Message + " [stage=worker_protocol] " + WorkerDiagnostics.NativeCode(error) + stderr, error);
             lock (gate)
             {
                 terminalFailure = e;
@@ -211,8 +218,8 @@ sealed class Bridge : IDisposable
                 pending.Clear();
             }
             if (shuttingDown) return;
-            using var error = JsonDocument.Parse(JsonSerializer.Serialize(new { status = L.T("后台已停止"), detail = e.Message }));
-            Event?.Invoke(error.RootElement.Clone());
+            using var failureEvent = JsonDocument.Parse(JsonSerializer.Serialize(new { status = L.T("后台已停止"), detail = e.Message }));
+            Event?.Invoke(failureEvent.RootElement.Clone());
         }
     }
     public async Task<JsonElement> Call(string command, object? data = null)
@@ -221,7 +228,7 @@ sealed class Bridge : IDisposable
         var id = Interlocked.Increment(ref sequence);
         var source = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate) {
-            if (terminalFailure != null) throw new IOException("Mail background process is unavailable.", terminalFailure);
+            if (terminalFailure != null) throw new IOException("Mail background process is unavailable. " + terminalFailure.Message, terminalFailure);
             pending.Add(id, source);
         }
         await writes.WaitAsync();
@@ -513,7 +520,7 @@ sealed partial class MainWindow : Window
     {
         var button = new Button { FontFamily = MailTypography.Font, Content = text };
         Secondary(button);
-        button.Click += async (_, _) => { if (exitRequested) return; button.IsEnabled = false; try { await action(); } catch (Exception e) { if (!exitRequested) detail.Text = L.T(e.Message); } finally { if (!exitRequested) button.IsEnabled = true; } };
+        button.Click += async (_, _) => { if (exitRequested) return; button.IsEnabled = false; try { await action(); } catch (Exception e) { if (!exitRequested) PresentError(e.Message); } finally { if (!exitRequested) button.IsEnabled = true; } };
         return button;
     }
     static StackPanel Row(params UIElement[] children)
@@ -763,7 +770,8 @@ sealed partial class MainWindow : Window
         var harnessSettings = Stack(harnessPath, Row(
             Action(L.T("检测 Harness"), async () => { var found = await Call("harness_detect", new { path = harnessPath.Text }); harnessPath.Text = found.GetString() ?? ""; }),
             Action(L.T("浏览 Harness……"), PickHarness)));
-        var cliSettings = Stack(cliModel, cliReasoning,
+        var codexModelFields = Stack(codexModelChoice, codexEffortChoice, Action(AT("刷新模型列表", "Refresh models", "Actualizar modelos"), RefreshCodexModels), codexModelsStatus);
+        var cliSettings = Stack(codexModelFields, cliModel, cliReasoning,
             Note(AT("留空使用工具默认设置。", "Leave blank to use the tool defaults.", "Deja estos campos en blanco para usar la configuración predeterminada.")));
         void SelectAiFields()
         {
@@ -771,7 +779,11 @@ sealed partial class MainWindow : Window
             codexSettings.Visibility = provider.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             harnessSettings.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
             cliSettings.Visibility = provider.SelectedIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
+            codexModelFields.Visibility = provider.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            cliModel.Visibility = cliReasoning.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            if (provider.SelectedIndex == 1) _ = Guard(RefreshCodexModels);
         }
+        codexPath.LostFocus += (_, _) => { if (provider.SelectedIndex == 1) _ = Guard(RefreshCodexModels); };
         provider.SelectionChanged += (_, _) => SelectAiFields();
         SelectAiFields();
         aiPage.Children.Add(SettingsPage(Stack(
@@ -784,7 +796,7 @@ sealed partial class MainWindow : Window
             summaryPromptDescription = Note(L.Bootstrap("留空使用内置默认提示词；自定义内容会作为补充要求，并与六项报告格式一起发送给 AI。",
                 "Leave blank to use the built-in prompt. Custom text is added as extra instructions and sent with the six-section report format.",
                 "Déjalo en blanco para usar las instrucciones predeterminadas. El texto personalizado se agrega como requisito adicional junto con el formato de seis secciones.")))),
-            Card(Stack(Heading(AgentLabel), agentAutoWeb, AgentApprovalList())),
+            Card(Stack(Heading(AgentLabel), Action(AT("记忆与指令", "Memory & instructions", "Memoria e instrucciones"), ShowAgentNotes), agentAutoWeb, AgentApprovalList())),
             Card(Stack(Heading(L.T("对邮件提问")), chatEnterToSendSetting))), SettingsSaveBar("ai", aiSaveButton)));
         var generalSave = Action(L.T("保存设置"), () => SaveSettingsPage("general")); generalSave.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         generalPage.Children.Add(SettingsPage(Stack(
@@ -1038,6 +1050,7 @@ sealed partial class MainWindow : Window
                     DefaultButton = ContentDialogButton.Primary };
                 return await confirmation.ShowAsync() == ContentDialogResult.Primary;
             };
+            activeDownload.Failed += message => PresentError(message);
             activeDownload.Changed += () => {
                 if (exitRequested || activeDownload == null) return;
                 backgroundUpdateProgress.Visibility = activeDownload.Busy || activeDownload.Verified != null ? Visibility.Visible : Visibility.Collapsed;
@@ -1050,7 +1063,10 @@ sealed partial class MainWindow : Window
             await updates.MarkSeen(release.Version);
         }
         catch (Exception error) {
-            if (!exitRequested) SetUpdateCheckStatus(L.T("检查更新失败：") + UpdateTransport.ErrorDetails(error, L.Code), failed: true);
+            if (!exitRequested) {
+                var failure = L.T("检查更新失败：") + UpdateTransport.ErrorDetails(error, L.Code);
+                SetUpdateCheckStatus(failure, failed: true); PresentError(failure, manual ? null : "update_check");
+            }
         }
         finally { updateBusy = false; if (!exitRequested) updateButton.IsEnabled = true; }
         if (activeDownload != null && pendingUpdate != null) await ShowUpdateDownload(pendingUpdate);
@@ -1347,7 +1363,7 @@ sealed partial class MainWindow : Window
     async Task Guard(Func<Task> work)
     {
         if (exitRequested) return;
-        try { await work(); } catch (Exception e) { if (!exitRequested) detail.Text = L.T(e.Message); }
+        try { await work(); } catch (Exception e) { if (!exitRequested) PresentError(e.Message); }
     }
     async Task<JsonElement> Call(string name, object? data = null)
     {
@@ -1879,6 +1895,10 @@ sealed partial class MainWindow : Window
     {
         if (ev.TryGetProperty("agent_chat_partial", out _)) { ReceiveAgentChatPartial(ev); return; }
         if (ev.TryGetProperty("chat_partial", out _)) { ReceiveChatPartial(ev); return; }
+        var failure = ev.TryGetProperty("status", out var failureState) && failureState.GetString() is "需要检查" or "后台已停止";
+        var errorScope = ev.TryGetProperty("mailbox_id", out var mailboxId) ? mailboxId.GetString() ?? "worker" : "worker";
+        if (failure && ev.TryGetProperty("detail", out var failureDetail)) PresentError(failureDetail.GetString() ?? "", errorScope);
+        else if (ev.TryGetProperty("check_done", out _) && failureState.ValueKind == JsonValueKind.String && failureState.GetString() == "运行中") ClearRecurringErrors(errorScope);
         if (ev.TryGetProperty("status", out var state))
         {
             var rawStatus = state.GetString();
@@ -1891,7 +1911,8 @@ sealed partial class MainWindow : Window
             var raw = text.GetString() ?? "";
             var analyzing = ev.TryGetProperty("status", out var current) && current.GetString() == "正在分析";
             detailIsUserSubject = analyzing;
-            if (analyzing) detail.Text = raw;
+            if (failure) { detailIsUserSubject = false; detail.Text = ""; }
+            else if (analyzing) detail.Text = raw;
             else { var separator = raw.IndexOf(" · ", StringComparison.Ordinal);
                 detail.Text = separator < 0 ? L.T(raw) : raw[..(separator + 3)] + L.T(raw[(separator + 3)..]); }
         }
@@ -1983,7 +2004,7 @@ sealed partial class MainWindow : Window
         }
         catch (Exception e)
         {
-            detail.Text = L.T(e.Message);
+            PresentError(e.Message);
             if (testResult != null) { File.WriteAllText(testResult, JsonSerializer.Serialize(new { ok = false, error = e.ToString() })); await Exit(); }
         }
     }
@@ -2146,7 +2167,7 @@ sealed partial class MainWindow : Window
             onboardingBusy = true;
             error.Text = "";
             try { await action(); }
-            catch (Exception ex) { error.Text = L.T(ex.Message); }
+            catch (Exception ex) { error.Text = L.T(ex.Message); PresentError(ex.Message); }
             finally { onboardingBusy = false; }
         }
         async Task SaveOnboardingAI()
@@ -2244,7 +2265,7 @@ sealed partial class MainWindow : Window
                     if (!running) await ToggleService();
                 }
             }
-            catch (Exception ex) { e.Cancel = true; error.Text = L.T(ex.Message); }
+            catch (Exception ex) { e.Cancel = true; error.Text = L.T(ex.Message); PresentError(ex.Message); }
             finally { onboardingBusy = false; deferral.Complete(); }
         };
         var showing = dialog.ShowAsync();
@@ -2377,6 +2398,7 @@ sealed partial class MainWindow : Window
 
     void ApplyFeatureLabels()
     {
+        RefreshCodexChoiceLabels();
         summaryPrompt.Header = L.Bootstrap("总结提示词", "Summary prompt", "Instrucciones de resumen");
         summaryPrompt.PlaceholderText = L.Bootstrap("留空使用内置默认提示词", "Leave blank to use the built-in prompt", "Déjalo en blanco para usar las instrucciones predeterminadas");
         summaryPromptReset.Content = L.Bootstrap("恢复默认", "Restore default", "Restablecer valor predeterminado");
@@ -2472,6 +2494,11 @@ sealed partial class MainWindow : Window
             if (!ok) throw new InvalidOperationException(label);
             checks.Add(label); Program.Trace("Passed: " + label);
         }
+        Check(ErrorFingerprint("2026-12-14T12:34:56+08:00 [HTTP=401]") == "[HTTP=401]", "Error popup dedup keeps diagnostic codes and ignores timestamps");
+        PresentError("synthetic HTTP=401", "test-mailbox"); PresentError("synthetic HTTP=401", "test-mailbox");
+        Check(recurringErrorPopups.Count == 1, "An unresolved background failure is announced once");
+        ClearRecurringErrors("test-mailbox");
+        Check(recurringErrorPopups.Count == 0, "A recovered mailbox can announce a later new failure");
         async Task ReportsReady(int count)
         {
             await Refresh();

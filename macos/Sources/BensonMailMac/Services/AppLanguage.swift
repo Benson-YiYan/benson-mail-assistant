@@ -297,7 +297,9 @@ final class AppLanguage: ObservableObject {
             process.arguments = ["--home", basePath, "--download-language", language]
             process.standardOutput = output
             // The worker returns a redacted, structured error; do not expose arbitrary stderr to the UI.
-            process.standardError = FileHandle.nullDevice
+            let errors = WorkerStderrCapture()
+            defer { _ = errors.finish() }
+            process.standardError = errors.pipe
             try process.run()
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
@@ -305,7 +307,7 @@ final class AppLanguage: ObservableObject {
                   result["ok"] as? Bool == true, process.terminationStatus == 0 else {
                 let result = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any]
                 let reason = result?["error"] as? String
-                throw LanguageError(message: reason ?? "Language download failed (worker exit \(process.terminationStatus)).")
+                throw LanguageError(message: (reason ?? "Language download failed.") + " " + WorkerDiagnostics.processExit(process) + errors.finish())
             }
         }.value
     }

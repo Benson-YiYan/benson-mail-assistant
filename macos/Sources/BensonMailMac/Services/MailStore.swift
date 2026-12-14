@@ -16,11 +16,11 @@ final class MailStore: ObservableObject {
     @Published var agentReviewRequest = UUID()
     @Published var workspacePage: WorkspacePage = .reports
     @Published var settings = MailSettings()
-    @Published var status = ServiceStatus()
+    @Published var status = ServiceStatus() { didSet { presentStatusError(previous: oldValue) } }
     @Published var reports: [Report] = [] { didSet { filteredReportCache = nil } }
     @Published var selected: Report?
     @Published var reportText = ""
-    @Published var problem: String?
+    @Published var problem: String? { didSet { if !isTest, let problem { ErrorPresentation.shared.show(T(problem)) } } }
     @Published var working = false
     @Published var checkRequested = false
     @Published var checkFeedback = ""
@@ -86,6 +86,18 @@ final class MailStore: ObservableObject {
         let visible = filteredReports
         if let selected, let updated = visible.first(where: { $0.id == selected.id }) { select(updated); return }
         if let first = visible.first { select(first) } else { selected = nil; reportText = "" }
+    }
+    private func presentStatusError(previous: ServiceStatus) {
+        guard !isTest else { return }
+        if let error = status.error, !error.isEmpty {
+            ErrorPresentation.shared.show(T(error), recurringFailure: true)
+        } else if status.phase == "idle", status.last_check != previous.last_check {
+            ErrorPresentation.shared.resetRecurring()
+        }
+    }
+    func showStatusError() {
+        guard !isTest, let error = status.error else { return }
+        ErrorPresentation.shared.show(T(error))
     }
     var statusTitle: String {
         if !settings.enabled { return status.phase == "analyzing" ? "暂停中 · 正在完成当前邮件" : "已暂停" }
@@ -229,10 +241,20 @@ final class MailStore: ObservableObject {
         try JSONEncoder().encode(settings).write(to: settingsURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: settingsURL.path)
     }
-    func saveAI(provider: String, base: String, model: String, key: String, harnessPath: String = "") throws {
+    func saveAI(provider: String, base: String, model: String, key: String, harnessPath: String = "",
+                codexPath: String? = nil, cliModel: String? = nil, cliReasoningEffort: String? = nil) throws {
         guard ["api", "codex", "deepseek_harness"].contains(provider) else { throw MailCredentials.Failure("请选择分析方式。") }
         let address = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let modelName = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let cliModel, cliModel.count > 160 || cliModel.unicodeScalars.contains(where: { $0.value < 32 }) {
+            throw MailCredentials.Failure(MA("CLI 模型名无效。", "Invalid CLI model name.", "Nombre de modelo CLI no válido."))
+        }
+        if let cliReasoningEffort {
+            let available = provider == "codex" ? ["", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] : ["", "high", "max"]
+            guard available.contains(cliReasoningEffort) else {
+                throw MailCredentials.Failure(MA("思考等级无效。", "Invalid reasoning effort.", "Nivel de razonamiento no válido."))
+            }
+        }
         if provider == "api" {
             let destination = try MailCredentials.apiEndpoint(address)
             guard !modelName.isEmpty else { throw MailCredentials.Failure("请填写模型名。") }
@@ -247,6 +269,9 @@ final class MailStore: ObservableObject {
         }
         let old = settings
         settings.harness_path = harnessPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let codexPath { settings.codex_path = codexPath.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let cliModel { settings.cli_model = cliModel.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let cliReasoningEffort { settings.cli_reasoning_effort = cliReasoningEffort }
         settings.ai_provider = provider; settings.api_base = address; settings.api_model = modelName
         do { try save() } catch { settings = old; throw error }
     }
@@ -261,21 +286,24 @@ final class MailStore: ObservableObject {
         Task {
             let result = await Task.detached {
                 let process = Process()
+                let errors = WorkerStderrCapture()
+                defer { _ = errors.finish() }
                 process.executableURL = executable
                 process.arguments = ["--home", home, "--test-api"]
                 let output = Pipe()
-                process.standardOutput = output; process.standardError = FileHandle.nullDevice
+                process.standardOutput = output; process.standardError = errors.pipe
                 do {
                     try process.run()
                     let bytes = output.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()
                     let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    if process.terminationStatus != 0 { return (text.isEmpty ? T("AI 连接测试失败。") : text) + " " + WorkerDiagnostics.processExit(process) }
-                    return text
-                } catch { return T("无法启动连接测试，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error) }
+                    if process.terminationStatus != 0 { return ((text.isEmpty ? T("AI 连接测试失败。") : text) + " " + WorkerDiagnostics.processExit(process) + errors.finish(), false) }
+                    return (text, !text.isEmpty)
+                } catch { return (T("无法启动连接测试，请检查后台组件。") + "\n" + WorkerDiagnostics.nativeError(error), false) }
             }.value
             testingAPI = false
-            apiTestResult = result.isEmpty ? "AI 连接测试失败，请检查后台组件。" : result
+            apiTestResult = result.0.isEmpty ? "AI 连接测试失败，请检查后台组件。" : result.0
+            if !result.1 { ErrorPresentation.shared.show(T(apiTestResult)) }
             completion(apiTestResult)
         }
     }
@@ -283,7 +311,7 @@ final class MailStore: ObservableObject {
         guard !isTest, !testingMailbox else { return }
         testingMailbox = true; mailboxTestResult = "正在连接已保存的邮箱…"
         Task {
-            mailboxTestResult = await runMailboxTest(identity: identity)
+            mailboxTestResult = await runMailboxTest(identity: identity, presentFailure: true)
             testingMailbox = false
         }
     }
@@ -305,23 +333,27 @@ final class MailStore: ObservableObject {
         }
     }
 
-    private func runMailboxTest(identity: String?) async -> String {
+    private func runMailboxTest(identity: String?, presentFailure: Bool = false) async -> String {
         let executable = ServiceInstaller.worker
         let home = base.path
-        return await Task.detached { () -> String in
+        let result = await Task.detached { () -> (String, Bool) in
             let process = Process()
+            let errors = WorkerStderrCapture()
+            defer { _ = errors.finish() }
             process.executableURL = executable
             process.arguments = ["--home", home, "--test-mail"] + (identity.map { [$0] } ?? [])
-            let output = Pipe(); process.standardOutput = output; process.standardError = FileHandle.nullDevice
+            let output = Pipe(); process.standardOutput = output; process.standardError = errors.pipe
             do {
                 try process.run()
                 let bytes = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if process.terminationStatus != 0 { return (text.isEmpty ? T("无法读取测试结果。") : text) + " " + WorkerDiagnostics.processExit(process) }
-                return text.isEmpty ? T("无法读取测试结果。") : text
-            } catch { return T("无法启动邮箱连接测试，请重新安装完整应用。") + "\n" + WorkerDiagnostics.nativeError(error) }
+                if process.terminationStatus != 0 { return ((text.isEmpty ? T("无法读取测试结果。") : text) + " " + WorkerDiagnostics.processExit(process) + errors.finish(), false) }
+                return (text.isEmpty ? T("无法读取测试结果。") : text, !text.isEmpty)
+            } catch { return (T("无法启动邮箱连接测试，请重新安装完整应用。") + "\n" + WorkerDiagnostics.nativeError(error), false) }
         }.value
+        if presentFailure && !result.1 { ErrorPresentation.shared.show(result.0) }
+        return result.0
     }
 
     var mailboxProfiles: [MailboxProfile] {
@@ -497,9 +529,11 @@ final class MailStore: ObservableObject {
                 if migrate {
                     do {
                         let process = Process(), output = Pipe()
+                        let stderr = WorkerStderrCapture()
+                        defer { _ = stderr.finish() }
                         process.executableURL = worker
                         process.arguments = ["--home", home.path, "--migrate-reports"]
-                        process.standardOutput = output; process.standardError = FileHandle.nullDevice
+                        process.standardOutput = output; process.standardError = stderr.pipe
                         try process.run()
                         let bytes = output.fileHandleForReading.readDataToEndOfFile()
                         process.waitUntilExit()
@@ -507,7 +541,7 @@ final class MailStore: ObservableObject {
                         let errors = reply?["errors"] as? [[String: Any]] ?? []
                         if process.terminationStatus != 0 || reply?["ok"] as? Bool != true || !errors.isEmpty {
                             let message = WorkerDiagnostics.message(reply ?? [:], fallback: T("报告目录整理失败，原报告仍保留；请检查运行记录。"))
-                            migrationError = message + " " + WorkerDiagnostics.processExit(process)
+                            migrationError = message + " " + WorkerDiagnostics.processExit(process) + stderr.finish()
                         }
                     } catch {
                         migrationError = T("报告目录整理失败，原报告仍保留；请检查运行记录。") + "\n" + WorkerDiagnostics.nativeError(error)

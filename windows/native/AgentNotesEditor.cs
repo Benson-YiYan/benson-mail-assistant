@@ -25,7 +25,7 @@ sealed partial class MainWindow
                 if (name == "memory.md") memoryRevision = JsonText(notes, "memory.md_revision");
                 else instructionRevision = JsonText(notes, "agent.md_revision");
                 status.Text = AT("已保存", "Saved", "Guardado");
-            } catch (Exception error) { status.Text = error.Message; }
+            } catch (Exception error) { status.Text = error.Message; PresentError(error.Message); }
             finally { working = false; saveMemory.IsEnabled = saveInstructions.IsEnabled = true; }
         }
         saveMemory.Click += async (_, _) => await Save("memory.md", memory.Text);

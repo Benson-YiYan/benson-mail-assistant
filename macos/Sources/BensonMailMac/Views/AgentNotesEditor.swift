@@ -1,14 +1,16 @@
 import SwiftUI
 
+private typealias NotesEditorState<Value> = SwiftUI.State<Value>
+
 struct AgentNotesEditor: View {
     @ObservedObject var tools: AssistantTools
     @Environment(\.dismiss) private var dismiss
-    @State private var selected = "memory.md"
-    @State private var memory = ""
-    @State private var instructions = ""
-    @State private var memoryRevision = ""
-    @State private var instructionsRevision = ""
-    @State private var loaded = false
+    @NotesEditorState private var selected = "memory.md"
+    @NotesEditorState private var memory = ""
+    @NotesEditorState private var instructions = ""
+    @NotesEditorState private var memoryRevision = ""
+    @NotesEditorState private var instructionsRevision = ""
+    @NotesEditorState private var loaded = false
     private var text: Binding<String> {
         selected == "memory.md" ? $memory : $instructions
     }

@@ -60,7 +60,9 @@ def _fetch(url, headers=None, *, timeout=8, read_limit=524288):
                 url = urljoin(url, response.getheader('Location'))
                 continue
             if response.status != 200:
-                raise ValueError(f'Web request failed (HTTP {response.status}).')
+                error = ValueError('The public web server rejected the request.')
+                error.http_status = response.status
+                raise error
             return url, response.getheader('Content-Type', '').lower(), response.read(read_limit)
         finally:
             conn.close()
@@ -114,8 +116,12 @@ def reference(text, config, request, plan):
                 parser.feed(content)
                 content = '\n'.join(parser.parts)
             result.setdefault('pages', []).append({'url': final, 'text': content.strip()[:9000]})
-        except (OSError, ValueError, http.client.HTTPException):
-            result.setdefault('errors', []).append('A requested public page could not be read.')
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            if __package__:
+                from .cli_diagnostics import describe_error
+            else:
+                from cli_diagnostics import describe_error
+            result.setdefault('errors', []).append('A requested public page could not be read. ' + describe_error(error, 'web_read', include_detail=False))
     for url in urls:
         read_page(url)
     if search:
@@ -139,6 +145,10 @@ def reference(text, config, request, plan):
                     read_page(result['search_results'][0]['url'])
                 if not result['search_results']:
                     result.setdefault('errors', []).append('No usable search results were returned.')
-        except (OSError, ValueError, RuntimeError, http.client.HTTPException):
-            result.setdefault('errors', []).append('Public search was unavailable.')
+        except (OSError, ValueError, RuntimeError, http.client.HTTPException) as error:
+            if __package__:
+                from .cli_diagnostics import describe_error
+            else:
+                from cli_diagnostics import describe_error
+            result.setdefault('errors', []).append('Public search was unavailable. ' + describe_error(error, 'web_search', include_detail=False))
     return result or None

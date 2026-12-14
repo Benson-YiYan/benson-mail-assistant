@@ -389,6 +389,7 @@ def _read_workspace(root, config, question, workspace, required=False):
     folded = question.casefold()
     ranked = {item: -1 for item in entries
               if item.casefold() in folded or Path(item).name.casefold() in folded}
+    failures = []
     selection_rule = ('The user explicitly requires workspace evidence. Include any files that can help answer the request. '
                       'Use an empty list only if no listed file can help.' if required else 'Use an empty list when unrelated.')
     for index in range(0, len(entries), 150):
@@ -402,9 +403,14 @@ def _read_workspace(root, config, question, workspace, required=False):
             for rank, item in enumerate(ids[:8]):
                 if type(item) is int and 0 <= item < len(chunk):
                     ranked.setdefault(chunk[item], rank)
-        except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as error:
+            if __package__:
+                from .cli_diagnostics import describe_error
+            else:
+                from cli_diagnostics import describe_error
+            failures.append({'status': 'file_selection_failed', 'detail': describe_error(error, 'workspace_selection', include_detail=False)})
             if not ranked:
-                return {}, [{'status': 'file_selection_failed'}]
+                return {}, failures
     found = {}
     budget = 45000
     selected = sorted(ranked, key=ranked.get)[:8]
@@ -437,9 +443,14 @@ def _read_workspace(root, config, question, workspace, required=False):
             budget -= len(item['text'])
             if budget <= 0:
                 break
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            if __package__:
+                from .cli_diagnostics import describe_error
+            else:
+                from cli_diagnostics import describe_error
             item['status'] = 'unreadable'
-    return found, ([{'status': 'partial'}] if len(found) < len(ranked) else [])
+            item['detail'] = describe_error(error, 'workspace_read', include_detail=False)
+    return found, failures + ([{'status': 'partial'}] if len(found) < len(ranked) else [])
 
 
 def _now():
