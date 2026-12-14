@@ -49,6 +49,14 @@ struct ContentView: View {
                             store.checkNow()
                         }
                         .disabled(!store.settings.enabled || store.working || store.checkRequested || store.status.phase == "analyzing" || store.status.phase == "checking")
+                        if store.status.error != nil {
+                            Button { store.showStatusError() } label: {
+                                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(MA("查看最近错误", "View the latest error", "Ver el error más reciente"))
+                            .accessibilityLabel(MA("查看最近错误", "View the latest error", "Ver el error más reciente"))
+                        }
                     }
                     .buttonStyle(.bordered)
                 }
@@ -78,14 +86,6 @@ struct ContentView: View {
                     UpdateActions(showStatus: true)
                 }.padding(12).background(.blue.opacity(0.08))
             }
-            if store.status.error != nil, store.settings.enabled {
-                HStack {
-                    Label(T("连接或分析遇到问题，服务会自动重试。"), systemImage: "exclamationmark.triangle.fill").font(.caption)
-                    Spacer()
-                    Button(T("查看具体错误")) { store.showStatusError() }
-                }.padding(.horizontal, 20).padding(.bottom, 10)
-            }
-
                 Divider()
                 ZStack {
                     reportsPage.opacity(store.workspacePage == .reports ? 1 : 0).allowsHitTesting(store.workspacePage == .reports).accessibilityHidden(store.workspacePage != .reports).disabled(store.workspacePage != .reports)
