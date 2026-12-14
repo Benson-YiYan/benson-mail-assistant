@@ -773,18 +773,24 @@ sealed partial class MainWindow : Window
         var codexModelFields = Stack(codexModelChoice, codexEffortChoice, Action(AT("刷新模型列表", "Refresh models", "Actualizar modelos"), RefreshCodexModels), codexModelsStatus);
         var cliSettings = Stack(codexModelFields, cliModel, cliReasoning,
             Note(AT("留空使用工具默认设置。", "Leave blank to use the tool defaults.", "Deja estos campos en blanco para usar la configuración predeterminada.")));
-        void SelectAiFields()
+        void SelectAiFields(bool changed = false)
         {
+            if (changed) cliReasoning.Text = "";
             apiSettings.Visibility = provider.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
             codexSettings.Visibility = provider.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             harnessSettings.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
             cliSettings.Visibility = provider.SelectedIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
             codexModelFields.Visibility = provider.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             cliModel.Visibility = cliReasoning.Visibility = provider.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            if (changed || provider.SelectedIndex != 1) {
+                updatingCodexChoices = true;
+                SyncCodexEfforts();
+                updatingCodexChoices = false;
+            }
             if (provider.SelectedIndex == 1) _ = Guard(RefreshCodexModels);
         }
         codexPath.LostFocus += (_, _) => { if (provider.SelectedIndex == 1) _ = Guard(RefreshCodexModels); };
-        provider.SelectionChanged += (_, _) => SelectAiFields();
+        provider.SelectionChanged += (_, _) => SelectAiFields(changed: true);
         SelectAiFields();
         aiPage.Children.Add(SettingsPage(Stack(
             Card(Stack(Heading(L.T("选择您喜欢的 AI")), provider, apiSettings, codexSettings, harnessSettings, cliSettings,

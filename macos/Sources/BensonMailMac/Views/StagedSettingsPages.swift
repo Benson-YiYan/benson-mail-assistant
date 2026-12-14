@@ -208,7 +208,7 @@ struct StagedSettingsPage: View {
                 Text(T("API（无需安装 Codex）")).tag("api")
                 Text(T("Codex（使用已登录的应用）")).tag("codex")
                 Text(T("DeepSeek Harness（使用已安装的应用）")).tag("deepseek_harness")
-            }
+            }.onChange(of: draft.value.ai_provider) { _, _ in draft.value.cli_reasoning_effort = "" }
             if draft.value.ai_provider == "api" {
                 TextField(T("基础地址，例如 https://服务商地址/v1"), text: $draft.value.api_base).accessibilityLabel(T("AI 基础地址"))
                 TextField(T("模型名（按服务商提供的名称填写）"), text: $draft.value.api_model).accessibilityLabel(T("AI 模型名"))

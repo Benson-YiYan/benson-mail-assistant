@@ -85,7 +85,10 @@ sealed partial class MainWindow
                 if (!syncingChoices) reasoningValue = SelectedEffort;
             };
             ShowFields();
-            provider.SelectionChanged += (_, _) => ShowFields();
+            provider.SelectionChanged += (_, _) => {
+                reasoningValue = "";
+                ShowFields();
+            };
             codex.LostFocus += (_, _) => { if (provider.SelectedIndex == 1) _ = RefreshModels(window); };
         }
 
